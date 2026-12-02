@@ -1,0 +1,109 @@
+import { browser } from 'wxt/browser';
+import { defineBackground } from 'wxt/utils/define-background';
+import { computeAlerts, hasDeadlineToday } from '../lib/alerts';
+import { computeBadge } from '../lib/badge';
+import { getRecentEntries } from '../lib/data';
+import { isWorkday, todayISO } from '../lib/dates';
+import { isMessage } from '../lib/messages';
+import { dueNotifications, statsConfig } from '../lib/notifications';
+import { isConfigured, type Settings } from '../lib/settings';
+import { hoursByDay, streak } from '../lib/stats';
+import { loadMeta, loadOkMarks, loadSettings, markNotified, updateMeta, wasNotified } from '../lib/storage';
+
+const ALARM_REFRESH = 'refresh';
+const ALARM_CHECK = 'check';
+
+export default defineBackground(() => {
+  browser.runtime.onInstalled.addListener((details) => {
+    void setup();
+    if (details.reason === 'install') void browser.runtime.openOptionsPage();
+  });
+  browser.runtime.onStartup.addListener(() => void setup());
+
+  browser.alarms.onAlarm.addListener((alarm) => {
+    if (alarm.name === ALARM_REFRESH) void refresh(false);
+    if (alarm.name === ALARM_CHECK) void refresh(false);
+  });
+
+  browser.runtime.onMessage.addListener((msg: unknown) => {
+    if (!isMessage(msg)) return undefined;
+    if (msg.type === 'settingsSaved') void setup(true);
+    else void refresh(msg.type === 'entriesChanged');
+    return undefined;
+  });
+
+  browser.notifications.onClicked.addListener((id) => {
+    void browser.notifications.clear(id);
+    void browser.tabs.create({ url: browser.runtime.getURL('/dashboard.html') });
+  });
+
+  void setup();
+});
+
+async function setup(force = false): Promise<void> {
+  const s = await loadSettings();
+  await browser.alarms.clearAll();
+  if (isConfigured(s)) {
+    await browser.alarms.create(ALARM_REFRESH, { periodInMinutes: Math.max(1, s.view.refreshMinutes), delayInMinutes: Math.max(1, s.view.refreshMinutes) });
+    // Перевірка часу нагадувань (без запиту до Redmine, якщо кеш свіжий)
+    await browser.alarms.create(ALARM_CHECK, { periodInMinutes: 5, delayInMinutes: 1 });
+  }
+  await refresh(force, s);
+}
+
+let running: Promise<void> | null = null;
+
+async function refresh(force: boolean, settings?: Settings): Promise<void> {
+  if (running) await running;
+  running = doRefresh(force, settings).finally(() => {
+    running = null;
+  });
+  return running;
+}
+
+async function clearBadge(title = 'Redmine Time Stats'): Promise<void> {
+  await browser.action.setBadgeText({ text: '' });
+  await browser.action.setTitle({ title });
+}
+
+async function doRefresh(force: boolean, settings?: Settings): Promise<void> {
+  const s = await (settings ? Promise.resolve(settings) : loadSettings());
+  if (!isConfigured(s)) return clearBadge('Redmine Time Stats — потрібне налаштування');
+  try {
+    const now = new Date();
+    const today = todayISO(now);
+    const [entries, ok, meta] = await Promise.all([getRecentEntries(s, force), loadOkMarks(), loadMeta()]);
+    const byDay = hoursByDay(entries);
+    const cfg = statsConfig(s);
+    const alerts = computeAlerts(now, byDay, cfg, ok, s.alerts);
+
+    const badge = computeBadge({
+      mode: s.view.badge,
+      todayHours: byDay.get(today) ?? 0,
+      norm: s.normHours,
+      workday: isWorkday(today, s.workdays),
+      deadlineToday: hasDeadlineToday(alerts, now),
+    });
+    if (badge) {
+      await browser.action.setBadgeText({ text: badge.text });
+      await browser.action.setBadgeBackgroundColor({ color: badge.color });
+      await browser.action.setTitle({ title: badge.title });
+    } else await clearBadge();
+
+    for (const n of dueNotifications(now, byDay, s, ok, meta.bestStreak)) {
+      if (await wasNotified(n.key)) continue;
+      await markNotified(n.key);
+      await browser.notifications.create(n.key, {
+        type: 'basic',
+        iconUrl: browser.runtime.getURL('/icon/128.png'),
+        title: n.title,
+        message: n.message,
+      });
+    }
+
+    const st = streak(byDay, today, cfg, ok);
+    if (st > meta.bestStreak) await updateMeta({ bestStreak: st });
+  } catch (e) {
+    await clearBadge(`Redmine Time Stats — ${e instanceof Error ? e.message : 'помилка'}`);
+  }
+}

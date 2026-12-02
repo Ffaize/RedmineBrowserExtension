@@ -1,0 +1,123 @@
+/**
+ * Спринти і версії за розкладом: опорний спринт + тривалість.
+ * Версія = кілька спринтів, останній — стабілізація; реліз — наступний день після останнього спринту.
+ */
+import { addDays, diffDays, workdaysBetween, type ISODate, type Workdays } from './dates';
+
+export interface SprintSchedule {
+  anchorSprint: number;
+  /** Дата початку опорного спринту */
+  anchorStart: ISODate;
+  lengthDays: number;
+}
+
+export interface VersionDef {
+  name: string;
+  firstSprint: number;
+  lastSprint: number;
+  /** Дата релізу; якщо не задано — наступний день після останнього спринту */
+  release?: ISODate;
+}
+
+export interface Sprint {
+  number: number;
+  start: ISODate;
+  end: ISODate;
+}
+
+export type Stage = 'development' | 'stabilization';
+
+export const DEFAULT_SCHEDULE: SprintSchedule = {
+  anchorSprint: 102,
+  anchorStart: '2026-11-10',
+  lengthDays: 14,
+};
+
+export const DEFAULT_VERSIONS: VersionDef[] = [
+  { name: '3.9.95', firstSprint: 100, lastSprint: 101, release: '2026-11-10' },
+  { name: '3.9.96', firstSprint: 102, lastSprint: 104, release: '2026-12-22' },
+  { name: '3.9.97', firstSprint: 105, lastSprint: 107, release: '2027-02-02' },
+];
+
+export function sprintByNumber(n: number, s: SprintSchedule): Sprint {
+  const len = Math.max(1, Math.floor(s.lengthDays));
+  const start = addDays(s.anchorStart, (n - s.anchorSprint) * len);
+  return { number: n, start, end: addDays(start, len - 1) };
+}
+
+export function sprintFor(date: ISODate, s: SprintSchedule): Sprint {
+  const len = Math.max(1, Math.floor(s.lengthDays));
+  const offset = Math.floor(diffDays(s.anchorStart, date) / len);
+  return sprintByNumber(s.anchorSprint + offset, s);
+}
+
+export function versionFor(sprint: number, versions: readonly VersionDef[]): VersionDef | undefined {
+  return versions.find((v) => sprint >= v.firstSprint && sprint <= v.lastSprint);
+}
+
+export function releaseDate(v: VersionDef, s: SprintSchedule): ISODate {
+  return v.release ?? addDays(sprintByNumber(v.lastSprint, s).end, 1);
+}
+
+export function stageFor(date: ISODate, s: SprintSchedule, versions: readonly VersionDef[]): Stage | undefined {
+  const sp = sprintFor(date, s);
+  const v = versionFor(sp.number, versions);
+  if (!v) return undefined;
+  return sp.number === v.lastSprint && v.lastSprint > v.firstSprint ? 'stabilization' : 'development';
+}
+
+/** Номер робочого дня в спринті (з 1) і кількість робочих днів. */
+export function workdayIndexInSprint(
+  date: ISODate, s: SprintSchedule, workdays: Workdays,
+): { index: number; total: number } {
+  const sp = sprintFor(date, s);
+  const all = workdaysBetween(sp.start, sp.end, workdays);
+  const index = all.filter((d) => d <= date).length;
+  return { index, total: all.length };
+}
+
+export interface SprintContext {
+  sprint: Sprint;
+  version?: VersionDef;
+  stage?: Stage;
+  workdayIndex: number;
+  workdayTotal: number;
+  release?: ISODate;
+}
+
+export function sprintContext(
+  date: ISODate, s: SprintSchedule, versions: readonly VersionDef[], workdays: Workdays,
+): SprintContext {
+  const sprint = sprintFor(date, s);
+  const version = versionFor(sprint.number, versions);
+  const { index, total } = workdayIndexInSprint(date, s, workdays);
+  return {
+    sprint,
+    version,
+    stage: stageFor(date, s, versions),
+    workdayIndex: index,
+    workdayTotal: total,
+    release: version ? releaseDate(version, s) : undefined,
+  };
+}
+
+/**
+ * Версії з Redmine: ім'я + due_date → визначаємо спринти за датою релізу.
+ * Версія охоплює спринти від наступного після попередньої версії до спринту, що закінчується перед релізом.
+ */
+export function versionsFromRedmine(
+  list: readonly { name: string; due_date?: string | null }[], s: SprintSchedule,
+): VersionDef[] {
+  const dated = list
+    .filter((v): v is { name: string; due_date: string } => typeof v.due_date === 'string' && v.due_date !== '')
+    .sort((a, b) => a.due_date.localeCompare(b.due_date));
+  const out: VersionDef[] = [];
+  let prevLast: number | null = null;
+  for (const v of dated) {
+    const last = sprintFor(addDays(v.due_date, -1), s).number;
+    const first = prevLast === null ? last : prevLast + 1;
+    if (first <= last) out.push({ name: v.name, firstSprint: first, lastSprint: last, release: v.due_date });
+    prevLast = last;
+  }
+  return out;
+}

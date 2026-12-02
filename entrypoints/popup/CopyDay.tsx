@@ -1,0 +1,150 @@
+import { useEffect, useMemo, useState, type ReactElement } from 'react';
+import { useToast } from '../../components/Toast';
+import { Button, Spinner, cx } from '../../components/ui';
+import { Check } from '../../components/icons';
+import { createEntries, deleteEntries, getIssuesByIds } from '../../lib/data';
+import { formatDayShort, todayISO } from '../../lib/dates';
+import { formatHours, parseHours, round2 } from '../../lib/format';
+import { sendMessage } from '../../lib/messages';
+import { errorMessage } from '../../lib/redmine';
+import { openDates } from '../../lib/rules';
+import { entriesByDay, hoursByDay, lastDayWithEntries } from '../../lib/stats';
+import type { TimeEntry } from '../../types/redmine';
+import { Footer, ScreenHeader } from './parts';
+import type { PopupCtx } from './types';
+
+interface Row {
+  entry: TimeEntry;
+  on: boolean;
+  hours: string;
+}
+
+export default function CopyDay({ ctx }: { ctx: PopupCtx }): ReactElement {
+  const s = ctx.settings;
+  const toast = useToast();
+  const now = new Date();
+  const today = todayISO(now);
+  const recent = useMemo(() => ctx.recent ?? [], [ctx.recent]);
+  const source = useMemo(() => lastDayWithEntries(recent, today), [recent, today]);
+  const open = openDates(now, s.rules, s.workdays).filter((d) => d !== source);
+  // Сьогодні завжди відкрите і не є джерелом (джерело — день до сьогодні)
+  const [target, setTarget] = useState(today);
+  const [rows, setRows] = useState<Row[]>([]);
+  const [titles, setTitles] = useState<Map<number, string>>(new Map());
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!source) return;
+    const list = entriesByDay(recent).get(source) as TimeEntry[]; // день-джерело за визначенням має записи
+    setRows(list.map((e) => ({ entry: e, on: true, hours: formatHours(e.hours) })));
+    const ids = list.flatMap((e) => (e.issue ? [e.issue.id] : []));
+    getIssuesByIds(s, ids).then((l) => setTitles(new Map(l.map((i) => [i.id, i.subject])))).catch(() => undefined);
+  }, [source, recent, s]);
+
+  const selected = rows.filter((r) => r.on && (parseHours(r.hours) ?? 0) > 0);
+  const addHours = round2(selected.reduce((acc, r) => acc + (parseHours(r.hours) as number), 0)); // у selected години > 0
+  const result = round2((hoursByDay(recent).get(target) ?? 0) + addHours);
+
+  const copy = async (): Promise<void> => {
+    setSaving(true);
+    setError(null);
+    const created: number[] = [];
+    try {
+      for (const r of selected) {
+        const e = r.entry;
+        const list = await createEntries(s, {
+          issue_id: e.issue?.id,
+          project_id: e.issue ? undefined : e.project.id,
+          spent_on: target,
+          activity_id: e.activity.id,
+          comments: e.comments,
+        }, parseHours(r.hours) as number); // у selected лише рядки з годинами > 0
+        created.push(...list.map((x) => x.id));
+      }
+      await sendMessage({ type: 'entriesChanged' });
+      await ctx.reload(false);
+      ctx.go.overview();
+      toast({
+        text: `Скопійовано ${selected.length} зап. · ${formatHours(addHours)} год`,
+        duration: s.form.undoSeconds * 1000,
+        undo: async () => {
+          await deleteEntries(s, created);
+          await sendMessage({ type: 'entriesChanged' });
+          await ctx.reload(false);
+        },
+      });
+    } catch (e) {
+      setError(`${errorMessage(e)}${created.length ? ` (створено ${created.length})` : ''}`);
+      setSaving(false);
+      if (created.length) void ctx.reload(false);
+    }
+  };
+
+  return (
+    <>
+      <ScreenHeader title="Копіювати день" sub={source ? `з ${formatDayShort(source)}` : undefined} onBack={ctx.go.overview} />
+      <div className="scroll-thin flex grow flex-col gap-3 overflow-y-auto px-4 pb-4">
+        {!source ? (
+          <div className="py-8 text-center text-[13px] text-muted">Немає записів за останні дні</div>
+        ) : (
+          <>
+            <div className="overflow-hidden rounded-xl bg-card">
+              {rows.map((r, i) => (
+                <div key={r.entry.id} className={cx('flex items-center gap-3 border-t border-line px-3 py-2.5 first:border-t-0', !r.on && 'opacity-50')}>
+                  <button
+                    type="button" role="checkbox" aria-checked={r.on} aria-label="Копіювати запис"
+                    onClick={() => setRows(rows.map((x, j) => (j === i ? { ...x, on: !x.on } : x)))}
+                    className={cx('flex h-5 w-5 shrink-0 items-center justify-center rounded-md cursor-pointer', r.on ? 'bg-accent text-white' : 'bg-chip')}
+                  >
+                    {r.on && <Check size={13} />}
+                  </button>
+                  <div className="min-w-0 grow">
+                    <div className="truncate text-[13px] font-medium">
+                      {r.entry.issue ? titles.get(r.entry.issue.id) ?? `#${r.entry.issue.id}` : r.entry.project.name}
+                    </div>
+                    <div className="truncate text-[12px] text-muted">
+                      {r.entry.issue ? `#${r.entry.issue.id} · ` : ''}{r.entry.activity.name}{r.entry.comments ? ` · ${r.entry.comments}` : ''}
+                    </div>
+                  </div>
+                  <input
+                    value={r.hours} inputMode="decimal" aria-label="Години"
+                    onChange={(e) => setRows(rows.map((x, j) => (j === i ? { ...x, hours: e.target.value } : x)))}
+                    className="h-8 w-14 shrink-0 rounded-lg border-0 bg-input text-center text-[13px] font-semibold outline-none"
+                  />
+                </div>
+              ))}
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5 text-[12px] text-muted">
+              Куди:
+              {open.map((d) => (
+                <button
+                  key={d} type="button" onClick={() => setTarget(d)}
+                  className={cx('h-7 rounded-lg px-2.5 font-semibold cursor-pointer', target === d ? 'bg-accent-bg text-accent' : 'hover:bg-hover')}
+                >
+                  {d === today ? 'Сьогодні' : formatDayShort(d)}
+                </button>
+              ))}
+            </div>
+            {result > s.normHours && (
+              <div className="rounded-lg bg-warn-bg px-3 py-2 text-[12px] text-warn">
+                Буде {formatHours(result)} год — більше норми {formatHours(s.normHours)}
+              </div>
+            )}
+            {error && <div role="alert" className="rounded-lg bg-bad-bg px-3 py-2 text-[13px] text-bad">{error}</div>}
+          </>
+        )}
+      </div>
+      {source && (
+        <Footer>
+          <span className="grow text-[13px] text-muted">
+            {target === today ? 'Сьогодні' : formatDayShort(target)} стане <b className="text-fg">{formatHours(result)}</b> / {formatHours(s.normHours)}
+          </span>
+          <Button variant="primary" disabled={saving || selected.length === 0 || open.length === 0} onClick={() => void copy()}>
+            {saving && <Spinner size={14} />}Скопіювати {selected.length}
+          </Button>
+        </Footer>
+      )}
+    </>
+  );
+}

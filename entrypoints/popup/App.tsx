@@ -1,0 +1,112 @@
+import { useCallback, useEffect, useMemo, useState, type ReactElement, type ReactNode } from 'react';
+import type { Issue, TimeEntry } from '../../types/redmine';
+import { useOkMarks, useSettings, useTheme } from '../../components/hooks';
+import { ErrorState, NotConfigured } from '../../components/States';
+import { Spinner } from '../../components/ui';
+import { getEntries, getRecentEntries, getVersions } from '../../lib/data';
+import { minDate, monthEnd, monthKey, monthStart, todayISO, type MonthKey } from '../../lib/dates';
+import { isConfigured } from '../../lib/settings';
+import { sprintContext, type SprintContext, type VersionDef } from '../../lib/sprints';
+import { loadMeta, type Meta } from '../../lib/storage';
+import Overview from './Overview';
+import { LogDetails, LogPick } from './LogFlow';
+import Meetings from './Meetings';
+import CopyDay from './CopyDay';
+import type { PopupCtx } from './types';
+
+type Screen =
+  | { name: 'overview' }
+  | { name: 'pick'; date?: string }
+  | { name: 'details'; issue: Issue; date?: string }
+  | { name: 'meetings' }
+  | { name: 'copy' };
+
+export default function App(): ReactElement {
+  const { settings } = useSettings();
+  const okMarks = useOkMarks();
+  useTheme(settings?.view.theme);
+
+  const [screen, setScreen] = useState<Screen>({ name: 'overview' });
+  const [month, setMonth] = useState<MonthKey>(monthKey(todayISO()));
+  const [recent, setRecent] = useState<TimeEntry[] | null>(null);
+  const [monthEntries, setMonthEntries] = useState<TimeEntry[] | null>(null);
+  const [versions, setVersions] = useState<VersionDef[] | null>(null);
+  const [meta, setMeta] = useState<Meta>({ lastActivityId: null, bestStreak: 0 });
+  const [error, setError] = useState<unknown>(null);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const configured = settings ? isConfigured(settings) : false;
+
+  const load = useCallback(async (force: boolean) => {
+    if (!settings || !isConfigured(settings)) return;
+    setRefreshing(true);
+    try {
+      const today = todayISO();
+      const [r, m, v, mt] = await Promise.all([
+        getRecentEntries(settings, force),
+        getEntries(settings, monthStart(month), minDate(monthEnd(month), today), force),
+        getVersions(settings, force),
+        loadMeta(),
+      ]);
+      setRecent(r);
+      setMonthEntries(m);
+      setVersions(v);
+      setMeta(mt);
+      setError(null);
+    } catch (e) {
+      setError(e);
+    } finally {
+      setRefreshing(false);
+    }
+  }, [settings, month]);
+
+  useEffect(() => {
+    void load(false);
+  }, [load]);
+
+  const sprint: SprintContext | null = useMemo(
+    () => (settings ? sprintContext(todayISO(), settings.sprints.schedule, versions ?? settings.sprints.versions, settings.workdays) : null),
+    [settings, versions],
+  );
+
+  if (!settings) {
+    return <Shell><div className="flex grow items-center justify-center"><Spinner size={22} /></div></Shell>;
+  }
+  if (!configured) return <Shell><NotConfigured /></Shell>;
+  if (error && !recent) return <Shell><ErrorState error={error} onRetry={() => void load(true)} /></Shell>;
+
+  const ctx: PopupCtx = {
+    settings,
+    okMarks,
+    recent,
+    monthEntries,
+    month,
+    setMonth,
+    sprint,
+    meta,
+    refreshing,
+    error,
+    reload: load,
+    go: {
+      overview: () => setScreen({ name: 'overview' }),
+      pick: (date?: string) => setScreen({ name: 'pick', date }),
+      details: (issue: Issue, date?: string) => setScreen({ name: 'details', issue, date }),
+      meetings: () => setScreen({ name: 'meetings' }),
+      copy: () => setScreen({ name: 'copy' }),
+    },
+  };
+
+  return (
+    <Shell>
+      {screen.name === 'overview' && <Overview ctx={ctx} />}
+      {screen.name === 'pick' && <LogPick ctx={ctx} date={screen.date} />}
+      {screen.name === 'details' && <LogDetails ctx={ctx} issue={screen.issue} date={screen.date} />}
+      {screen.name === 'meetings' && <Meetings ctx={ctx} />}
+      {screen.name === 'copy' && <CopyDay ctx={ctx} />}
+    </Shell>
+  );
+}
+
+function Shell({ children }: { children: ReactNode }): ReactElement {
+  return <div className="flex h-[600px] w-[360px] flex-col overflow-hidden bg-bg text-fg">{children}</div>;
+}

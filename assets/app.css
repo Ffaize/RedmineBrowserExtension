@@ -1,0 +1,123 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --c-bg: #f6f7f9;
+  --c-card: #ffffff;
+  --c-chip: #eceef2;
+  --c-input: #eef0f4;
+  --c-track: #e4e6ec;
+  --c-accent: #3f63ee;
+  --c-accent-2: #7d95f4;
+  --c-accent-bg: #e8edff;
+  --c-text: #17191f;
+  --c-muted: #5b5f6a;
+  --c-line: #e6e8ee;
+  --c-hover: #f0f1f4;
+  --c-red: #d93b30;
+  --c-red-bg: #fde8e6;
+  --c-green: #1f9d55;
+  --c-green-bg: #e2f5ea;
+  --c-amber: #a86a00;
+  --c-amber-bg: #fff3d6;
+  --c-orange: #d0610a;
+  --c-orange-bg: #ffe9d6;
+  color-scheme: light;
+}
+
+.dark {
+  --c-bg: #141519;
+  --c-card: #1c1d22;
+  --c-chip: #272930;
+  --c-input: #26282f;
+  --c-track: #2a2c33;
+  --c-accent: #5b7cfa;
+  --c-accent-2: #8ea3fb;
+  --c-accent-bg: #232a45;
+  --c-text: #eceef2;
+  --c-muted: #a3a6b0;
+  --c-line: #26282f;
+  --c-hover: #22242a;
+  --c-red: #ff7d73;
+  --c-red-bg: #3a1e1c;
+  --c-green: #4fd18b;
+  --c-green-bg: #1d3a2b;
+  --c-amber: #f2b84b;
+  --c-amber-bg: #2e2615;
+  --c-orange: #ff9f5a;
+  --c-orange-bg: #3a2616;
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-bg: var(--c-bg);
+  --color-card: var(--c-card);
+  --color-chip: var(--c-chip);
+  --color-input: var(--c-input);
+  --color-track: var(--c-track);
+  --color-accent: var(--c-accent);
+  --color-accent-2: var(--c-accent-2);
+  --color-accent-bg: var(--c-accent-bg);
+  --color-fg: var(--c-text);
+  --color-muted: var(--c-muted);
+  --color-line: var(--c-line);
+  --color-hover: var(--c-hover);
+  --color-bad: var(--c-red);
+  --color-bad-bg: var(--c-red-bg);
+  --color-good: var(--c-green);
+  --color-good-bg: var(--c-green-bg);
+  --color-warn: var(--c-amber);
+  --color-warn-bg: var(--c-amber-bg);
+  --color-urgent: var(--c-orange);
+  --color-urgent-bg: var(--c-orange-bg);
+  --font-sans: Inter, "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+
+html,
+body {
+  margin: 0;
+  background: var(--c-bg);
+  color: var(--c-text);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  -webkit-font-smoothing: antialiased;
+}
+
+input,
+textarea,
+select,
+button {
+  font: inherit;
+  color: inherit;
+}
+
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible,
+button:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--c-accent);
+  outline-offset: 1px;
+}
+
+.scroll-thin {
+  scrollbar-width: thin;
+  scrollbar-color: var(--c-track) transparent;
+}
+
+@keyframes pulse-soft {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+
+.skeleton {
+  background: var(--c-track);
+  border-radius: 8px;
+  animation: pulse-soft 1.4s ease-in-out infinite;
+}
+
+@keyframes shrink {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
