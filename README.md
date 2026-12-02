@@ -107,6 +107,10 @@ UI-тести вмикають jsdom коментарем `// @vitest-environmen
 - Час фіксується через `freezeNow` — тести не залежать від сьогоднішньої дати.
 - Перед здачею: `npx tsc --noEmit`, `npm test`, `npm run build`.
 
+### CI
+
+GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) запускається на push у `main`, на pull request і вручну. Кроки: `npm ci` → перевірка типів → тести з покриттям → збірка. Звіт покриття (`coverage`) і зібране розширення (`chrome-mv3`) зберігаються як артефакти запуску на 14 днів.
+
 ## Структура
 
 ```
