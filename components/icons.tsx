@@ -54,6 +54,9 @@ export const Download = (p: P): ReactElement => (
 export const Alert = (p: P): ReactElement => (
   <Svg {...p}><circle cx="12" cy="12" r="9" /><path d="M12 8v4" /><path d="M12 16h.01" /></Svg>
 );
-export const Trash = (p: P): ReactElement => (
+export const Bell = (p: P): ReactElement => (
+  <Svg {...p}><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" /><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" /></Svg>
+);
+export const Trash =(p: P): ReactElement => (
   <Svg {...p}><path d="M3 6h18" /><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" /><path d="M10 11v6" /><path d="M14 11v6" /><path d="M9 6V4h6v2" /></Svg>
 );

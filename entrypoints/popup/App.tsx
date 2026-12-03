@@ -98,11 +98,13 @@ export default function App(): ReactElement {
 
   return (
     <Shell>
-      {screen.name === 'overview' && <Overview ctx={ctx} />}
-      {screen.name === 'pick' && <LogPick ctx={ctx} date={screen.date} />}
-      {screen.name === 'details' && <LogDetails ctx={ctx} issue={screen.issue} date={screen.date} />}
-      {screen.name === 'meetings' && <Meetings ctx={ctx} />}
-      {screen.name === 'copy' && <CopyDay ctx={ctx} />}
+      <div key={screen.name} className="anim-screen flex min-h-0 grow flex-col">
+        {screen.name === 'overview' && <Overview ctx={ctx} />}
+        {screen.name === 'pick' && <LogPick ctx={ctx} date={screen.date} />}
+        {screen.name === 'details' && <LogDetails ctx={ctx} issue={screen.issue} date={screen.date} />}
+        {screen.name === 'meetings' && <Meetings ctx={ctx} />}
+        {screen.name === 'copy' && <CopyDay ctx={ctx} />}
+      </div>
     </Shell>
   );
 }

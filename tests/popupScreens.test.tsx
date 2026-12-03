@@ -51,32 +51,61 @@ describe('Overview', () => {
     expect(bar.style.width).toBe('0%');
   });
 
-  it('кілька алертів: «+1 ще» розгортає і згортає', async () => {
+  it('алерти — у дзвіночку: значок з кількістю, на екрані огляду їх немає', async () => {
     const { user } = await server(new Date(2026, 11, 3, 10, 0)); // чт: 01.12 — останній день, 02.12 — вчора
     renderWithToast(<Overview ctx={makeCtx({ recent: [entry('2026-12-01', 2), entry('2026-12-02', 3)] })} />);
-    expect(screen.getAllByRole('button', { name: 'Додати' })).toHaveLength(1);
-    await user.click(screen.getByRole('button', { name: '+1 ще' }));
-    expect(screen.getAllByRole('button', { name: 'Додати' })).toHaveLength(2);
-    await user.click(screen.getByRole('button', { name: 'Згорнути' }));
-    expect(screen.getAllByRole('button', { name: 'Додати' })).toHaveLength(1);
+    expect(screen.getByTestId('bell-badge').textContent).toBe('2');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Сповіщення' }));
+    const panel = screen.getByRole('dialog', { name: 'Сповіщення' });
+    // у списку — лише текст алертів, без кнопок дій
+    expect(within(panel).getAllByRole('button', { expanded: false })).toHaveLength(2);
+    expect(within(panel).queryByRole('button', { name: /Дозалогувати/ })).toBeNull();
+    // клік поза панеллю закриває її
+    fireEvent.mouseDown(document.body);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
-  it('«Це норм» → «Скасувати» вибору причини повертає рядок алерту без позначки', async () => {
+  it('без алертів — дзвіночок без значка і «Усе залоговано»', async () => {
+    const { user } = await server(WED);
+    renderWithToast(<Overview ctx={makeCtx({ recent: [entry('2026-12-01', 8)] })} />);
+    expect(screen.queryByTestId('bell-badge')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Сповіщення' }));
+    expect(screen.getByText('Усе залоговано 👌')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Сповіщення' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('критичний алерт — червоний значок і дзвіночок «дзвенить»', async () => {
+    await server(new Date(2026, 11, 1, 9, 0)); // листопад закривається сьогодні
+    const { container } = renderWithToast(<Overview ctx={makeCtx({ recent: [entry('2026-11-27', 8), entry('2026-11-30', 2)] })} />);
+    expect(screen.getByTestId('bell-badge').className).toContain('bg-bad');
+    expect(container.querySelector('.anim-ring')).not.toBeNull();
+  });
+
+  it('клік по алерту розгортає дії, повторний — згортає; позначки не ставляться', async () => {
     const { user } = await server(WED);
     renderWithToast(<Overview ctx={makeCtx({ recent: [entry('2026-12-01', 6)] })} />);
-    await user.click(screen.getByRole('button', { name: 'Це норм' }));
-    expect(screen.getByText('Причина:')).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Скасувати' }));
-    expect(screen.getByRole('button', { name: 'Додати' })).toBeTruthy();
+    expect(screen.getByTestId('bell-badge').className).toContain('bg-warn');
+    await user.click(screen.getByRole('button', { name: 'Сповіщення' }));
+    const row = screen.getByRole('button', { name: /Вчора: 6 з 8 год/ });
+    await user.click(row);
+    expect(row.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByText('Це норм:')).toBeTruthy();
+    await user.click(row);
+    expect(screen.queryByText('Це норм:')).toBeNull();
     expect(await loadOkMarks()).toEqual({});
   });
 
-  it('«Додати» відкриває логування на день алерту', async () => {
+  it('«Дозалогувати» відкриває логування на день алерту і закриває панель', async () => {
     const { user } = await server(WED);
     const ctx = makeCtx({ recent: [entry('2026-12-01', 6)] });
     renderWithToast(<Overview ctx={ctx} />);
-    await user.click(screen.getByRole('button', { name: 'Додати' }));
+    await user.click(screen.getByRole('button', { name: 'Сповіщення' }));
+    await user.click(screen.getByRole('button', { name: /Вчора: 6 з 8 год/ }));
+    await user.click(screen.getByRole('button', { name: 'Дозалогувати' }));
     expect(ctx.go.pick).toHaveBeenCalledWith('2026-12-01');
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('минулий місяць: «Наступний» активний; порожній місяць — підпис', async () => {

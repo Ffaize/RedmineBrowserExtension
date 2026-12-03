@@ -63,25 +63,31 @@ describe('popup — огляд (головне)', () => {
     expect(screen.getAllByText((_, el) => el?.textContent === '8 / 16 год' && el.tagName === 'SPAN')).toHaveLength(2);
   });
 
-  it('один алерт одним рядком: «Вчора: 6 з 8 год · можна до чт, 3 груд.»', async () => {
-    await openPopup();
+  it('алерт у дзвіночку: «Вчора: 6 з 8 год · можна до чт, 3 груд.»', async () => {
+    const { user } = await openPopup();
+    expect(screen.queryByText('Вчора: 6 з 8 год')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Сповіщення' }));
     expect(screen.getByText('Вчора: 6 з 8 год')).toBeTruthy();
     expect(screen.getByText(/можна до чт, 3 груд\./)).toBeTruthy();
   });
 
   it('«Це норм» → причина → день позначено; «Скасувати» знімає позначку', async () => {
     const { user } = await openPopup();
-    await user.click(screen.getByRole('button', { name: 'Це норм' }));
+    await user.click(screen.getByRole('button', { name: 'Сповіщення' }));
+    await user.click(screen.getByRole('button', { name: /Вчора: 6 з 8 год/ }));
     await user.click(screen.getByRole('button', { name: 'Відгул' }));
     await waitFor(async () => expect(await loadOkMarks()).toHaveProperty('2026-12-01'));
     await waitFor(() => expect(screen.queryByText('Вчора: 6 з 8 год')).toBeNull());
+    expect(screen.getByText('Усе залоговано 👌')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Скасувати' }));
     await waitFor(async () => expect(await loadOkMarks()).toEqual({}));
   });
 
-  it('«Додати» з алерту відкриває логування на той день', async () => {
+  it('«Дозалогувати» з алерту відкриває логування на той день', async () => {
     const { user } = await openPopup();
-    await user.click(screen.getByRole('button', { name: 'Додати' }));
+    await user.click(screen.getByRole('button', { name: 'Сповіщення' }));
+    await user.click(screen.getByRole('button', { name: /Вчора: 6 з 8 год/ }));
+    await user.click(screen.getByRole('button', { name: 'Дозалогувати' }));
     expect(await screen.findByText('На що логуємо?')).toBeTruthy();
     expect(screen.getByText('на вт 01.12')).toBeTruthy();
   });

@@ -1,4 +1,4 @@
-import { useState, type ReactElement } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactElement } from 'react';
 import type { TimeEntry } from '../types/redmine';
 import { formatDM, formatDayShort } from '../lib/dates';
 import { formatHours } from '../lib/format';
@@ -12,17 +12,36 @@ interface Tip {
   y: number;
 }
 
+/** Затримка перед показом підказки, мс */
+export const TIP_SHOW_DELAY = 500;
+/** Затримка перед хованням: дає перейти на сусідній сегмент без мерехтіння, мс */
+export const TIP_HIDE_DELAY = 120;
+
 export function WeekCard({
-  week, today, issueTitles, onDayClick,
+  week, today, issueTitles, onDayClick, style,
 }: {
   week: WeekSummary;
   today: string;
   issueTitles?: Map<number, string>;
   onDayClick?: (day: DaySummary) => void;
+  style?: CSSProperties;
 }): ReactElement {
   const [tip, setTip] = useState<Tip | null>(null);
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+
+  const hover = (t: Tip | null): void => {
+    window.clearTimeout(timer.current);
+    // Підказка вже видима — між сегментами перемикаємось одразу
+    if (t && tip) {
+      setTip(t);
+      return;
+    }
+    timer.current = window.setTimeout(() => setTip(t), t ? TIP_SHOW_DELAY : TIP_HIDE_DELAY);
+  };
+
   return (
-    <div className="rounded-xl bg-card px-3.5 py-3">
+    <div className="anim-rise rounded-xl bg-card px-3.5 py-3" style={style}>
       <div className="mb-2 flex items-baseline gap-2 text-[13px]">
         <span className="font-semibold">{formatDM(week.from)} – {formatDM(week.to)}</span>
         <span className="grow" />
@@ -34,7 +53,7 @@ export function WeekCard({
         {week.days.map((d) => (
           <DayRow
             key={d.date} day={d} scale={week.scale} isToday={d.date === today}
-            onHover={setTip} onClick={onDayClick && !d.closed ? () => onDayClick(d) : undefined}
+            onHover={hover} onClick={onDayClick && !d.closed ? () => onDayClick(d) : undefined}
           />
         ))}
       </div>
@@ -52,7 +71,7 @@ function DayRow({
   const normPct = day.norm > 0 ? Math.min(100, (day.norm / scale) * 100) : null;
   return (
     <div
-      className={cx('group flex h-7 items-center gap-2.5 rounded-md px-1 -mx-1', onClick && 'cursor-pointer hover:bg-hover')}
+      className={cx('group flex h-7 items-center gap-2.5 rounded-md px-1 -mx-1 transition-colors duration-200', onClick && 'cursor-pointer hover:bg-hover')}
       onClick={onClick}
       title={onClick ? 'Залогувати на цей день' : undefined}
     >
@@ -63,21 +82,23 @@ function DayRow({
         {formatHours(day.hours)}
       </span>
       <div className="relative flex h-2.5 grow gap-[2px] overflow-visible rounded-full bg-track">
-        {day.entries.map((e, i) => (
-          <span
-            key={e.id}
-            className="h-full first:rounded-l-full last:rounded-r-full hover:brightness-125"
-            style={{
-              width: `${(e.hours / scale) * 100}%`,
-              background: i % 2 === 0 ? 'var(--c-accent)' : 'var(--c-accent-2)',
-            }}
-            onMouseEnter={(ev) => {
-              const r = ev.currentTarget.getBoundingClientRect();
-              onHover({ entry: e, x: r.left + r.width / 2, y: r.top });
-            }}
-            onMouseLeave={() => onHover(null)}
-          />
-        ))}
+        <div className="anim-bar flex h-full w-full gap-[2px]">
+          {day.entries.map((e, i) => (
+            <span
+              key={e.id}
+              className="h-full origin-center transition-[width,filter,transform] duration-300 first:rounded-l-full last:rounded-r-full hover:scale-y-[1.35] hover:brightness-125"
+              style={{
+                width: `${(e.hours / scale) * 100}%`,
+                background: i % 2 === 0 ? 'var(--c-accent)' : 'var(--c-accent-2)',
+              }}
+              onMouseEnter={(ev) => {
+                const r = ev.currentTarget.getBoundingClientRect();
+                onHover({ entry: e, x: r.left + r.width / 2, y: r.top });
+              }}
+              onMouseLeave={() => onHover(null)}
+            />
+          ))}
+        </div>
         {normPct !== null && normPct < 100 && (
           <span className="absolute -top-0.5 h-3.5 w-px bg-muted/60" style={{ left: `${normPct}%` }} aria-hidden="true" />
         )}
@@ -100,13 +121,15 @@ function EntryTooltip({ tip, title }: { tip: Tip; title?: string }): ReactElemen
   return (
     <div
       role="tooltip"
-      className="pointer-events-none fixed z-50 rounded-lg bg-fg px-3 py-2 text-[12px] text-bg shadow-lg"
+      className="pointer-events-none fixed z-50 transition-[left,top] duration-200 ease-out"
       style={{ left, top: tip.y - 8, width, transform: 'translateY(-100%)' }}
     >
-      <div className="font-semibold">{formatHours(e.hours)} год · {e.activity.name}</div>
-      {e.comments && <div className="mt-0.5 opacity-90">{e.comments}</div>}
-      <div className="mt-1 opacity-70">
-        {e.issue ? `#${e.issue.id}${title ? ` ${title}` : ''} · ` : ''}{e.project.name}
+      <div className="anim-tip rounded-lg bg-fg px-3 py-2 text-[12px] text-bg shadow-lg">
+        <div className="font-semibold">{formatHours(e.hours)} год · {e.activity.name}</div>
+        {e.comments && <div className="mt-0.5 opacity-90">{e.comments}</div>}
+        <div className="mt-1 opacity-70">
+          {e.issue ? `#${e.issue.id}${title ? ` ${title}` : ''} · ` : ''}{e.project.name}
+        </div>
       </div>
     </div>
   );

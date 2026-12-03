@@ -232,7 +232,7 @@ function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; chi
 
 function Kpi({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: 'good' | 'bad' }): ReactElement {
   return (
-    <div className="rounded-xl bg-card px-4 py-3.5">
+    <div className="anim-rise rounded-xl bg-card px-4 py-3.5">
       <div className="text-[12px] text-muted">{label}</div>
       <div className={cx('mt-1 text-[22px] font-bold tabular-nums', tone === 'bad' && 'text-bad', tone === 'good' && 'text-good')}>{value}</div>
       {sub && <div className="mt-0.5 text-[11px] text-muted">{sub}</div>}
@@ -242,7 +242,7 @@ function Kpi({ label, value, sub, tone }: { label: string; value: string; sub?: 
 
 function Panel({ title, children }: { title: string; children: ReactNode }): ReactElement {
   return (
-    <div className="rounded-xl bg-card p-4">
+    <div className="anim-rise rounded-xl bg-card p-4">
       <div className="mb-3 text-[13px] font-semibold text-muted">{title}</div>
       {children}
     </div>

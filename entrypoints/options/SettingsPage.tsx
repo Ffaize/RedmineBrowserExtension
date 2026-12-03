@@ -226,9 +226,9 @@ function Acc({ id, open, setOpen, title, sum, children }: {
           <div>{title}</div>
           <div className="mt-0.5 text-[12px] text-muted">{sum}</div>
         </div>
-        <ChevronRight className={cx('text-muted transition-transform', isOpen && 'rotate-90')} />
+        <ChevronRight className={cx('text-muted transition-transform duration-300 ease-out', isOpen && 'rotate-90')} />
       </button>
-      {isOpen && <div className="flex flex-col gap-1 px-4 pb-3.5">{children}</div>}
+      {isOpen && <div className="anim-expand flex flex-col gap-1 px-4 pb-3.5">{children}</div>}
     </div>
   );
 }

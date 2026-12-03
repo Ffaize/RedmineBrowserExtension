@@ -4,7 +4,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ErrorState, openOptions } from '../components/States';
 import { useToast } from '../components/Toast';
-import { WeekCard } from '../components/WeekCard';
+import { TIP_SHOW_DELAY, WeekCard } from '../components/WeekCard';
 import { NetworkError, NotConfiguredError } from '../lib/redmine';
 import { DEFAULT_RULES } from '../lib/rules';
 import { monthWeeks } from '../lib/stats';
@@ -87,13 +87,17 @@ describe('WeekCard — крайові випадки', () => {
   });
 
   it('підказка: запис без задачі — лише проєкт; задача без назви — «#id · проєкт»', () => {
+    vi.useFakeTimers();
     const entries = [entry('2026-12-01', 2, { project: [3, 'Internal'] }), entry('2026-12-01', 1, { issue: 100 })];
     const w = monthWeeks(entries, '2026-12', '2026-12-02', cfg, {}, at('2026-12-02'))[0]!;
     const { container } = render(<WeekCard week={w} today="2026-12-02" issueTitles={new Map()} />);
-    const segs = container.querySelectorAll<HTMLElement>('.bg-track > span:not([aria-hidden])');
+    const segs = container.querySelectorAll<HTMLElement>('.anim-bar > span');
     fireEvent.mouseEnter(segs[0] as HTMLElement);
+    act(() => { vi.advanceTimersByTime(TIP_SHOW_DELAY); });
     expect(screen.getByRole('tooltip').textContent).toMatch(/Internal$/);
     expect(screen.getByRole('tooltip').textContent).not.toContain('#');
+    // підказка вже видима — перехід на сусідній сегмент без повторної затримки
+    fireEvent.mouseLeave(segs[0] as HTMLElement);
     fireEvent.mouseEnter(segs[1] as HTMLElement);
     expect(screen.getByRole('tooltip').textContent).toMatch(/#100 · PortX$/);
   });

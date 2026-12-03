@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactElement, type RefObject } from 'react';
 import { browser } from 'wxt/browser';
-import { Chart, ChevronLeft, ChevronRight, Copy, Dots, Gear, Plus, Refresh, Users } from '../../components/icons';
+import { Bell, Chart, ChevronDown, ChevronLeft, ChevronRight, Copy, Dots, Gear, Plus, Refresh, Users } from '../../components/icons';
 import { SkeletonRows, openOptions } from '../../components/States';
 import { useToast } from '../../components/Toast';
 import { WeekCard } from '../../components/WeekCard';
@@ -85,6 +85,7 @@ export default function Overview({ ctx }: { ctx: PopupCtx }): ReactElement {
         {st > 0 && <span className="text-[12px] font-semibold" title={`Стрік: ${st} робочих днів з нормою`}>🔥{st}</span>}
         <span className="grow" />
         {ctx.refreshing && <Refresh size={14} className="animate-spin text-muted" />}
+        <AlertsBell alerts={alerts} reasons={s.alerts.okReasons} onAdd={(d) => ctx.go.pick(d)} onOk={markOk} />
         <IconButton label="Дашборд" onClick={() => void browser.tabs.create({ url: browser.runtime.getURL('/dashboard.html') })}>
           <Chart size={17} />
         </IconButton>
@@ -101,16 +102,12 @@ export default function Overview({ ctx }: { ctx: PopupCtx }): ReactElement {
           {workday && (
             <div className="mt-2 h-1.5 rounded-full bg-track" aria-hidden="true">
               <div
-                className={cx('h-full rounded-full transition-[width]', todayHours >= s.normHours ? 'bg-good' : 'bg-accent')}
+                className={cx('anim-bar h-full rounded-full transition-[width,background-color] duration-700 ease-out', todayHours >= s.normHours ? 'bg-good' : 'bg-accent')}
                 style={{ width: `${pct}%` }}
               />
             </div>
           )}
         </div>
-
-        {alerts.length > 0 && (
-          <AlertLine alerts={alerts} reasons={s.alerts.okReasons} onAdd={(d) => ctx.go.pick(d)} onOk={markOk} />
-        )}
 
         {/* Місяць */}
         <div className="flex items-center gap-1">
@@ -132,9 +129,9 @@ export default function Overview({ ctx }: { ctx: PopupCtx }): ReactElement {
         ) : weeks.length === 0 ? (
           <div className="rounded-xl bg-card p-6 text-center text-[13px] text-muted">Цей місяць ще не почався</div>
         ) : (
-          weeks.map((w) => (
+          weeks.map((w, i) => (
             <WeekCard
-              key={w.from} week={w} today={today} issueTitles={titles}
+              key={w.from} week={w} today={today} issueTitles={titles} style={{ animationDelay: `${i * 50}ms` }}
               onDayClick={(d) => ctx.go.pick(d.date)}
             />
           ))
@@ -153,64 +150,8 @@ export default function Overview({ ctx }: { ctx: PopupCtx }): ReactElement {
   );
 }
 
-const TONE: Record<Alert['level'], string> = {
-  critical: 'bg-bad-bg text-bad',
-  urgent: 'bg-urgent-bg text-urgent',
-  warning: 'bg-warn-bg text-warn',
-};
-
-function AlertLine({
-  alerts, reasons, onAdd, onOk,
-}: {
-  alerts: Alert[]; reasons: string[]; onAdd: (date: string) => void; onOk: (a: Alert, reason: string) => Promise<void>;
-}): ReactElement {
-  const [showAll, setShowAll] = useState(false);
-  const [askFor, setAskFor] = useState<number | null>(null);
-  const list = showAll ? alerts : alerts.slice(0, 1);
-  return (
-    <div className="flex flex-col gap-1.5">
-      {list.map((a, i) => (
-        <div key={`${a.kind}-${a.days[0]?.date}`} className={cx('rounded-[10px] px-3 py-2 text-[13px]', TONE[a.level])}>
-          {askFor === i ? (
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="mr-1 text-fg">Причина:</span>
-              {reasons.map((r) => (
-                <button
-                  key={r} type="button"
-                  className="h-7 rounded-lg bg-card px-2.5 text-[12px] font-semibold text-fg hover:bg-hover cursor-pointer"
-                  onClick={() => { setAskFor(null); void onOk(a, r); }}
-                >
-                  {r}
-                </button>
-              ))}
-              <button type="button" className="ml-auto text-[12px] text-muted cursor-pointer" onClick={() => setAskFor(null)}>Скасувати</button>
-            </div>
-          ) : (
-            <div className="flex items-center gap-2">
-              <span className="min-w-0 grow leading-snug">
-                <b>{a.strong}</b>
-                <span className="text-fg/80"> · {a.text}</span>
-              </span>
-              <button type="button" className="shrink-0 font-semibold underline-offset-2 hover:underline cursor-pointer" onClick={() => onAdd((a.days[0] as DayGap).date)}>
-                Додати
-              </button>
-              <button type="button" className="shrink-0 text-fg/70 hover:text-fg cursor-pointer" onClick={() => setAskFor(i)}>
-                Це норм
-              </button>
-            </div>
-          )}
-        </div>
-      ))}
-      {alerts.length > 1 && (
-        <button type="button" className="self-start text-[12px] text-muted hover:text-fg cursor-pointer" onClick={() => setShowAll(!showAll)}>
-          {showAll ? 'Згорнути' : `+${alerts.length - 1} ще`}
-        </button>
-      )}
-    </div>
-  );
-}
-
-function MoreMenu({ ctx }: { ctx: PopupCtx }): ReactElement {
+/** Закриває випадне меню по кліку поза ним */
+function usePopover(): { open: boolean; setOpen: (v: boolean) => void; ref: RefObject<HTMLDivElement | null> } {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -221,12 +162,100 @@ function MoreMenu({ ctx }: { ctx: PopupCtx }): ReactElement {
     document.addEventListener('mousedown', close);
     return () => document.removeEventListener('mousedown', close);
   }, [open]);
+  return { open, setOpen, ref };
+}
+
+const DOT: Record<Alert['level'], string> = {
+  critical: 'bg-bad',
+  urgent: 'bg-urgent',
+  warning: 'bg-warn',
+};
+
+function AlertsBell({
+  alerts, reasons, onAdd, onOk,
+}: {
+  alerts: Alert[]; reasons: string[]; onAdd: (date: string) => void; onOk: (a: Alert, reason: string) => Promise<void>;
+}): ReactElement {
+  const { open, setOpen, ref } = usePopover();
+  const [active, setActive] = useState<string | null>(null);
+  // computeAlerts повертає алерти за пріоритетом — перший визначає колір значка
+  const top = alerts[0];
+  return (
+    <div ref={ref} className="relative">
+      <IconButton label="Сповіщення" aria-expanded={open} className="relative" onClick={() => setOpen(!open)}>
+        <Bell size={17} className={cx(top?.level === 'critical' && 'anim-ring')} />
+        {top && (
+          <span
+            key={alerts.length}
+            data-testid="bell-badge"
+            className={cx('anim-pop absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-bold leading-none text-white ring-2 ring-bg', DOT[top.level])}
+          >
+            {alerts.length}
+          </span>
+        )}
+      </IconButton>
+      {open && (
+        <div role="dialog" aria-label="Сповіщення" className="anim-pop absolute right-0 top-9 z-40 w-[300px] overflow-hidden rounded-xl bg-card shadow-xl ring-1 ring-line">
+          <div className="border-b border-line px-3.5 py-2.5 text-[12px] font-semibold uppercase tracking-[.4px] text-muted">Сповіщення</div>
+          {alerts.length === 0 ? (
+            <div className="px-3.5 py-6 text-center text-[13px] text-muted">Усе залоговано 👌</div>
+          ) : (
+            <div className="scroll-thin flex max-h-[360px] flex-col overflow-y-auto py-1">
+              {alerts.map((a) => {
+                const id = `${a.kind}-${(a.days[0] as DayGap).date}`;
+                const isOpen = active === id;
+                return (
+                  <div key={id} className={cx('mx-1 rounded-lg transition-colors', isOpen && 'bg-hover')}>
+                    <button
+                      type="button" aria-expanded={isOpen}
+                      className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] hover:bg-hover cursor-pointer"
+                      onClick={() => setActive(isOpen ? null : id)}
+                    >
+                      <span className={cx('mt-1.5 h-2 w-2 shrink-0 rounded-full', DOT[a.level])} aria-hidden="true" />
+                      <span className="min-w-0 grow leading-snug">
+                        <b>{a.strong}</b>
+                        <span className="text-muted"> · {a.text}</span>
+                      </span>
+                      <ChevronDown size={14} className={cx('mt-0.5 shrink-0 text-muted transition-transform duration-300', isOpen && 'rotate-180')} />
+                    </button>
+                    {isOpen && (
+                      <div className="anim-expand flex flex-col gap-2 px-2.5 pb-2.5 pl-7">
+                        <Button size="sm" variant="primary" className="self-start" onClick={() => { setOpen(false); onAdd((a.days[0] as DayGap).date); }}>
+                          <Plus size={14} />Дозалогувати
+                        </Button>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-[12px] text-muted">Це норм:</span>
+                          {reasons.map((r) => (
+                            <button
+                              key={r} type="button"
+                              className="press h-7 rounded-full bg-chip px-2.5 text-[12px] font-semibold text-fg hover:bg-accent-bg hover:text-accent cursor-pointer"
+                              onClick={() => { setActive(null); void onOk(a, r); }}
+                            >
+                              {r}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function MoreMenu({ ctx }: { ctx: PopupCtx }): ReactElement {
+  const { open, setOpen, ref } = usePopover();
   const item = 'flex w-full items-center gap-2.5 px-3 py-2 text-left text-[13px] hover:bg-hover cursor-pointer';
   return (
     <div ref={ref} className="relative">
       <IconButton label="Ще" aria-expanded={open} onClick={() => setOpen(!open)}><Dots size={18} /></IconButton>
       {open && (
-        <div role="menu" className="absolute right-0 top-9 z-40 w-[220px] overflow-hidden rounded-xl bg-card py-1 shadow-xl ring-1 ring-line">
+        <div role="menu" className="anim-pop absolute right-0 top-9 z-40 w-[220px] overflow-hidden rounded-xl bg-card py-1 shadow-xl ring-1 ring-line">
           <button type="button" role="menuitem" className={item} onClick={() => { setOpen(false); void ctx.reload(true).then(() => sendMessage({ type: 'refreshBadge' })); }}>
             <Refresh size={15} />Оновити дані
           </button>

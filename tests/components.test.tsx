@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { WeekCard } from '../components/WeekCard';
+import { TIP_HIDE_DELAY, TIP_SHOW_DELAY, WeekCard } from '../components/WeekCard';
 import { useToast } from '../components/Toast';
 import { Switch, Segmented } from '../components/ui';
 import { useTheme } from '../components/hooks';
@@ -37,15 +37,34 @@ describe('WeekCard', () => {
   });
 
   it('підказка на сегменті: години, активність, коментар, #id і проєкт', () => {
+    vi.useFakeTimers();
     const { container } = render(<WeekCard week={week} today="2026-12-02" issueTitles={new Map([[100, 'Сторінка звітів']])} />);
-    const seg = container.querySelector('.bg-track > span') as HTMLElement;
+    const seg = container.querySelector('.anim-bar > span') as HTMLElement;
     fireEvent.mouseEnter(seg);
+    act(() => { vi.advanceTimersByTime(TIP_SHOW_DELAY); });
     const tip = screen.getByRole('tooltip');
     expect(tip.textContent).toContain('5 год · Testing');
     expect(tip.textContent).toContain('верстка');
     expect(tip.textContent).toContain('#100 Сторінка звітів · PortX');
     fireEvent.mouseLeave(seg);
+    act(() => { vi.advanceTimersByTime(TIP_HIDE_DELAY); });
     expect(screen.queryByRole('tooltip')).toBeNull();
+  });
+
+  it('підказка з’являється лише після затримки; швидкий проліт мишею її не показує', () => {
+    vi.useFakeTimers();
+    const { container, unmount } = render(<WeekCard week={week} today="2026-12-02" />);
+    const seg = container.querySelector('.anim-bar > span') as HTMLElement;
+    fireEvent.mouseEnter(seg);
+    act(() => { vi.advanceTimersByTime(TIP_SHOW_DELAY - 10); });
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    fireEvent.mouseLeave(seg);
+    act(() => { vi.advanceTimersByTime(TIP_SHOW_DELAY); });
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    // таймер, що лишився при розмонтуванні, не падає
+    fireEvent.mouseEnter(seg);
+    unmount();
+    act(() => { vi.advanceTimersByTime(TIP_SHOW_DELAY); });
   });
 
   it('клік по відкритому дню — логування; по закритому — нічого', () => {

@@ -21,7 +21,7 @@ export function Button({
     <button
       type="button"
       className={cx(
-        'inline-flex items-center justify-center gap-1.5 rounded-[10px] font-semibold transition-colors cursor-pointer disabled:cursor-not-allowed',
+        'press inline-flex items-center justify-center gap-1.5 rounded-[10px] font-semibold cursor-pointer disabled:cursor-not-allowed',
         sz, BTN[variant], className,
       )}
       {...rest}
@@ -39,7 +39,7 @@ export function IconButton({
       type="button"
       aria-label={label}
       title={label}
-      className={cx('inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-fg cursor-pointer', className)}
+      className={cx('press inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-fg cursor-pointer', className)}
       {...rest}
     >
       {children}
@@ -58,7 +58,7 @@ export function Switch({ checked, onChange, label }: { checked: boolean; onChang
       className={cx('relative h-6 w-[42px] shrink-0 rounded-full transition-colors cursor-pointer', checked ? 'bg-accent' : 'bg-track')}
     >
       <span
-        className="absolute top-[3px] h-[18px] w-[18px] rounded-full bg-white shadow transition-[left]"
+        className="absolute top-[3px] h-[18px] w-[18px] rounded-full bg-white shadow transition-[left] duration-300 ease-[cubic-bezier(.34,1.4,.64,1)]"
         style={{ left: checked ? 21 : 3 }}
       />
     </button>
@@ -98,7 +98,7 @@ export function Segmented<T extends string>({
           aria-checked={value === o.value}
           onClick={() => onChange(o.value)}
           className={cx(
-            'rounded-lg font-semibold cursor-pointer transition-colors h-8 px-3 text-[13px]',
+            'rounded-lg font-semibold cursor-pointer h-8 px-3 text-[13px]',
             value === o.value ? 'bg-card text-fg shadow-sm' : 'text-muted hover:text-fg',
           )}
         >

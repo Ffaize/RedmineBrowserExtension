@@ -52,7 +52,8 @@ export function ToastProvider({ children }: { children: ReactNode }): ReactEleme
       {toast && (
         <div className="pointer-events-none fixed inset-x-3 bottom-3 z-50 flex justify-center" role="status" aria-live="polite">
           <div
-            className={`pointer-events-auto relative flex w-full max-w-[420px] items-center gap-3 overflow-hidden rounded-xl px-4 py-3 text-[13px] shadow-lg ${
+            key={toast.id}
+            className={`anim-toast pointer-events-auto relative flex w-full max-w-[420px] items-center gap-3 overflow-hidden rounded-xl px-4 py-3 text-[13px] shadow-lg ${
               toast.tone === 'error' ? 'bg-bad text-white' : 'bg-fg text-bg'
             }`}
           >
