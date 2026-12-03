@@ -5,7 +5,7 @@ import { cx } from '../../components/ui';
 
 export function Row({ label, hint, children }: { label: ReactNode; hint?: ReactNode; children: ReactNode }): ReactElement {
   return (
-    <div className="flex items-center gap-3 rounded-[9px] bg-bg/60 px-3 py-2">
+    <div className="flex items-center gap-3 rounded-xl bg-bg/60 px-3 py-2">
       <div className="min-w-0 grow">
         <div className="text-[13px]">{label}</div>
         {hint && <div className="text-[12px] text-muted">{hint}</div>}
@@ -15,7 +15,7 @@ export function Row({ label, hint, children }: { label: ReactNode; hint?: ReactN
   );
 }
 
-const inputCls = 'h-[30px] rounded-[7px] border-0 bg-input px-2 text-[13px] outline-none';
+const inputCls = 'h-[30px] rounded-lg border-0 bg-input px-2 text-[13px] outline-none';
 
 /** Числове поле, яке приймає `1,5`; застосовує значення при валідному вводі. */
 export function NumberField({
@@ -125,7 +125,7 @@ export function WeekdayPicker({ value, onChange, size = 'md' }: { value: boolean
           className={cx(
             'rounded-lg font-semibold cursor-pointer',
             size === 'lg' ? 'h-10 flex-1' : 'h-[34px] w-9 text-[13px]',
-            value[i] ? 'bg-accent text-white' : 'bg-chip text-muted hover:text-fg',
+            value[i] ? 'bg-accent-bg text-accent' : 'bg-chip text-muted hover:text-fg',
           )}
         >
           {l}

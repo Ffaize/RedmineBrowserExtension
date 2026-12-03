@@ -7,10 +7,10 @@ export function cx(...parts: (string | false | null | undefined)[]): string {
 type BtnVariant = 'primary' | 'secondary' | 'ghost' | 'danger';
 
 const BTN: Record<BtnVariant, string> = {
-  primary: 'bg-accent text-white hover:brightness-110 disabled:opacity-50',
-  secondary: 'bg-chip text-fg hover:bg-hover disabled:opacity-50',
-  ghost: 'bg-transparent text-fg hover:bg-hover disabled:opacity-50',
-  danger: 'bg-transparent text-bad hover:bg-bad-bg disabled:opacity-50',
+  primary: 'bg-accent text-white shadow-[0_4px_14px_-4px_color-mix(in_srgb,var(--c-accent)_55%,transparent)] hover:brightness-105 hover:shadow-[0_6px_18px_-4px_color-mix(in_srgb,var(--c-accent)_60%,transparent)] disabled:opacity-45 disabled:shadow-none',
+  secondary: 'bg-chip text-fg hover:bg-track/70 disabled:opacity-45',
+  ghost: 'bg-transparent text-fg hover:bg-hover disabled:opacity-45',
+  danger: 'bg-transparent text-bad hover:bg-bad-bg disabled:opacity-45',
 };
 
 export function Button({
@@ -21,7 +21,7 @@ export function Button({
     <button
       type="button"
       className={cx(
-        'press inline-flex items-center justify-center gap-1.5 rounded-[10px] font-semibold cursor-pointer disabled:cursor-not-allowed',
+        'press inline-flex items-center justify-center gap-1.5 rounded-xl font-semibold cursor-pointer disabled:cursor-not-allowed',
         sz, BTN[variant], className,
       )}
       {...rest}
@@ -39,7 +39,7 @@ export function IconButton({
       type="button"
       aria-label={label}
       title={label}
-      className={cx('press inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-fg cursor-pointer', className)}
+      className={cx('press inline-flex h-8 w-8 items-center justify-center rounded-xl text-muted hover:bg-chip hover:text-fg cursor-pointer', className)}
       {...rest}
     >
       {children}
@@ -55,10 +55,10 @@ export function Switch({ checked, onChange, label }: { checked: boolean; onChang
       aria-checked={checked}
       aria-label={label}
       onClick={() => onChange(!checked)}
-      className={cx('relative h-6 w-[42px] shrink-0 rounded-full transition-colors cursor-pointer', checked ? 'bg-accent' : 'bg-track')}
+      className={cx('relative h-6 w-[42px] shrink-0 rounded-full transition-colors duration-300 cursor-pointer', checked ? 'bg-accent' : 'bg-track')}
     >
       <span
-        className="absolute top-[3px] h-[18px] w-[18px] rounded-full bg-white shadow transition-[left] duration-300 ease-[cubic-bezier(.34,1.4,.64,1)]"
+        className="absolute top-[3px] h-[18px] w-[18px] rounded-full bg-white shadow-[0_1px_3px_rgba(0,0,0,.18)] transition-[left] duration-300 ease-[cubic-bezier(.34,1.4,.64,1)]"
         style={{ left: checked ? 21 : 3 }}
       />
     </button>
@@ -68,7 +68,7 @@ export function Switch({ checked, onChange, label }: { checked: boolean; onChang
 export function TextInput({ className, ...rest }: InputHTMLAttributes<HTMLInputElement>): ReactElement {
   return (
     <input
-      className={cx('h-9 rounded-[9px] border-0 bg-input px-3 text-fg placeholder:text-muted/80 outline-none', className)}
+      className={cx('h-10 rounded-xl border-0 bg-input px-3.5 text-fg placeholder:text-muted/70 outline-none', className)}
       {...rest}
     />
   );
@@ -89,7 +89,7 @@ export function Segmented<T extends string>({
   value, options, onChange,
 }: { value: T; options: { value: T; label: string }[]; onChange: (v: T) => void }): ReactElement {
   return (
-    <div role="radiogroup" className="inline-flex rounded-[10px] bg-chip p-0.5">
+    <div role="radiogroup" className="inline-flex rounded-xl bg-chip p-1">
       {options.map((o) => (
         <button
           key={o.value}
@@ -99,7 +99,7 @@ export function Segmented<T extends string>({
           onClick={() => onChange(o.value)}
           className={cx(
             'rounded-lg font-semibold cursor-pointer h-8 px-3 text-[13px]',
-            value === o.value ? 'bg-card text-fg shadow-sm' : 'text-muted hover:text-fg',
+            value === o.value ? 'bg-card text-fg shadow' : 'text-muted hover:text-fg',
           )}
         >
           {o.label}
@@ -110,5 +110,5 @@ export function Segmented<T extends string>({
 }
 
 export function SectionLabel({ children }: { children: ReactNode }): ReactElement {
-  return <div className="mb-2 text-[12px] font-semibold uppercase tracking-[.4px] text-muted">{children}</div>;
+  return <div className="mb-2 text-[12px] font-medium text-muted">{children}</div>;
 }

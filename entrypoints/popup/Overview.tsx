@@ -73,7 +73,7 @@ export default function Overview({ ctx }: { ctx: PopupCtx }): ReactElement {
     <>
       {/* Шапка */}
       <div className="relative flex shrink-0 items-center gap-2 px-4 pt-3 pb-1">
-        <span className="text-[15px] font-bold">Time Stats</span>
+        <span className="text-[15px] font-semibold">Time Stats</span>
         {ctx.sprint && (
           <span
             className="rounded-full bg-chip px-2 py-0.5 text-[11px] font-semibold text-muted"
@@ -94,18 +94,25 @@ export default function Overview({ ctx }: { ctx: PopupCtx }): ReactElement {
 
       <div className="scroll-thin flex grow flex-col gap-3 overflow-y-auto px-4 pb-3">
         {/* Сьогодні */}
-        <div className="pt-1">
+        <div className="anim-rise rounded-2xl bg-card px-4 py-3.5">
           <div className="flex items-baseline gap-1.5">
-            <span className="text-[34px] font-bold leading-none tabular-nums">{formatHours(todayHours)}</span>
-            <span className="text-[16px] text-muted">/ {formatHours(workday ? s.normHours : 0)} год сьогодні</span>
+            <span className="text-[34px] font-bold leading-none tracking-[-0.02em] tabular-nums">{formatHours(todayHours)}</span>
+            <span className="text-[15px] text-muted">/ {formatHours(workday ? s.normHours : 0)} год сьогодні</span>
           </div>
           {workday && (
-            <div className="mt-2 h-1.5 rounded-full bg-track" aria-hidden="true">
-              <div
-                className={cx('anim-bar h-full rounded-full transition-[width,background-color] duration-700 ease-out', todayHours >= s.normHours ? 'bg-good' : 'bg-accent')}
-                style={{ width: `${pct}%` }}
-              />
-            </div>
+            <>
+              <div className="mt-3 h-2 rounded-full bg-track" aria-hidden="true">
+                <div
+                  className={cx('anim-bar h-full rounded-full transition-[width,background-color] duration-700 ease-out', todayHours >= s.normHours ? 'bg-good' : 'bg-accent')}
+                  style={{ width: `${pct}%` }}
+                />
+              </div>
+              <div className="mt-2 text-[12px] text-muted">
+                {todayHours >= s.normHours
+                  ? <span className="text-good">Норму на сьогодні виконано ✓</span>
+                  : `Ще ${formatHours(s.normHours - todayHours)} год до норми`}
+              </div>
+            </>
           )}
         </div>
 
@@ -125,9 +132,9 @@ export default function Overview({ ctx }: { ctx: PopupCtx }): ReactElement {
         </div>
 
         {!weeks ? (
-          <div className="rounded-xl bg-card p-4"><SkeletonRows rows={5} /></div>
+          <div className="rounded-2xl bg-card p-4"><SkeletonRows rows={5} /></div>
         ) : weeks.length === 0 ? (
-          <div className="rounded-xl bg-card p-6 text-center text-[13px] text-muted">Цей місяць ще не почався</div>
+          <div className="rounded-2xl bg-card p-6 text-center text-[13px] text-muted">Цей місяць ще не почався</div>
         ) : (
           weeks.map((w, i) => (
             <WeekCard
@@ -142,9 +149,9 @@ export default function Overview({ ctx }: { ctx: PopupCtx }): ReactElement {
       </div>
 
       {/* Дії */}
-      <div className="flex shrink-0 gap-2 border-t border-line px-4 py-3">
-        <Button className="flex-1" onClick={ctx.go.meetings}><Users size={16} />Мітинги</Button>
-        <Button variant="primary" className="flex-[1.4]" onClick={() => ctx.go.pick()}><Plus size={16} />Залогувати</Button>
+      <div className="flex shrink-0 gap-2 bg-gradient-to-t from-bg from-60% to-transparent px-4 pt-2 pb-3.5">
+        <Button size="lg" className="flex-1" onClick={ctx.go.meetings}><Users size={16} />Мітинги</Button>
+        <Button size="lg" variant="primary" className="flex-[1.4]" onClick={() => ctx.go.pick()}><Plus size={16} />Залогувати</Button>
       </div>
     </>
   );
@@ -196,7 +203,7 @@ function AlertsBell({
         )}
       </IconButton>
       {open && (
-        <div role="dialog" aria-label="Сповіщення" className="anim-pop absolute inset-x-3 top-12 z-40 overflow-hidden rounded-xl bg-card shadow-xl ring-1 ring-line">
+        <div role="dialog" aria-label="Сповіщення" className="anim-pop absolute inset-x-3 top-12 z-40 overflow-hidden rounded-2xl bg-card shadow-xl ring-1 ring-line">
           <div className="flex items-center gap-2 border-b border-line px-3.5 py-2.5">
             <span className="text-[14px] font-semibold">Сповіщення</span>
             {top && <span className="rounded-full bg-chip px-1.5 py-px text-[11px] font-semibold text-muted">{alerts.length}</span>}
@@ -263,7 +270,7 @@ function MoreMenu({ ctx }: { ctx: PopupCtx }): ReactElement {
     <div ref={ref} className="relative">
       <IconButton label="Ще" aria-expanded={open} onClick={() => setOpen(!open)}><Dots size={18} /></IconButton>
       {open && (
-        <div role="menu" className="anim-pop absolute right-0 top-9 z-40 w-[220px] overflow-hidden rounded-xl bg-card py-1 shadow-xl ring-1 ring-line">
+        <div role="menu" className="anim-pop absolute right-0 top-9 z-40 w-[220px] overflow-hidden rounded-2xl bg-card py-1 shadow-xl ring-1 ring-line">
           <button type="button" role="menuitem" className={item} onClick={() => { setOpen(false); void ctx.reload(true).then(() => sendMessage({ type: 'refreshBadge' })); }}>
             <Refresh size={15} />Оновити дані
           </button>

@@ -57,6 +57,7 @@ describe('popup — огляд (головне)', () => {
   it('сьогодні великим, спринт і версія в шапці, тижні місяця', async () => {
     await openPopup();
     expect(screen.getByText('/ 8 год сьогодні')).toBeTruthy();
+    expect(screen.getByText('Ще 6 год до норми')).toBeTruthy();
     expect(screen.getByText('S103 · 3.9.96')).toBeTruthy();
     expect(screen.getByText('01.12 – 06.12')).toBeTruthy();
     // місяць і перший тиждень: 8 з 16 год норми (вт + ср)

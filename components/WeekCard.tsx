@@ -3,7 +3,7 @@ import type { TimeEntry } from '../types/redmine';
 import { formatDM, formatDayShort } from '../lib/dates';
 import { formatHours } from '../lib/format';
 import type { DaySummary, WeekSummary } from '../lib/stats';
-import { Check, Lock } from './icons';
+import { Check, Lock, Plus } from './icons';
 import { cx } from './ui';
 
 interface Tip {
@@ -41,8 +41,8 @@ export function WeekCard({
   };
 
   return (
-    <div className="anim-rise rounded-xl bg-card px-3.5 py-3" style={style}>
-      <div className="mb-2 flex items-baseline gap-2 text-[13px]">
+    <div className="anim-rise rounded-2xl bg-card px-4 py-3.5" style={style}>
+      <div className="mb-2.5 flex items-baseline gap-2 text-[13px]">
         <span className="font-semibold">{formatDM(week.from)} – {formatDM(week.to)}</span>
         <span className="grow" />
         <span className="text-muted">
@@ -71,7 +71,7 @@ function DayRow({
   const normPct = day.norm > 0 ? Math.min(100, (day.norm / scale) * 100) : null;
   return (
     <div
-      className={cx('group flex h-7 items-center gap-2.5 rounded-md px-1 -mx-1 transition-colors duration-200', onClick && 'cursor-pointer hover:bg-hover')}
+      className={cx('group flex h-7 items-center gap-2.5 rounded-lg px-1.5 -mx-1.5 transition-colors duration-200', onClick && 'cursor-pointer hover:bg-hover')}
       onClick={onClick}
       title={onClick ? 'Залогувати на цей день' : undefined}
     >
@@ -81,7 +81,7 @@ function DayRow({
       <span className={cx('w-8 shrink-0 text-right text-[13px] font-semibold tabular-nums', zero && !isToday ? 'text-bad' : 'text-fg')}>
         {formatHours(day.hours)}
       </span>
-      <div className="relative flex h-2.5 grow gap-[2px] overflow-visible rounded-full bg-track">
+      <div className="relative flex h-2 grow gap-[2px] overflow-visible rounded-full bg-track">
         <div className="anim-bar flex h-full w-full gap-[2px]">
           {day.entries.map((e, i) => (
             <span
@@ -108,6 +108,8 @@ function DayRow({
           <span title="Позначено «Це норм»" className="text-good"><Check size={14} /></span>
         ) : day.closed && day.missing > 0 ? (
           <span title={`День закрито · не вистачає ${formatHours(day.missing)} год`} className="text-muted"><Lock size={13} /></span>
+        ) : onClick ? (
+          <span className="text-muted opacity-0 transition-opacity duration-200 group-hover:opacity-100" aria-hidden="true"><Plus size={13} /></span>
         ) : null}
       </span>
     </div>
@@ -124,10 +126,10 @@ function EntryTooltip({ tip, title }: { tip: Tip; title?: string }): ReactElemen
       className="pointer-events-none fixed z-50 transition-[left,top] duration-200 ease-out"
       style={{ left, top: tip.y - 8, width, transform: 'translateY(-100%)' }}
     >
-      <div className="anim-tip rounded-lg bg-fg px-3 py-2 text-[12px] text-bg shadow-lg">
-        <div className="font-semibold">{formatHours(e.hours)} год · {e.activity.name}</div>
-        {e.comments && <div className="mt-0.5 opacity-90">{e.comments}</div>}
-        <div className="mt-1 opacity-70">
+      <div className="anim-tip rounded-xl bg-elevated px-3.5 py-2.5 text-[12px] leading-snug text-fg shadow-xl ring-1 ring-line">
+        <div className="font-semibold">{formatHours(e.hours)} год <span className="font-normal text-muted">· {e.activity.name}</span></div>
+        {e.comments && <div className="mt-1">{e.comments}</div>}
+        <div className="mt-1.5 text-muted">
           {e.issue ? `#${e.issue.id}${title ? ` ${title}` : ''} · ` : ''}{e.project.name}
         </div>
       </div>

@@ -53,19 +53,19 @@ export function ToastProvider({ children }: { children: ReactNode }): ReactEleme
         <div className="pointer-events-none fixed inset-x-3 bottom-3 z-50 flex justify-center" role="status" aria-live="polite">
           <div
             key={toast.id}
-            className={`anim-toast pointer-events-auto relative flex w-full max-w-[420px] items-center gap-3 overflow-hidden rounded-xl px-4 py-3 text-[13px] shadow-lg ${
-              toast.tone === 'error' ? 'bg-bad text-white' : 'bg-fg text-bg'
+            className={`anim-toast pointer-events-auto relative flex w-full max-w-[420px] items-center gap-3 overflow-hidden rounded-2xl px-4 py-3 text-[13px] shadow-xl ring-1 ${
+              toast.tone === 'error' ? 'bg-bad-bg text-bad ring-bad/20' : 'bg-elevated text-fg ring-line'
             }`}
           >
             <span className="grow">{toast.text}</span>
             {toast.undo && (
-              <button type="button" disabled={busy} onClick={() => void onUndo(toast.undo as () => Promise<void> | void)} className="shrink-0 font-semibold text-accent-2 cursor-pointer disabled:opacity-60">
+              <button type="button" disabled={busy} onClick={() => void onUndo(toast.undo as () => Promise<void> | void)} className="press -my-1 shrink-0 rounded-lg px-2 py-1 font-semibold text-accent hover:bg-accent-bg cursor-pointer disabled:opacity-60">
                 Скасувати
               </button>
             )}
             <span
               key={toast.id}
-              className="absolute inset-x-0 bottom-0 h-[3px] origin-left bg-accent"
+              className="absolute inset-x-0 bottom-0 h-[2px] origin-left bg-accent/50"
               style={{ animation: `shrink ${(toast.duration ?? 5000) / 1000}s linear forwards` }}
             />
           </div>

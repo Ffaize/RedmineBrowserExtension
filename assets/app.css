@@ -3,56 +3,63 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --c-bg: #f6f7f9;
+  /* Світла тема: м'які нейтральні, приглушений акцент — без різких контрастів */
+  --c-bg: #f4f5f8;
   --c-card: #ffffff;
-  --c-chip: #eceef2;
-  --c-input: #eef0f4;
-  --c-track: #e4e6ec;
-  --c-accent: #3f63ee;
-  --c-accent-2: #7d95f4;
-  --c-accent-bg: #e8edff;
-  --c-text: #17191f;
-  --c-muted: #5b5f6a;
-  --c-line: #e6e8ee;
-  --c-hover: #f0f1f4;
-  --c-red: #d93b30;
-  --c-red-bg: #fde8e6;
-  --c-green: #1f9d55;
-  --c-green-bg: #e2f5ea;
-  --c-amber: #a86a00;
-  --c-amber-bg: #fff3d6;
-  --c-orange: #d0610a;
-  --c-orange-bg: #ffe9d6;
+  --c-elevated: #ffffff;
+  --c-chip: #eef0f5;
+  --c-input: #f0f2f6;
+  --c-track: #e7e9f0;
+  --c-accent: #5873e8;
+  --c-accent-2: #9aabf3;
+  --c-accent-bg: #eceffd;
+  --c-text: #252833;
+  --c-muted: #6b7080;
+  --c-line: #ebedf2;
+  --c-hover: #f3f4f8;
+  --c-red: #d4574e;
+  --c-red-bg: #fcedeb;
+  --c-green: #2f9e68;
+  --c-green-bg: #e6f5ed;
+  --c-amber: #a77612;
+  --c-amber-bg: #fdf4e1;
+  --c-orange: #c96a26;
+  --c-orange-bg: #fdeee2;
+  --c-shadow: 222 30% 30%;
   color-scheme: light;
 }
 
 .dark {
-  --c-bg: #141519;
-  --c-card: #1c1d22;
-  --c-chip: #272930;
-  --c-input: #26282f;
-  --c-track: #2a2c33;
-  --c-accent: #5b7cfa;
-  --c-accent-2: #8ea3fb;
-  --c-accent-bg: #232a45;
-  --c-text: #eceef2;
-  --c-muted: #a3a6b0;
-  --c-line: #26282f;
-  --c-hover: #22242a;
-  --c-red: #ff7d73;
-  --c-red-bg: #3a1e1c;
-  --c-green: #4fd18b;
-  --c-green-bg: #1d3a2b;
-  --c-amber: #f2b84b;
-  --c-amber-bg: #2e2615;
-  --c-orange: #ff9f5a;
-  --c-orange-bg: #3a2616;
+  /* Темна тема: м'який графіт замість чорного, пастельні акценти */
+  --c-bg: #17181d;
+  --c-card: #1f2026;
+  --c-elevated: #26272e;
+  --c-chip: #2a2c34;
+  --c-input: #24262d;
+  --c-track: #2c2e36;
+  --c-accent: #7d93f2;
+  --c-accent-2: #a9b7f6;
+  --c-accent-bg: #262c44;
+  --c-text: #e2e4ea;
+  --c-muted: #9a9eab;
+  --c-line: #2a2c33;
+  --c-hover: #262830;
+  --c-red: #ec8a82;
+  --c-red-bg: #36211f;
+  --c-green: #6ccf9c;
+  --c-green-bg: #1d3329;
+  --c-amber: #e2bd6e;
+  --c-amber-bg: #2f2919;
+  --c-orange: #eca06b;
+  --c-orange-bg: #35261b;
+  --c-shadow: 230 30% 2%;
   color-scheme: dark;
 }
 
 @theme inline {
   --color-bg: var(--c-bg);
   --color-card: var(--c-card);
+  --color-elevated: var(--c-elevated);
   --color-chip: var(--c-chip);
   --color-input: var(--c-input);
   --color-track: var(--c-track);
@@ -71,7 +78,17 @@
   --color-warn-bg: var(--c-amber-bg);
   --color-urgent: var(--c-orange);
   --color-urgent-bg: var(--c-orange-bg);
-  --font-sans: Inter, "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-sans: Inter, "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+  /* Округліші кути всюди */
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --radius-2xl: 20px;
+  /* Розсіяні м'які тіні замість різких */
+  --shadow-sm: 0 1px 2px hsl(var(--c-shadow) / 0.06);
+  --shadow: 0 1px 3px hsl(var(--c-shadow) / 0.08);
+  --shadow-lg: 0 8px 24px -6px hsl(var(--c-shadow) / 0.18), 0 2px 6px hsl(var(--c-shadow) / 0.06);
+  --shadow-xl: 0 16px 40px -8px hsl(var(--c-shadow) / 0.22), 0 4px 10px hsl(var(--c-shadow) / 0.08);
 }
 
 html,
@@ -81,7 +98,14 @@ body {
   color: var(--c-text);
   font-family: var(--font-sans);
   font-size: 14px;
+  line-height: 1.45;
   -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background: var(--c-accent-bg);
+  color: var(--c-accent);
 }
 
 input,
@@ -92,18 +116,24 @@ button {
   color: inherit;
 }
 
-input:focus-visible,
-textarea:focus-visible,
-select:focus-visible,
-button:focus-visible,
-a:focus-visible {
-  outline: 2px solid var(--c-accent);
-  outline-offset: 1px;
+/* М'який фокус: напівпрозоре кільце замість різкої рамки (у base — ring-утиліти можуть перевизначити).
+   Прозорі поля всередині обгорток підсвічує сама обгортка (focus-within). */
+@layer base {
+  input:not(.bg-transparent):focus-visible,
+  textarea:focus-visible,
+  select:focus-visible,
+  button:focus-visible,
+  a:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--c-accent) 30%, transparent);
+  }
+  input.bg-transparent:focus-visible { outline: none; }
 }
 
 .scroll-thin {
   scrollbar-width: thin;
   scrollbar-color: var(--c-track) transparent;
+  scroll-behavior: smooth;
 }
 
 @keyframes pulse-soft {

@@ -99,7 +99,7 @@ export default function Meetings({ ctx }: { ctx: PopupCtx }): ReactElement {
           </div>
         )}
         {available.length > 0 && (
-          <div className="overflow-hidden rounded-xl bg-card">
+          <div className="overflow-hidden rounded-2xl bg-card">
             {available.map(({ task, subject }) => {
               const r = resolved[task.id];
               const issue = r && r !== 'loading' && 'id' in r ? r : null;
@@ -186,7 +186,7 @@ function TaskRow({
               {[0.25, 0.5, 1, 1.5, 2].map((h) => (
                 <button
                   key={h} type="button" onClick={() => setHoursText(formatHours(h))}
-                  className={cx('h-7 rounded-lg px-2.5 text-[12px] font-semibold cursor-pointer', parseHours(hoursText) === h ? 'bg-accent text-white' : 'bg-chip hover:bg-hover')}
+                  className={cx('h-7 rounded-lg px-2.5 text-[12px] font-semibold cursor-pointer', parseHours(hoursText) === h ? 'bg-accent-bg text-accent' : 'bg-chip hover:bg-hover')}
                 >
                   {formatHours(h)}
                 </button>

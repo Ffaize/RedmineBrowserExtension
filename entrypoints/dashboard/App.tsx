@@ -28,9 +28,17 @@ ChartJS.register(
   DoughnutController, ArcElement, Tooltip, Legend,
 );
 
-const PALETTE = ['#5b7cfa', '#f2a541', '#2fb5a3', '#8a8f9c', '#e05d8a', '#9b6bf2', '#4fb3e8', '#c7c94a', '#e0775b', '#6bbf59'];
+// М'які підказки та плавна поява графіків
+ChartJS.defaults.font.family = 'Inter, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif';
+ChartJS.defaults.animation = { duration: 700, easing: 'easeOutQuart' };
+Object.assign(ChartJS.defaults.plugins.tooltip, {
+  backgroundColor: 'rgba(37, 40, 51, 0.92)', padding: 10, cornerRadius: 10, boxPadding: 4, caretSize: 5, displayColors: false,
+});
+
+// Пастельна палітра: кольори розрізняються, але не «кричать»
+const PALETTE = ['#7d93f2', '#f0b66e', '#5fc4b4', '#a3a8b6', '#e889a8', '#b195f0', '#72bde8', '#cfd06e', '#ec9a7f', '#8acb7c'];
 const HEAT: Record<HeatLevel, string> = {
-  none: 'var(--c-track)', future: 'transparent', zero: '#b83c33', low: '#e0a93f', full: '#2c8f5a', ok: '#2fb5a3',
+  none: 'var(--c-track)', future: 'transparent', zero: '#e08a83', low: '#ebc277', full: '#6cc79a', ok: '#7fcfc3',
 };
 
 export default function App(): ReactElement {
@@ -118,7 +126,7 @@ export default function App(): ReactElement {
     <div className="mx-auto flex max-w-[1280px] flex-col gap-5 px-8 py-7">
       {/* Шапка */}
       <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-[22px] font-bold">Дашборд</h1>
+        <h1 className="text-[22px] font-semibold tracking-[-0.01em]">Дашборд</h1>
         <span className="rounded-full bg-chip px-2.5 py-1 text-[12px] font-semibold text-muted">
           {ctx.version ? `${ctx.version.name} · ` : ''}S{ctx.sprint.number} · {ctx.workdayIndex}/{ctx.workdayTotal}
         </span>
@@ -168,7 +176,7 @@ export default function App(): ReactElement {
       )}
 
       {error && !entries ? (
-        <div className="flex rounded-xl bg-card"><ErrorState error={error} onRetry={() => void load(true)} /></div>
+        <div className="flex rounded-2xl bg-card"><ErrorState error={error} onRetry={() => void load(true)} /></div>
       ) : !entries ? (
         <DashboardSkeleton />
       ) : (
@@ -184,7 +192,7 @@ export default function App(): ReactElement {
           </div>
 
           {filtered.length === 0 ? (
-            <div className="flex rounded-xl bg-card"><CenterState icon={<span className="text-3xl">🗓️</span>} title="За цей період записів немає" text="Обери інший період або зніми фільтр проєктів." /></div>
+            <div className="flex rounded-2xl bg-card"><CenterState icon={<span className="text-3xl">🗓️</span>} title="За цей період записів немає" text="Обери інший період або зніми фільтр проєктів." /></div>
           ) : (
             <>
               <div className="grid gap-4 lg:grid-cols-[1.6fr_1fr]">
@@ -224,7 +232,7 @@ export default function App(): ReactElement {
 function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; children: ReactNode }): ReactElement {
   return (
     <button type="button" aria-pressed={on} onClick={onClick}
-      className={cx('h-7 rounded-full px-3 text-[12px] font-semibold cursor-pointer', on ? 'bg-accent text-white' : 'bg-chip text-muted hover:text-fg')}>
+      className={cx('h-7 rounded-full px-3 text-[12px] font-semibold cursor-pointer', on ? 'bg-accent-bg text-accent' : 'bg-chip text-muted hover:text-fg')}>
       {children}
     </button>
   );
@@ -232,9 +240,9 @@ function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; chi
 
 function Kpi({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: 'good' | 'bad' }): ReactElement {
   return (
-    <div className="anim-rise rounded-xl bg-card px-4 py-3.5">
+    <div className="anim-rise rounded-2xl bg-card px-4 py-3.5">
       <div className="text-[12px] text-muted">{label}</div>
-      <div className={cx('mt-1 text-[22px] font-bold tabular-nums', tone === 'bad' && 'text-bad', tone === 'good' && 'text-good')}>{value}</div>
+      <div className={cx('mt-1 text-[22px] font-semibold tracking-[-0.01em] tabular-nums', tone === 'bad' && 'text-bad', tone === 'good' && 'text-good')}>{value}</div>
       {sub && <div className="mt-0.5 text-[11px] text-muted">{sub}</div>}
     </div>
   );
@@ -242,7 +250,7 @@ function Kpi({ label, value, sub, tone }: { label: string; value: string; sub?: 
 
 function Panel({ title, children }: { title: string; children: ReactNode }): ReactElement {
   return (
-    <div className="anim-rise rounded-xl bg-card p-4">
+    <div className="anim-rise rounded-2xl bg-card p-4">
       <div className="mb-3 text-[13px] font-semibold text-muted">{title}</div>
       {children}
     </div>
@@ -256,13 +264,13 @@ function DashboardSkeleton(): ReactElement {
         {Array.from({ length: 6 }, (_, i) => <div key={i} className="skeleton h-[78px] rounded-xl" />)}
       </div>
       <div className="skeleton h-[260px] rounded-xl" />
-      <div className="rounded-xl bg-card p-4"><SkeletonRows rows={6} /></div>
+      <div className="rounded-2xl bg-card p-4"><SkeletonRows rows={6} /></div>
     </div>
   );
 }
 
-const MUTED = '#8a8f9c';
-const GRID = 'rgba(138,143,156,0.18)';
+const MUTED = '#9a9eab';
+const GRID = 'rgba(138,143,156,0.12)';
 
 function DaysChart({ entries, from, to, norm, workdays }: {
   entries: TimeEntry[]; from: ISODate; to: ISODate; norm: number; workdays: boolean[];
@@ -275,11 +283,11 @@ function DaysChart({ entries, from, to, norm, workdays }: {
     datasets: [
       {
         type: 'line', label: 'Норма', data: days.map((d) => (isWorkday(d, workdays) ? norm : 0)),
-        borderColor: '#f2a541', borderDash: [5, 4], borderWidth: 1.5, pointRadius: 0, stepped: 'middle',
+        borderColor: '#f0b66e', borderDash: [5, 5], borderWidth: 1.5, pointRadius: 0, stepped: 'middle',
       },
       {
-        type: 'bar', label: 'Години', data: days.map((d) => by.get(d) ?? 0), borderRadius: 4, maxBarThickness: 28,
-        backgroundColor: days.map((d) => (isWorkday(d, workdays) ? '#5b7cfa' : 'rgba(138,143,156,0.45)')),
+        type: 'bar', label: 'Години', data: days.map((d) => by.get(d) ?? 0), borderRadius: 8, borderSkipped: false, maxBarThickness: 28,
+        backgroundColor: days.map((d) => (isWorkday(d, workdays) ? '#7d93f2' : 'rgba(138,143,156,0.35)')),
       },
     ],
   };
@@ -315,7 +323,7 @@ function Heatmap({ entries, from, to, today, cfg, ok }: {
           const lvl = heatLevel(d, h, today, cfg, ok);
           return (
             <span key={d} title={`${formatDMY(d)}: ${formatHours(h)} год${ok[d] ? ` · ${ok[d]?.reason}` : ''}`}
-              className={cx('flex aspect-square items-center justify-center rounded-md text-[11px] font-semibold', lvl === 'future' && 'ring-1 ring-line', ['zero', 'low', 'full', 'ok'].includes(lvl) ? 'text-white' : 'text-muted')}
+              className={cx('flex aspect-square items-center justify-center rounded-md text-[11px] font-semibold', lvl === 'future' && 'ring-1 ring-line', ['zero', 'low', 'full', 'ok'].includes(lvl) ? 'text-black/65' : 'text-muted')}
               style={{ background: HEAT[lvl] }}>
               {Number(d.slice(8, 10))}
             </span>
@@ -335,12 +343,12 @@ function Donut({ rows }: { rows: GroupRow[] }): ReactElement {
   const total = rows.reduce((a, r) => a + r.hours, 0);
   const data: ChartData<'doughnut', number[], string> = {
     labels: rows.map((r) => r.label),
-    datasets: [{ data: rows.map((r) => r.hours), backgroundColor: rows.map((_, i) => PALETTE[i % PALETTE.length] as string), borderWidth: 0 }],
+    datasets: [{ data: rows.map((r) => r.hours), backgroundColor: rows.map((_, i) => PALETTE[i % PALETTE.length] as string), borderWidth: 0, spacing: 2, borderRadius: 6, hoverOffset: 6 }],
   };
   return (
     <div className="flex items-center gap-5">
       <div className="h-[170px] w-[170px] shrink-0">
-        <Doughnut data={data} options={{ cutout: '68%', plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => `${c.label}: ${formatHours(Number(c.raw))} год` } } } }} />
+        <Doughnut data={data} options={{ cutout: '72%', plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => `${c.label}: ${formatHours(Number(c.raw))} год` } } } }} />
       </div>
       <div className="flex min-w-0 grow flex-col gap-1.5 text-[13px]">
         {rows.slice(0, 8).map((r, i) => (

@@ -72,13 +72,13 @@ export default function MeetingsSettings({ settings, onBack }: { settings: Setti
     <div className="mx-auto flex max-w-[720px] flex-col gap-7 px-6 pt-9 pb-28">
       <div className="flex items-center gap-2">
         <IconButton label="Назад до налаштувань" onClick={onBack}><ChevronLeft size={18} /></IconButton>
-        <h1 className="text-[22px] font-bold">Спринти і шаблони мітингів</h1>
+        <h1 className="text-[22px] font-semibold tracking-[-0.01em]">Спринти і шаблони мітингів</h1>
       </div>
 
       {/* Спринти */}
       <section className="flex flex-col">
         <SectionLabel>Спринти</SectionLabel>
-        <div className="flex flex-col gap-3.5 rounded-xl bg-card p-4">
+        <div className="flex flex-col gap-3.5 rounded-2xl bg-card p-4">
           <div className="flex flex-wrap items-center gap-2 text-fg/85">
             Спринт
             <NumberField label="Номер опорного спринту" value={sp.schedule.anchorSprint} integer min={1} width={56}
@@ -90,13 +90,13 @@ export default function MeetingsSettings({ settings, onBack }: { settings: Setti
                 const iso = parseDMY(e.target.value);
                 if (iso) setSprints({ schedule: { ...sp.schedule, anchorStart: iso } });
               }}
-              className={cx('h-[30px] w-[110px] rounded-[7px] border-0 bg-input px-2 text-[13px] outline-none', !parseDMY(startText) && 'ring-1 ring-bad')} />
+              className={cx('h-[30px] w-[110px] rounded-lg border-0 bg-input px-2 text-[13px] outline-none', !parseDMY(startText) && 'ring-1 ring-bad')} />
             , кожен по
             <NumberField label="Днів у спринті" value={sp.schedule.lengthDays} integer min={1} max={60} width={48}
               onChange={(n) => setSprints({ schedule: { ...sp.schedule, lengthDays: n } })} />
             днів
           </div>
-          <div className="flex items-center gap-2.5 rounded-[10px] bg-bg/70 px-3 py-2.5">
+          <div className="flex items-center gap-2.5 rounded-xl bg-bg/70 px-3 py-2.5">
             <span className="grow">
               Зараз: <b>Спринт {ctx.sprint.number}</b> · {formatDM(ctx.sprint.start)} – {formatDM(ctx.sprint.end)}
               {ctx.version && <> · версія <b>{ctx.version.name}</b></>}
@@ -134,7 +134,7 @@ export default function MeetingsSettings({ settings, onBack }: { settings: Setti
         </div>
         <div className="text-[13px] leading-relaxed text-muted">Є години і коментар — логується одним кліком. Чогось немає — спитаю лише це.</div>
 
-        <div className="overflow-hidden rounded-xl bg-card">
+        <div className="overflow-hidden rounded-2xl bg-card">
           {draft.quickTasks.length === 0 && <div className="px-4 py-3 text-[13px] text-muted">Шаблонів немає</div>}
           {draft.quickTasks.map((t) => {
             const one = isOneClick(t);
@@ -226,7 +226,7 @@ function ReleaseField({ value, onChange }: { value?: string; onChange: (v: strin
           if (iso) onChange(iso);
         }
       }}
-      className="h-[30px] w-[120px] rounded-[7px] border-0 bg-input px-2 text-[13px] outline-none" />
+      className="h-[30px] w-[120px] rounded-lg border-0 bg-input px-2 text-[13px] outline-none" />
   );
 }
 
@@ -263,7 +263,7 @@ function TaskEditor({ task, settings, subjectCtx, onChange, onDelete, onMove }: 
   const setVis = (v: QuickVisibility): void => onChange({ visibility: v });
 
   return (
-    <div className="mt-2 flex flex-col gap-3.5 rounded-xl bg-card p-[18px]">
+    <div className="mt-2 flex flex-col gap-3.5 rounded-2xl bg-card p-[18px]">
       <div className="flex items-center gap-2">
         <span className="grow font-semibold">{task.name || 'Без назви'}</span>
         <IconButton label="Вище" onClick={() => onMove(-1)}><ChevronDown size={16} className="rotate-180" /></IconButton>
@@ -271,10 +271,10 @@ function TaskEditor({ task, settings, subjectCtx, onChange, onDelete, onMove }: 
         <Switch label="Увімкнено" checked={task.enabled} onChange={(enabled) => onChange({ enabled })} />
       </div>
       <Field label="Назва">
-        <input value={task.name} onChange={(e) => onChange({ name: e.target.value })} className="h-[38px] rounded-[9px] border-0 bg-input px-3 outline-none" />
+        <input value={task.name} onChange={(e) => onChange({ name: e.target.value })} className="h-[38px] rounded-xl border-0 bg-input px-3 outline-none" />
       </Field>
       <Field label="Задача в Redmine (тема)">
-        <input value={task.subject} onChange={(e) => onChange({ subject: e.target.value })} className="h-[38px] rounded-[9px] border-0 bg-input px-3 font-mono text-[13px] outline-none" />
+        <input value={task.subject} onChange={(e) => onChange({ subject: e.target.value })} className="h-[38px] rounded-xl border-0 bg-input px-3 font-mono text-[13px] outline-none" />
         <span className="text-[12px] text-muted">
           Підстановки: <Code>{'{sprint}'}</Code> <Code>{'{sprint+1}'}</Code> <Code>{'{sprint-1}'}</Code> <Code>{'{version}'}</Code>
           {subject && <> · зараз: <span className="text-fg">{subject}</span> → <span className={foundOk ? 'text-good' : 'text-warn'}>{found}</span></>}
@@ -284,11 +284,11 @@ function TaskEditor({ task, settings, subjectCtx, onChange, onDelete, onMove }: 
         <Field label={task.mode === 'range' ? 'Години (з інтервалу)' : 'Години'}>
           <input value={task.mode === 'range' ? '' : hoursText} disabled={task.mode === 'range'} placeholder={task.mode === 'range' ? 'спитаю з–до' : 'порожньо — спитаю'}
             onChange={(e) => { setHoursText(e.target.value); onChange({ hours: parseHours(e.target.value) }); }}
-            className="h-[38px] rounded-[9px] border-0 bg-input px-3 outline-none disabled:opacity-50" />
+            className="h-[38px] rounded-xl border-0 bg-input px-3 outline-none disabled:opacity-50" />
         </Field>
         <Field label="Коментар">
           <input value={task.comment} placeholder="порожньо — спитаю" onChange={(e) => onChange({ comment: e.target.value })}
-            className="h-[38px] rounded-[9px] border-0 bg-input px-3 outline-none" />
+            className="h-[38px] rounded-xl border-0 bg-input px-3 outline-none" />
         </Field>
       </div>
       <details className="text-[13px]">
@@ -302,7 +302,7 @@ function TaskEditor({ task, settings, subjectCtx, onChange, onDelete, onMove }: 
           </Row>
           <Row label="Активність">
             <select aria-label="Активність" value={task.activityId ?? ''} onChange={(e) => onChange({ activityId: e.target.value ? Number(e.target.value) : null })}
-              className="h-[30px] max-w-[200px] rounded-[7px] border-0 bg-input px-2 text-[13px] cursor-pointer">
+              className="h-[30px] max-w-[200px] rounded-lg border-0 bg-input px-2 text-[13px] cursor-pointer">
               <option value="">остання використана</option>
               {activities.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
             </select>
@@ -331,7 +331,7 @@ function TaskEditor({ task, settings, subjectCtx, onChange, onDelete, onMove }: 
               {WEEKDAY_LABELS.map((l, i) => (
                 <button key={l} type="button" aria-pressed={vis.days.includes(i)}
                   onClick={() => setVis({ kind: 'weekdays', days: vis.days.includes(i) ? vis.days.filter((d) => d !== i) : [...vis.days, i] })}
-                  className={cx('h-8 w-9 rounded-lg text-[12px] font-semibold cursor-pointer', vis.days.includes(i) ? 'bg-accent text-white' : 'bg-chip text-muted')}>
+                  className={cx('h-8 w-9 rounded-lg text-[12px] font-semibold cursor-pointer', vis.days.includes(i) ? 'bg-accent-bg text-accent' : 'bg-chip text-muted')}>
                   {l}
                 </button>
               ))}
@@ -356,5 +356,5 @@ function Field({ label, children }: { label: string; children: ReactNode }): Rea
 }
 
 function Code({ children }: { children: string }): ReactElement {
-  return <code className="rounded-[5px] bg-chip px-1.5 py-px font-mono text-[12px]">{children}</code>;
+  return <code className="rounded-md bg-chip px-1.5 py-px font-mono text-[12px]">{children}</code>;
 }

@@ -49,6 +49,7 @@ describe('Overview', () => {
     const { container } = renderWithToast(<Overview ctx={makeCtx({ settings: s })} />);
     const bar = container.querySelector('.bg-track[aria-hidden] > div') as HTMLElement;
     expect(bar.style.width).toBe('0%');
+    expect(screen.getByText('Норму на сьогодні виконано ✓')).toBeTruthy();
   });
 
   it('алерти — у дзвіночку: значок з кількістю, на екрані огляду їх немає', async () => {

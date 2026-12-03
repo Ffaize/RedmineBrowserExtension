@@ -67,20 +67,20 @@ export default function SettingsPage({ settings, openMeetings, openWizard }: {
 
   return (
     <div className="mx-auto flex max-w-[720px] flex-col gap-7 px-6 pt-9 pb-28">
-      <h1 className="text-[22px] font-bold">Налаштування</h1>
+      <h1 className="text-[22px] font-semibold tracking-[-0.01em]">Налаштування</h1>
 
       <section className="flex flex-col gap-2">
         <SectionLabel>Основні</SectionLabel>
         <Connection settings={draft} onSaved={(s) => { prev.current = s; setDraft(s); }} />
-        <div className="flex items-center gap-3 rounded-xl bg-card px-4 py-3.5">
+        <div className="flex items-center gap-3 rounded-2xl bg-card px-4 py-3.5">
           <div className="grow">Норма на день</div>
           <NumberField label="Норма на день" value={draft.normHours} onChange={(n) => set('normHours', n)} max={24} unit="год" width={56} />
         </div>
-        <div className="flex items-center gap-3 rounded-xl bg-card px-4 py-3.5">
+        <div className="flex items-center gap-3 rounded-2xl bg-card px-4 py-3.5">
           <div className="grow">Робочі дні</div>
           <WeekdayPicker value={draft.workdays} onChange={(w) => set('workdays', w)} />
         </div>
-        <div className="rounded-xl bg-card px-4 py-1.5">
+        <div className="rounded-2xl bg-card px-4 py-1.5">
           {([
             ['morning', 'Нагадати вранці, якщо вчора не добрав'],
             ['evening', 'Нагадати ввечері, якщо сьогодні менше норми'],
@@ -99,7 +99,7 @@ export default function SettingsPage({ settings, openMeetings, openWizard }: {
 
       <section className="flex flex-col">
         <SectionLabel>Розширені</SectionLabel>
-        <div className="overflow-hidden rounded-xl bg-card">
+        <div className="overflow-hidden rounded-2xl bg-card">
           <Acc id="rules" open={open} setOpen={setOpen} title="Правила логування"
             sum={`макс. ${formatHours(r.maxPerEntry)} год за запис · ${r.backDays} дні назад · місяць закривається ${r.closeDay}-го о ${r.closeTime}`}>
             <Row label="Максимум за один запис" hint="Більше — автоматично розіб'ю на кілька записів">
@@ -272,7 +272,7 @@ function Connection({ settings, onSaved }: { settings: Settings; onSaved: (s: Se
   }
 
   return (
-    <div className="rounded-xl bg-card px-4 py-3.5">
+    <div className="rounded-2xl bg-card px-4 py-3.5">
       <div className="flex items-center gap-3">
         <span className={cx('h-2 w-2 rounded-full', settings.userName ? 'bg-good' : 'bg-bad')} />
         <div className="grow">
@@ -284,12 +284,12 @@ function Connection({ settings, onSaved }: { settings: Settings; onSaved: (s: Se
       {editing && (
         <form className="mt-3 flex flex-col gap-2.5" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
           <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://redmine.example.com" aria-label="Адреса Redmine"
-            className="h-9 rounded-[9px] border-0 bg-input px-3 outline-none" />
+            className="h-9 rounded-xl border-0 bg-input px-3 outline-none" />
           <input type="password" value={key} onChange={(e) => setKey(e.target.value)} autoComplete="off" aria-label="API-ключ"
             placeholder={settings.apiKey ? 'API-ключ (залиш порожнім, щоб не змінювати)' : 'API-ключ'}
-            className="h-9 rounded-[9px] border-0 bg-input px-3 outline-none" />
+            className="h-9 rounded-xl border-0 bg-input px-3 outline-none" />
           <div className="text-[12px] text-muted">Ключ: Redmine → Мій обліковий запис → Ключ доступу до API. Адміністратор має увімкнути REST API.</div>
-          {error && <div role="alert" className="rounded-lg bg-bad-bg px-3 py-2 text-[13px] text-bad">{error}</div>}
+          {error && <div role="alert" className="anim-expand rounded-xl bg-bad-bg px-3.5 py-2.5 text-[13px] text-bad">{error}</div>}
           <div className="flex justify-end gap-2">
             <Button variant="ghost" onClick={() => { setEditing(false); setError(null); }}>Скасувати</Button>
             <Button type="submit" variant="primary" disabled={busy}>{busy && <Spinner size={14} />}Перевірити і зберегти</Button>

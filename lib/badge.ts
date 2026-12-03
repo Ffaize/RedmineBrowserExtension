@@ -17,10 +17,10 @@ export interface Badge {
 }
 
 export const BADGE_COLORS = {
-  red: '#d93b30',
-  green: '#1f9d55',
-  orange: '#e8890c',
-  gray: '#6b6f7a',
+  red: '#d4574e',
+  green: '#2f9e68',
+  orange: '#d9822b',
+  gray: '#6b7080',
 } as const;
 
 export function computeBadge(i: BadgeInput): Badge | null {

@@ -72,7 +72,7 @@ export function LogPick({ ctx, date }: { ctx: PopupCtx; date?: string }): ReactE
     <>
       <ScreenHeader title="На що логуємо?" sub={date && date !== today ? `на ${formatDayShort(date)}` : undefined} onBack={ctx.go.overview} />
       <div className="px-4 pb-2">
-        <label className="flex h-11 items-center gap-2 rounded-xl bg-input px-3">
+        <label className="flex h-11 items-center gap-2 rounded-xl bg-input px-3.5 ring-accent/20 transition-shadow duration-200 focus-within:ring-4">
           <Search size={17} className="text-muted" />
           <input
             ref={inputRef}
@@ -80,7 +80,7 @@ export function LogPick({ ctx, date }: { ctx: PopupCtx; date?: string }): ReactE
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Назва задачі або номер"
             aria-label="Пошук задачі"
-            className="h-full grow border-0 bg-transparent outline-none placeholder:text-muted"
+            className="h-full grow border-0 bg-transparent outline-none placeholder:text-muted/70"
           />
           {searching && <Spinner size={14} />}
         </label>
@@ -123,15 +123,15 @@ export function LogPick({ ctx, date }: { ctx: PopupCtx; date?: string }): ReactE
 function Group({ title, children }: { title: string; children: ReactNode }): ReactElement {
   return (
     <div>
-      <div className="mb-1.5 text-[12px] font-semibold text-muted">{title}</div>
-      <div className="overflow-hidden rounded-xl bg-card">{children}</div>
+      <div className="mb-1.5 px-1 text-[12px] font-medium text-muted">{title}</div>
+      <div className="anim-rise overflow-hidden rounded-2xl bg-card">{children}</div>
     </div>
   );
 }
 
 function IssueRow({ issue, hours, onClick }: { issue: Issue; hours?: number; onClick: () => void }): ReactElement {
   return (
-    <button type="button" onClick={onClick} className="flex w-full items-center gap-3 border-t border-line px-3 py-2.5 text-left first:border-t-0 hover:bg-hover cursor-pointer">
+    <button type="button" onClick={onClick} className="flex w-full items-center gap-3 border-t border-line px-3.5 py-2.5 text-left first:border-t-0 hover:bg-hover cursor-pointer">
       <div className="min-w-0 grow">
         <div className="truncate text-[13px] font-medium">{issue.subject}</div>
         <div className="truncate text-[12px] text-muted">#{issue.id} · {issue.project.name}</div>
@@ -219,7 +219,7 @@ export function LogDetails({ ctx, issue, date }: { ctx: PopupCtx; issue: Issue; 
     <>
       <ScreenHeader title="Скільки і що робив?" onBack={() => ctx.go.pick(date)} />
       <div className="scroll-thin flex grow flex-col gap-4 overflow-y-auto px-4 pb-4">
-        <button type="button" onClick={() => ctx.go.pick(date)} className="rounded-xl bg-card px-3 py-2.5 text-left hover:bg-hover cursor-pointer" title="Змінити задачу">
+        <button type="button" onClick={() => ctx.go.pick(date)} className="rounded-2xl bg-card px-3.5 py-3 text-left hover:bg-hover cursor-pointer" title="Змінити задачу">
           <div className="truncate text-[13px] font-semibold">{issue.subject}</div>
           <div className="truncate text-[12px] text-muted">#{issue.id} · {issue.project.name} · змінити</div>
         </button>
@@ -248,14 +248,14 @@ export function LogDetails({ ctx, issue, date }: { ctx: PopupCtx; issue: Issue; 
             {quick.map((h) => (
               <button
                 key={h} type="button" onClick={() => setH(h)}
-                className={cx('h-8 min-w-[52px] rounded-lg px-3 text-[13px] font-semibold cursor-pointer', hours === h ? 'bg-accent text-white' : 'bg-chip hover:bg-hover')}
+                className={cx('press h-8 min-w-[52px] rounded-full px-3 text-[13px] font-semibold cursor-pointer', hours === h ? 'bg-accent-bg text-accent' : 'bg-chip hover:bg-hover')}
               >
                 {formatHours(h)}
               </button>
             ))}
           </div>
           {parts.length > 1 && (
-            <div className="rounded-lg bg-warn-bg px-3 py-1.5 text-[12px] text-warn">
+            <div className="anim-expand rounded-xl bg-warn-bg px-3 py-1.5 text-[12px] text-warn">
               Максимум {formatHours(s.rules.maxPerEntry)} год за запис — збережу як {parts.map(formatHours).join(' + ')}
             </div>
           )}
@@ -268,7 +268,7 @@ export function LogDetails({ ctx, issue, date }: { ctx: PopupCtx; issue: Issue; 
             onChange={(e) => setComment(e.target.value)}
             rows={3}
             placeholder="Коротко про роботу"
-            className="resize-none rounded-xl border-0 bg-card px-3 py-2.5 text-[13px] outline-none ring-1 ring-line focus:ring-2 focus:ring-accent"
+            className="resize-none rounded-2xl border-0 bg-card px-3.5 py-3 text-[13px] outline-none ring-1 ring-line transition-shadow duration-200 placeholder:text-muted/70 focus:ring-4 focus:ring-accent/20"
             onKeyDown={(e) => {
               if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) void save();
             }}
@@ -280,7 +280,7 @@ export function LogDetails({ ctx, issue, date }: { ctx: PopupCtx; issue: Issue; 
             {open.map((d) => (
               <button
                 key={d} type="button" role="radio" aria-checked={day === d} onClick={() => setDay(d)}
-                className={cx('h-7 rounded-lg px-2.5 font-semibold cursor-pointer', day === d ? 'bg-accent-bg text-accent' : 'hover:bg-hover')}
+                className={cx('press h-7 rounded-full px-3 font-semibold cursor-pointer', day === d ? 'bg-accent-bg text-accent' : 'hover:bg-hover')}
               >
                 {dayLabel(d)}
               </button>
@@ -291,14 +291,14 @@ export function LogDetails({ ctx, issue, date }: { ctx: PopupCtx; issue: Issue; 
               aria-label="Активність"
               value={String(activityId) /* список показується лише після вибору активності за замовчуванням */}
               onChange={(e) => setActivityId(Number(e.target.value))}
-              className="h-7 max-w-[150px] rounded-lg border-0 bg-transparent px-1 text-[12px] font-semibold text-muted hover:bg-hover cursor-pointer"
+              className="h-7 max-w-[150px] rounded-full border-0 bg-transparent px-2 text-[12px] font-semibold text-muted hover:bg-hover cursor-pointer"
             >
               {activities.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
             </select>
           )}
         </div>
 
-        {error && <div role="alert" className="rounded-lg bg-bad-bg px-3 py-2 text-[13px] text-bad">{error}</div>}
+        {error && <div role="alert" className="anim-expand rounded-xl bg-bad-bg px-3.5 py-2.5 text-[13px] text-bad">{error}</div>}
       </div>
       <Footer>
         <span className="grow text-[13px] text-muted">
@@ -314,7 +314,7 @@ export function LogDetails({ ctx, issue, date }: { ctx: PopupCtx; issue: Issue; 
 
 function RoundBtn({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }): ReactElement {
   return (
-    <button type="button" aria-label={label} onClick={onClick} className="flex h-11 w-11 items-center justify-center rounded-full bg-chip hover:bg-hover cursor-pointer">
+    <button type="button" aria-label={label} onClick={onClick} className="press flex h-11 w-11 items-center justify-center rounded-full bg-chip text-muted hover:bg-accent-bg hover:text-accent cursor-pointer">
       {children}
     </button>
   );

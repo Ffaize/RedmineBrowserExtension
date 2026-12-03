@@ -89,7 +89,7 @@ export default function CopyDay({ ctx }: { ctx: PopupCtx }): ReactElement {
           <div className="py-8 text-center text-[13px] text-muted">Немає записів за останні дні</div>
         ) : (
           <>
-            <div className="overflow-hidden rounded-xl bg-card">
+            <div className="overflow-hidden rounded-2xl bg-card">
               {rows.map((r, i) => (
                 <div key={r.entry.id} className={cx('flex items-center gap-3 border-t border-line px-3 py-2.5 first:border-t-0', !r.on && 'opacity-50')}>
                   <button
@@ -131,7 +131,7 @@ export default function CopyDay({ ctx }: { ctx: PopupCtx }): ReactElement {
                 Буде {formatHours(result)} год — більше норми {formatHours(s.normHours)}
               </div>
             )}
-            {error && <div role="alert" className="rounded-lg bg-bad-bg px-3 py-2 text-[13px] text-bad">{error}</div>}
+            {error && <div role="alert" className="anim-expand rounded-xl bg-bad-bg px-3.5 py-2.5 text-[13px] text-bad">{error}</div>}
           </>
         )}
       </div>

@@ -136,10 +136,10 @@ describe('дашборд', () => {
 
   it('календар: кольори днів за нормою', async () => {
     await open();
-    expect(screen.getByTitle('01.12.2026: 7 год').getAttribute('style')).toContain('rgb(224, 169, 63)');
+    expect(screen.getByTitle('01.12.2026: 7 год').getAttribute('style')).toContain('rgb(235, 194, 119)');
     // майбутній день не фарбується як «0 год»
     const future = screen.getByTitle('03.12.2026: 0 год').getAttribute('style') ?? '';
-    expect(future).not.toContain('rgb(224, 169, 63)');
+    expect(future).not.toContain('rgb(235, 194, 119)');
     expect(future).not.toMatch(/rgb\(2[0-9]{2}, [0-9]{1,2}, [0-9]{1,2}\)/);
   });
 });

@@ -62,7 +62,7 @@ export default function Wizard({ settings, onDone }: { settings: Settings; onDon
         </div>
         <div>
           <div className="text-[12px] text-muted">Крок {step + 1} з 3</div>
-          <h1 className="mt-1 text-[22px] font-bold">{s.title}</h1>
+          <h1 className="mt-1 text-[22px] font-semibold tracking-[-0.01em]">{s.title}</h1>
           <p className="mt-1.5 leading-relaxed text-muted">{s.text}</p>
         </div>
 
@@ -72,14 +72,14 @@ export default function Wizard({ settings, onDone }: { settings: Settings; onDon
               <span className="text-[13px] text-muted">Адреса Redmine</span>
               <input
                 value={draft.url} onChange={(e) => set({ url: e.target.value })} placeholder="https://redmine.example.com" autoFocus
-                className="h-[42px] rounded-[10px] border-0 bg-input px-3 outline-none"
+                className="h-[42px] rounded-xl border-0 bg-input px-3 outline-none"
               />
             </label>
             <label className="flex flex-col gap-1.5">
               <span className="text-[13px] text-muted">API-ключ</span>
               <input
                 type="password" value={draft.apiKey} onChange={(e) => set({ apiKey: e.target.value })} autoComplete="off"
-                className="h-[42px] rounded-[10px] border-0 bg-input px-3 outline-none"
+                className="h-[42px] rounded-xl border-0 bg-input px-3 outline-none"
               />
             </label>
             {/* без submit-кнопки форма з двома полями не сабмітиться по Enter */}
@@ -126,7 +126,7 @@ export default function Wizard({ settings, onDone }: { settings: Settings; onDon
           </div>
         )}
 
-        {error && <div role="alert" className="rounded-lg bg-bad-bg px-3 py-2 text-[13px] text-bad">{error}</div>}
+        {error && <div role="alert" className="anim-expand rounded-xl bg-bad-bg px-3.5 py-2.5 text-[13px] text-bad">{error}</div>}
 
         <span className="grow" />
         <div className="flex gap-2.5">
