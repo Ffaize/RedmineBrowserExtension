@@ -34,8 +34,8 @@ Chrome-розширення «Redmine Time Stats» (MV3): статистика �
 Чотири точки входу (`entrypoints/`) поверх спільного `lib/`:
 
 - **background.ts** — бейдж (години за сьогодні / залишок / «!»), `alarms` (`refresh` за налаштуванням, `check` кожні 5 хв для нагадувань), системні сповіщення (один раз на ключ через `markNotified`). `refresh()` серіалізує конкурентні оновлення через спільний `running`.
-- **popup/** — `App.tsx` тримає `PopupCtx` (`popup/types.ts`: settings, recent/month entries, sprint, навігація `go.*`) і перемикає екрани: Overview, LogFlow (2 кроки), Meetings, CopyDay.
-- **options/** — роутинг через `location.hash`: `wizard` (або `!setupDone`), `meetings`, інакше SettingsPage. Popup/дашборд відкривають конкретний розділ через `openOptions('meetings')`.
+- **popup/** — `App.tsx` тримає `PopupCtx` (`popup/types.ts`: settings, recent/month entries, sprint, навігація `go.*`) і перемикає екрани: Overview, LogFlow (2 кроки), Meetings, CopyDay, Tasks (вкладки «Час / Таски» вгорі, остання запам’ятовується).
+- **options/** — роутинг через `location.hash`: `wizard` (або `!setupDone`), `meetings`, `tasks` (екшени тасок + GitLab), інакше SettingsPage. Popup/дашборд відкривають конкретний розділ через `openOptions('meetings')`.
 - **dashboard/** — окрема вкладка; `period.ts` рахує період (тиждень/спринт/версія/місяць/діапазон), графіки Chart.js.
 
 Шари `lib/`:
@@ -44,6 +44,7 @@ Chrome-розширення «Redmine Time Stats» (MV3): статистика �
 - `data.ts` — єдина точка доступу до Redmine для UI/background: кеш з TTL у `storage.local` (ключі `cache:*`, `entries:{from}:{to}` тощо), `force` обходить кеш. `createEntries` розбиває години за `rules.maxPerEntry` (6 → 4 + 2) і **відкочує** вже створені частини при збої; будь-який запис/видалення інвалідує `entries:`.
 - `storage.ts` + `settings.ts` — `loadSettings()` завжди проходить через `migrateSettings` (злиття з `DEFAULT_SETTINGS`, `SETTINGS_VERSION`); нові поля налаштувань додавай у дефолти й міграцію. Окремо зберігаються `okMarks` («Це норм» для днів), `notified`, `meta` (bestStreak, lastActivityId).
 - Чисті функції без I/O: `dates` (ISO-рядки `YYYY-MM-DD`, локальний час), `rules` (які дні відкриті для логування, закриття місяця), `stats`, `alerts`, `badge`, `notifications`, `sprints` (розклад спринтів/версій, ручний або з Redmine), `quickTasks` (шаблони мітингів з `{sprint}`, `{sprint±1}`, `{version}` у темі задачі).
+- `taskActions.ts` (екшени тасок: пресети, `buildUpdate` — назви → id, нормалізація) і `gitlab.ts` (пошук відкритих MR за номером задачі); запуск — `runAction` у `data.ts`.
 - `messages.ts` — типізовані повідомлення до background: після збереження налаштувань шли `settingsSaved` (перепланування alarms), після змін записів — `entriesChanged` (оновлення бейджа повз кеш).
 
 Інваріант, на який спираються popup-екрани: сьогодні завжди відкрите для логування (`openDates(now)[0] === today`; перевіряється в `tests/libEdges.test.ts`).

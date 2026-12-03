@@ -19,8 +19,8 @@ const parseReasons = (t: string): string[] => t.split(',').map((x) => x.trim()).
 
 type Section = 'rules' | 'form' | 'alerts' | 'view' | 'ok' | 'data';
 
-export default function SettingsPage({ settings, openMeetings, openWizard }: {
-  settings: Settings; openMeetings: () => void; openWizard: () => void;
+export default function SettingsPage({ settings, openMeetings, openTasks, openWizard }: {
+  settings: Settings; openMeetings: () => void; openTasks: () => void; openWizard: () => void;
 }): ReactElement {
   const toast = useToast();
   const [draft, setDraft] = useState<Settings>(settings);
@@ -146,6 +146,16 @@ export default function SettingsPage({ settings, openMeetings, openWizard }: {
             <div className="grow">
               <div>Спринти і шаблони мітингів</div>
               <div className="mt-0.5 text-[12px] text-muted">S{draft.sprints.schedule.anchorSprint} від {formatDMY(draft.sprints.schedule.anchorStart)} · {draft.quickTasks.length} шаблонів</div>
+            </div>
+            <ChevronRight className="text-muted" />
+          </button>
+
+          <button type="button" onClick={openTasks} className="flex w-full items-center gap-3 border-t border-line px-4 py-3.5 text-left hover:bg-hover cursor-pointer">
+            <div className="grow">
+              <div>Таски й екшени</div>
+              <div className="mt-0.5 text-[12px] text-muted">
+                {draft.tasks.actions.filter((x) => x.enabled).length} екшенів · GitLab {draft.gitlab.url && draft.gitlab.token ? 'підключено' : 'не підключено'}
+              </div>
             </div>
             <ChevronRight className="text-muted" />
           </button>

@@ -13,6 +13,7 @@ import { sendMessage } from '../../lib/messages';
 import { statsConfig } from '../../lib/notifications';
 import { hoursByDay, monthWeeks, periodKpis, streak } from '../../lib/stats';
 import { setOkMark } from '../../lib/storage';
+import { TopTabs } from './parts';
 import type { PopupCtx } from './types';
 
 export default function Overview({ ctx }: { ctx: PopupCtx }): ReactElement {
@@ -73,7 +74,7 @@ export default function Overview({ ctx }: { ctx: PopupCtx }): ReactElement {
     <>
       {/* Шапка */}
       <div className="relative flex shrink-0 items-center gap-2 px-4 pt-3 pb-1">
-        <span className="text-[15px] font-semibold">Time Stats</span>
+        <TopTabs tab="time" ctx={ctx} />
         {ctx.sprint && (
           <span
             className="rounded-full bg-chip px-2 py-0.5 text-[11px] font-semibold text-muted"

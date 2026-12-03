@@ -3,7 +3,8 @@
  * Не залежить від browser API — fetch передається ззовні (для тестів).
  */
 import type {
-  ActivitiesResponse, Activity, CurrentUserResponse, Issue, IssueResponse, IssuesResponse,
+  ActivitiesResponse, Activity, CurrentUserResponse, IdName, Issue, IssueResponse, IssueStatus, IssueStatusesResponse,
+  IssuesResponse, IssueUpdate, MembershipsResponse, PrioritiesResponse,
   RedmineErrorsResponse, RedmineUser, RedmineVersion, TimeEntriesResponse, TimeEntry, TimeEntryCreate,
   TimeEntryCreateResponse, Tracker, TrackersResponse, VersionsResponse,
 } from '../types/redmine';
@@ -201,6 +202,52 @@ export class RedmineClient {
     if (query.updatedFrom) q.set('updated_on', `>=${query.updatedFrom}`);
     const r = await this.request<IssuesResponse>('GET', `/issues.json?${q}`);
     return r.issues;
+  }
+
+  /** Усі відкриті задачі, призначені на мене, з пагінацією. */
+  async myOpenIssues(): Promise<Issue[]> {
+    const out: Issue[] = [];
+    let offset = 0;
+    for (;;) {
+      const q = new URLSearchParams({
+        assigned_to_id: 'me', status_id: 'open', sort: 'updated_on:desc', limit: String(PAGE), offset: String(offset),
+      });
+      const r = await this.request<IssuesResponse>('GET', `/issues.json?${q}`);
+      out.push(...r.issues);
+      offset += r.issues.length;
+      if (r.issues.length === 0 || offset >= r.total_count) break;
+    }
+    return out;
+  }
+
+  async updateIssue(id: number, update: IssueUpdate): Promise<void> {
+    await this.request<undefined>('PUT', `/issues/${id}.json`, { issue: update }, `Задачу #${id}`);
+  }
+
+  async issueStatuses(): Promise<IssueStatus[]> {
+    const r = await this.request<IssueStatusesResponse>('GET', '/issue_statuses.json');
+    return r.issue_statuses;
+  }
+
+  async priorities(): Promise<IdName[]> {
+    const r = await this.request<PrioritiesResponse>('GET', '/enumerations/issue_priorities.json');
+    return r.issue_priorities;
+  }
+
+  /** Учасники проєкту (лише користувачі, без груп). */
+  async projectMembers(projectId: number | string): Promise<IdName[]> {
+    const out: IdName[] = [];
+    let offset = 0;
+    for (;;) {
+      const q = new URLSearchParams({ limit: String(PAGE), offset: String(offset) });
+      const r = await this.request<MembershipsResponse>(
+        'GET', `/projects/${encodeURIComponent(String(projectId))}/memberships.json?${q}`, undefined, 'Проєкт',
+      );
+      for (const m of r.memberships) if (m.user) out.push(m.user);
+      offset += r.memberships.length;
+      if (r.memberships.length === 0 || offset >= r.total_count) break;
+    }
+    return out;
   }
 
   async projectVersions(projectId: string): Promise<RedmineVersion[]> {

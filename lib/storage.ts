@@ -8,6 +8,18 @@ const KEY_OK = 'okMarks';
 const KEY_NOTIFIED = 'notified';
 const KEY_META = 'meta';
 const CACHE_PREFIX = 'cache:';
+const KEY_POPUP_TAB = 'popupTab';
+
+export type PopupTab = 'time' | 'tasks';
+
+/** Остання вкладка popup — відкриваємось на ній. */
+export async function loadPopupTab(): Promise<PopupTab> {
+  return (await getRaw(KEY_POPUP_TAB)) === 'tasks' ? 'tasks' : 'time';
+}
+
+export async function savePopupTab(tab: PopupTab): Promise<void> {
+  await browser.storage.local.set({ [KEY_POPUP_TAB]: tab });
+}
 
 export interface Meta {
   lastActivityId: number | null;
@@ -117,7 +129,7 @@ export interface ExportData {
 export async function exportAll(includeKey: boolean): Promise<ExportData> {
   const settings = await loadSettings();
   return {
-    settings: includeKey ? settings : { ...settings, apiKey: '' },
+    settings: includeKey ? settings : { ...settings, apiKey: '', gitlab: { ...settings.gitlab, token: '' } },
     okMarks: await loadOkMarks(),
   };
 }
@@ -135,6 +147,7 @@ export async function importAll(raw: unknown): Promise<Settings> {
     url: incoming.url || current.url,
     apiKey: incoming.apiKey || current.apiKey,
     userName: incoming.apiKey ? incoming.userName : current.userName,
+    gitlab: { ...incoming.gitlab, url: incoming.gitlab.url || current.gitlab.url, token: incoming.gitlab.token || current.gitlab.token },
   };
   await browser.storage.local.set({ [KEY_SETTINGS]: merged });
   if (typeof data.okMarks === 'object' && data.okMarks !== null) {

@@ -1,5 +1,5 @@
 /** Доступ до даних Redmine з кешем у storage.local. */
-import type { Activity, Issue, TimeEntry, TimeEntryCreate, Tracker } from '../types/redmine';
+import type { Activity, IdName, Issue, IssueStatus, TimeEntry, TimeEntryCreate, Tracker } from '../types/redmine';
 import { RedmineClient } from './redmine';
 import { cacheClear, cacheGet, cacheSet, loadSettings } from './storage';
 import { isConfigured, type Settings } from './settings';
@@ -7,6 +7,9 @@ import { addDays, addMonths, minDate, monthKey, monthStart, todayISO, type ISODa
 import { matchIssueBySubject } from './quickTasks';
 import { splitHours } from './rules';
 import { versionsFromRedmine, type VersionDef } from './sprints';
+import { GitLabClient } from './gitlab';
+import { buildUpdate, needsMr, type ResolveContext, type TaskAction, type UpdatePlan } from './taskActions';
+import type { SubjectContext } from './quickTasks';
 
 export async function getClient(settings?: Settings): Promise<RedmineClient> {
   const s = settings ?? (await loadSettings());
@@ -160,4 +163,64 @@ export async function deleteEntries(s: Settings, ids: number[]): Promise<void> {
   const client = await getClient(s);
   for (const id of ids) await client.deleteTimeEntry(id);
   await invalidateEntries();
+}
+
+// ── Таски ──────────────────────────────────────────────────
+
+/** Відкриті задачі на мені (кеш як у записів). */
+export async function getMyTasks(s: Settings, force = false): Promise<Issue[]> {
+  const client = await getClient(s);
+  return cached('tasks:mine', s.data.cacheMinutes * 60_000, force, () => client.myOpenIssues());
+}
+
+/** Статуси в порядку Redmine (кеш на день). */
+export async function getStatuses(s: Settings, force = false): Promise<IssueStatus[]> {
+  const client = await getClient(s);
+  return cached('statuses', DAY, force, () => client.issueStatuses());
+}
+
+async function getMe(s: Settings): Promise<IdName> {
+  const client = await getClient(s);
+  return cached('me', DAY, false, async () => {
+    const u = await client.currentUser();
+    return { id: u.id, name: `${u.firstname} ${u.lastname}`.trim() || u.login };
+  });
+}
+
+/** Учасники проєкту (кеш на день) — для полів-користувачів. */
+export async function getProjectMembers(s: Settings, projectId: number): Promise<IdName[]> {
+  const client = await getClient(s);
+  return cached(`members:${projectId}`, DAY, false, () => client.projectMembers(projectId));
+}
+
+/** Посилання на відкриті MR у GitLab за номером задачі. */
+export async function findMergeRequests(s: Settings, issueId: number): Promise<string[]> {
+  const gl = new GitLabClient(s.gitlab.url, s.gitlab.token);
+  const list = await gl.openMergeRequests(s.gitlab.scope, issueId);
+  return list.map((mr) => mr.web_url);
+}
+
+/**
+ * Запуск екшену: свіжа задача → потрібні довідники → оновлення → PUT.
+ * asked — відповіді на «спитати» за індексом зміни.
+ */
+export async function runAction(
+  s: Settings, issueId: number, action: TaskAction, asked: Record<number, string>, tpl: SubjectContext | null,
+): Promise<UpdatePlan> {
+  const client = await getClient(s);
+  const issue = await client.issue(issueId);
+  const kinds = new Set(action.changes.map((c) => (c.field.kind === 'std' ? c.field.field : c.value.kind)));
+  const [me, statuses, members, versions, priorities, mrLinks] = await Promise.all([
+    getMe(s),
+    kinds.has('status') ? getStatuses(s) : [],
+    kinds.has('assignee') || kinds.has('user') ? getProjectMembers(s, issue.project.id) : [],
+    kinds.has('fixedVersion') ? client.projectVersions(String(issue.project.id)) : [],
+    kinds.has('priority') ? cached('priorities', DAY, false, () => client.priorities()) : [],
+    needsMr(action) ? findMergeRequests(s, issueId) : [],
+  ]);
+  const ctx: ResolveContext = { me, statuses, members, versions, priorities, asked, mrLinks, tpl };
+  const plan = buildUpdate(issue, action, ctx);
+  if (plan.changes.length > 0) await client.updateIssue(issueId, plan.update);
+  await cacheClear('tasks:');
+  return plan;
 }

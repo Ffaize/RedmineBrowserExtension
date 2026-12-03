@@ -51,6 +51,14 @@ export interface TimeEntryCreateResponse {
   time_entry: TimeEntry;
 }
 
+export interface CustomFieldValue {
+  id: number;
+  name: string;
+  /** Для multiple-полів — масив */
+  value?: string | string[] | null;
+  multiple?: boolean;
+}
+
 export interface Issue {
   id: number;
   project: IdName;
@@ -59,6 +67,47 @@ export interface Issue {
   subject: string;
   updated_on: string;
   fixed_version?: IdName;
+  assigned_to?: IdName;
+  priority?: IdName;
+  custom_fields?: CustomFieldValue[];
+}
+
+/** Тіло PUT /issues/:id.json */
+export interface IssueUpdate {
+  status_id?: number;
+  assigned_to_id?: number | '';
+  done_ratio?: number;
+  fixed_version_id?: number | '';
+  priority_id?: number;
+  notes?: string;
+  custom_fields?: { id: number; value: string | string[] }[];
+}
+
+export interface IssueStatus {
+  id: number;
+  name: string;
+  is_closed?: boolean;
+}
+
+export interface IssueStatusesResponse {
+  issue_statuses: IssueStatus[];
+}
+
+export interface PrioritiesResponse {
+  issue_priorities: IdName[];
+}
+
+export interface Membership {
+  id: number;
+  user?: IdName;
+  group?: IdName;
+}
+
+export interface MembershipsResponse {
+  memberships: Membership[];
+  total_count: number;
+  offset: number;
+  limit: number;
 }
 
 export interface IssuesResponse {

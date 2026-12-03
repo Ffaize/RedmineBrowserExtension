@@ -7,11 +7,12 @@ import { getEntries, getRecentEntries, getVersions } from '../../lib/data';
 import { minDate, monthEnd, monthKey, monthStart, todayISO, type MonthKey } from '../../lib/dates';
 import { isConfigured } from '../../lib/settings';
 import { sprintContext, type SprintContext, type VersionDef } from '../../lib/sprints';
-import { loadMeta, type Meta } from '../../lib/storage';
+import { loadMeta, loadPopupTab, savePopupTab, type Meta } from '../../lib/storage';
 import Overview from './Overview';
 import { LogDetails, LogPick } from './LogFlow';
 import Meetings from './Meetings';
 import CopyDay from './CopyDay';
+import Tasks from './Tasks';
 import type { PopupCtx } from './types';
 
 type Screen =
@@ -19,7 +20,8 @@ type Screen =
   | { name: 'pick'; date?: string }
   | { name: 'details'; issue: Issue; date?: string }
   | { name: 'meetings' }
-  | { name: 'copy' };
+  | { name: 'copy' }
+  | { name: 'tasks' };
 
 export default function App(): ReactElement {
   const { settings } = useSettings();
@@ -36,6 +38,11 @@ export default function App(): ReactElement {
   const [refreshing, setRefreshing] = useState(false);
 
   const configured = settings ? isConfigured(settings) : false;
+
+  // Відкриваємось на останній вкладці (Час / Таски)
+  useEffect(() => {
+    void loadPopupTab().then((t) => { if (t === 'tasks') setScreen({ name: 'tasks' }); });
+  }, []);
 
   const load = useCallback(async (force: boolean) => {
     if (!settings || !isConfigured(settings)) return;
@@ -88,11 +95,12 @@ export default function App(): ReactElement {
     error,
     reload: load,
     go: {
-      overview: () => setScreen({ name: 'overview' }),
+      overview: () => { setScreen({ name: 'overview' }); void savePopupTab('time'); },
       pick: (date?: string) => setScreen({ name: 'pick', date }),
       details: (issue: Issue, date?: string) => setScreen({ name: 'details', issue, date }),
       meetings: () => setScreen({ name: 'meetings' }),
       copy: () => setScreen({ name: 'copy' }),
+      tasks: () => { setScreen({ name: 'tasks' }); void savePopupTab('tasks'); },
     },
   };
 
@@ -104,11 +112,12 @@ export default function App(): ReactElement {
         {screen.name === 'details' && <LogDetails ctx={ctx} issue={screen.issue} date={screen.date} />}
         {screen.name === 'meetings' && <Meetings ctx={ctx} />}
         {screen.name === 'copy' && <CopyDay ctx={ctx} />}
+        {screen.name === 'tasks' && <Tasks ctx={ctx} />}
       </div>
     </Shell>
   );
 }
 
 function Shell({ children }: { children: ReactNode }): ReactElement {
-  return <div className="flex h-[600px] w-[360px] flex-col overflow-hidden bg-bg text-fg">{children}</div>;
+  return <div className="flex h-[600px] w-[420px] flex-col overflow-hidden bg-bg text-fg">{children}</div>;
 }

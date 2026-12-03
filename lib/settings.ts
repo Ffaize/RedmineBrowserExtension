@@ -3,6 +3,8 @@ import { DEFAULT_RULES, type LogRules } from './rules';
 import { DEFAULT_SCHEDULE, DEFAULT_VERSIONS, type SprintSchedule, type VersionDef } from './sprints';
 import { DEFAULT_QUICK_TASKS, type QuickTask } from './quickTasks';
 import type { ISODate } from './dates';
+import { DEFAULT_ACTIONS, normalizeActions, type TaskAction } from './taskActions';
+import type { GitLabSettings } from './gitlab';
 
 export const SETTINGS_VERSION = 1;
 
@@ -67,6 +69,13 @@ export interface Settings {
   data: {
     cacheMinutes: number;
   };
+
+  /** Таски на мені: екшени над ними */
+  tasks: {
+    actions: TaskAction[];
+  };
+
+  gitlab: GitLabSettings;
 }
 
 export interface OkMark {
@@ -120,6 +129,14 @@ export const DEFAULT_SETTINGS: Settings = {
   data: {
     cacheMinutes: 5,
   },
+  tasks: {
+    actions: DEFAULT_ACTIONS,
+  },
+  gitlab: {
+    url: '',
+    token: '',
+    scope: 'created_by_me',
+  },
 };
 
 /** Прибирає кінцеві `/` і пробіли. */
@@ -164,5 +181,8 @@ export function migrateSettings(raw: unknown): Settings {
   if (merged.workdays.length !== 7) merged.workdays = DEFAULT_SETTINGS.workdays;
   merged.version = SETTINGS_VERSION;
   merged.url = normalizeUrl(merged.url);
+  merged.gitlab.url = normalizeUrl(merged.gitlab.url);
+  if (!['created_by_me', 'assigned_to_me', 'all'].includes(merged.gitlab.scope)) merged.gitlab.scope = 'created_by_me';
+  merged.tasks.actions = normalizeActions(merged.tasks.actions);
   return merged;
 }

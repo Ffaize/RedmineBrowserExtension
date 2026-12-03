@@ -1,0 +1,377 @@
+import { useEffect, useMemo, useState, type ReactElement, type ReactNode } from 'react';
+import type { IssueStatus } from '../../types/redmine';
+import { ACTION_ICON } from '../../components/actionIcons';
+import { ChevronDown, ChevronLeft, Plus, Trash, X } from '../../components/icons';
+import { useToast } from '../../components/Toast';
+import { Button, IconButton, SectionLabel, Spinner, Switch, cx } from '../../components/ui';
+import { getMyTasks, getStatuses } from '../../lib/data';
+import { sendMessage } from '../../lib/messages';
+import { errorMessage } from '../../lib/redmine';
+import type { Settings } from '../../lib/settings';
+import { cacheClear, saveSettings } from '../../lib/storage';
+import {
+  ACTION_ICONS, DEFAULT_ACTIONS, STD_FIELD_LABELS, describeAction, fieldLabel, newActionId, normName,
+  type FieldChange, type FieldRef, type StdField, type TaskAction, type ValueSpec,
+} from '../../lib/taskActions';
+import { connectGitLab } from './connect';
+import { Row, SelectField } from './fields';
+
+const ICON_LABELS: Record<TaskAction['icon'], string> = {
+  play: 'Старт', review: 'Рев’ю', test: 'Тест', check: 'Готово', pause: 'Пауза', send: 'Надіслати', flag: 'Прапорець', undo: 'Повернути',
+};
+
+type Mode = ValueSpec['kind'];
+
+const MODE_LABELS: Record<Mode, string> = {
+  value: 'значення', user: 'користувач', me: 'я', ask: 'спитати', mrLinks: 'посилання на MR', clear: 'очистити',
+};
+
+/** Які режими значення має сенс пропонувати для поля. */
+function modesFor(f: FieldRef): Mode[] {
+  if (f.kind === 'custom') return ['value', 'user', 'me', 'ask', 'mrLinks', 'clear'];
+  switch (f.field) {
+    case 'assignee': return ['me', 'value', 'ask', 'clear'];
+    case 'fixedVersion': return ['value', 'ask', 'clear'];
+    default: return ['value', 'ask'];
+  }
+}
+
+function defaultValue(mode: Mode, prev: ValueSpec): ValueSpec {
+  const text = prev.kind === 'value' ? prev.value : prev.kind === 'user' ? prev.name : prev.kind === 'ask' ? prev.default : '';
+  switch (mode) {
+    case 'value': return { kind: 'value', value: text };
+    case 'user': return { kind: 'user', name: text };
+    case 'ask': return { kind: 'ask', default: text };
+    case 'me': return { kind: 'me' };
+    case 'mrLinks': return { kind: 'mrLinks' };
+    case 'clear': return { kind: 'clear' };
+  }
+}
+
+const OTHER = '__other';
+const fieldKey = (f: FieldRef): string => (f.kind === 'std' ? `std:${f.field}` : `cf:${f.name}`);
+
+export default function TasksSettings({ settings, onBack }: { settings: Settings; onBack: () => void }): ReactElement {
+  const toast = useToast();
+  const [draft, setDraft] = useState<Settings>(settings);
+  const [sel, setSel] = useState<string | null>(settings.tasks.actions[0]?.id ?? null);
+  const [saving, setSaving] = useState(false);
+  const [rev, setRev] = useState(0);
+  const [statuses, setStatuses] = useState<IssueStatus[]>([]);
+  const [customNames, setCustomNames] = useState<string[]>([]);
+  const dirty = JSON.stringify(draft) !== JSON.stringify(settings);
+
+  useEffect(() => {
+    getStatuses(settings).then(setStatuses).catch(() => setStatuses([]));
+    getMyTasks(settings)
+      .then((list) => setCustomNames([...new Set(list.flatMap((i) => (i.custom_fields ?? []).map((f) => f.name)))].sort((a, b) => a.localeCompare(b))))
+      .catch(() => setCustomNames([]));
+  }, [settings]);
+
+  const actions = draft.tasks.actions;
+  const setActions = (list: TaskAction[]): void => setDraft((d) => ({ ...d, tasks: { ...d.tasks, actions: list } }));
+  const update = (id: string, patch: Partial<TaskAction>): void => setActions(actions.map((a) => (a.id === id ? { ...a, ...patch } : a)));
+  const gl = draft.gitlab;
+  const setGl = (patch: Partial<Settings['gitlab']>): void => setDraft((d) => ({ ...d, gitlab: { ...d.gitlab, ...patch } }));
+
+  const save = async (): Promise<void> => {
+    setSaving(true);
+    try {
+      const saved = await saveSettings(draft);
+      setDraft(saved);
+      await cacheClear('tasks:');
+      await sendMessage({ type: 'settingsSaved' });
+      toast({ text: 'Збережено', duration: 2500 });
+    } catch (e) {
+      toast({ text: errorMessage(e), tone: 'error' });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const selected = actions.find((a) => a.id === sel) ?? null;
+
+  return (
+    <div className="mx-auto flex max-w-[720px] flex-col gap-7 px-6 pt-9 pb-28">
+      <div className="flex items-center gap-2">
+        <IconButton label="Назад до налаштувань" onClick={onBack}><ChevronLeft size={18} /></IconButton>
+        <h1 className="text-[22px] font-semibold tracking-[-0.01em]">Таски й екшени</h1>
+      </div>
+
+      <section className="flex flex-col">
+        <SectionLabel>GitLab — для пошуку merge requests</SectionLabel>
+        <GitLabCard gitlab={gl} onChange={setGl} />
+      </section>
+
+      <section className="flex flex-col gap-2">
+        <div className="flex items-center">
+          <span className="grow text-[12px] font-semibold uppercase tracking-[.4px] text-muted">Екшени</span>
+          <Button size="sm" variant="ghost" onClick={() => { setActions(DEFAULT_ACTIONS); setSel((DEFAULT_ACTIONS[0] as TaskAction).id); }}>Стандартні</Button>
+          <Button size="sm" variant="primary" onClick={() => {
+            const a: TaskAction = {
+              id: newActionId(), name: 'Новий екшен', icon: 'flag', fromStatuses: [], confirm: false, enabled: true,
+              changes: [{ field: { kind: 'std', field: 'status' }, value: { kind: 'value', value: '' } }],
+            };
+            setActions([...actions, a]);
+            setSel(a.id);
+          }}><Plus size={14} />Екшен</Button>
+        </div>
+        <div className="text-[13px] leading-relaxed text-muted">
+          Екшен — іконка біля таски в popup. Показується лише для вибраних статусів і за один клік змінює поля задачі.
+          Значення задаються назвами (статус, користувач, поле) — id знайду сам.
+        </div>
+
+        <div className="overflow-hidden rounded-2xl bg-card">
+          {actions.length === 0 && <div className="px-4 py-3 text-[13px] text-muted">Екшенів немає</div>}
+          {actions.map((a) => {
+            const Icon = ACTION_ICON[a.icon];
+            return (
+              <button key={a.id} type="button" onClick={() => setSel(a.id)}
+                className={cx('flex w-full items-center gap-3 border-t border-line px-4 py-3 text-left first:border-t-0 cursor-pointer', sel === a.id ? 'bg-accent-bg' : 'hover:bg-hover')}>
+                <span className={cx('flex h-8 w-8 shrink-0 items-center justify-center rounded-full', a.enabled ? 'bg-accent-bg text-accent' : 'bg-chip text-muted')}>
+                  <Icon size={14} />
+                </span>
+                <div className="min-w-0 grow">
+                  <div className="font-semibold">{a.name || 'Без назви'}</div>
+                  <div className="truncate text-[12px] text-muted">
+                    {a.fromStatuses.length ? `з ${a.fromStatuses.join(', ')}` : 'з будь-якого статусу'} · {describeAction(a) || 'нічого не змінює'}
+                  </div>
+                </div>
+                {!a.enabled && <span className="shrink-0 rounded-full bg-chip px-2.5 py-0.5 text-[12px] font-semibold text-muted">вимкнено</span>}
+              </button>
+            );
+          })}
+        </div>
+
+        {selected && (
+          <ActionEditor
+            key={`${selected.id}:${rev}`}
+            action={selected}
+            statuses={statuses}
+            customNames={customNames}
+            onChange={(p) => update(selected.id, p)}
+            onDelete={() => { setActions(actions.filter((a) => a.id !== selected.id)); setSel(null); }}
+            onMove={(dir) => {
+              const list = [...actions];
+              const i = list.findIndex((a) => a.id === selected.id);
+              const j = i + dir;
+              if (j < 0 || j >= list.length) return;
+              // межі перевірено вище — обидва елементи існують
+              [list[i], list[j]] = [list[j] as TaskAction, list[i] as TaskAction];
+              setActions(list);
+            }}
+          />
+        )}
+      </section>
+
+      <div className="fixed inset-x-0 bottom-0 border-t border-line bg-bg/95 backdrop-blur">
+        <div className="mx-auto flex max-w-[720px] items-center gap-3 px-6 py-3">
+          <span className="grow text-[13px] text-muted">{dirty ? 'Є незбережені зміни' : 'Усі зміни збережено'}</span>
+          {dirty && <Button variant="ghost" onClick={() => { setDraft(settings); setRev((r) => r + 1); }}>Скасувати</Button>}
+          <Button variant="primary" size="lg" disabled={!dirty || saving} onClick={() => void save()}>{saving && <Spinner size={14} />}Зберегти</Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function GitLabCard({ gitlab, onChange }: { gitlab: Settings['gitlab']; onChange: (p: Partial<Settings['gitlab']>) => void }): ReactElement {
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
+  const check = async (): Promise<void> => {
+    setBusy(true);
+    const r = await connectGitLab(gitlab.url, gitlab.token);
+    if (r.ok) onChange({ url: r.url });
+    setResult(r.ok ? { ok: true, text: `Підключено як ${r.name}` } : { ok: false, text: r.error });
+    setBusy(false);
+  };
+  const input = 'h-[34px] rounded-lg border-0 bg-input px-2.5 text-[13px] outline-none';
+  return (
+    <div className="flex flex-col gap-2 rounded-2xl bg-card p-4">
+      <Row label="Адреса GitLab">
+        <input aria-label="Адреса GitLab" placeholder="https://gitlab.example.com" value={gitlab.url}
+          onChange={(e) => { onChange({ url: e.target.value }); setResult(null); }} className={input} style={{ width: 280 }} />
+      </Row>
+      <Row label="Personal access token" hint="GitLab → Preferences → Access tokens, scope read_api. Зберігається лише локально">
+        <input aria-label="Токен GitLab" type="password" autoComplete="off" value={gitlab.token}
+          onChange={(e) => { onChange({ token: e.target.value.trim() }); setResult(null); }} className={input} style={{ width: 280 }} />
+      </Row>
+      <Row label="Чиї MR шукати" hint="Номер задачі шукаю в назві гілки та заголовку відкритих MR">
+        <SelectField label="Чиї MR шукати" value={gitlab.scope} onChange={(scope) => onChange({ scope })}
+          options={[{ value: 'created_by_me', label: 'створені мною' }, { value: 'assigned_to_me', label: 'призначені на мене' }, { value: 'all', label: 'усі доступні' }]} />
+      </Row>
+      <div className="flex items-center gap-3 pt-1">
+        <Button size="sm" onClick={() => void check()} disabled={busy}>{busy && <Spinner size={12} />}Перевірити підключення</Button>
+        {result && <span className={cx('text-[13px]', result.ok ? 'text-good' : 'text-bad')}>{result.text}</span>}
+      </div>
+    </div>
+  );
+}
+
+function ActionEditor({ action, statuses, customNames, onChange, onDelete, onMove }: {
+  action: TaskAction; statuses: IssueStatus[]; customNames: string[];
+  onChange: (p: Partial<TaskAction>) => void; onDelete: () => void; onMove: (dir: -1 | 1) => void;
+}): ReactElement {
+  const [newStatus, setNewStatus] = useState('');
+  const has = (name: string): boolean => action.fromStatuses.some((s) => normName(s) === normName(name));
+  const toggle = (name: string): void => onChange({
+    fromStatuses: has(name) ? action.fromStatuses.filter((s) => normName(s) !== normName(name)) : [...action.fromStatuses, name],
+  });
+  // Статуси з екшену, яких немає в Redmine, теж показуємо — щоб їх можна було прибрати
+  const unknown = action.fromStatuses.filter((n) => statuses.length > 0 && !statuses.some((s) => normName(s.name) === normName(n)));
+  const chips = statuses.length ? statuses.map((s) => s.name) : action.fromStatuses;
+  const setChange = (i: number, c: FieldChange): void => onChange({ changes: action.changes.map((x, j) => (j === i ? c : x)) });
+
+  return (
+    <div className="mt-2 flex flex-col gap-4 rounded-2xl bg-card p-[18px]">
+      <div className="flex items-center gap-2">
+        <span className="grow font-semibold">{action.name || 'Без назви'}</span>
+        <IconButton label="Вище" onClick={() => onMove(-1)}><ChevronDown size={16} className="rotate-180" /></IconButton>
+        <IconButton label="Нижче" onClick={() => onMove(1)}><ChevronDown size={16} /></IconButton>
+        <Switch label="Увімкнено" checked={action.enabled} onChange={(enabled) => onChange({ enabled })} />
+      </div>
+
+      <Field label="Назва (підказка на іконці)">
+        <input aria-label="Назва екшену" value={action.name} onChange={(e) => onChange({ name: e.target.value })} className="h-[38px] rounded-xl border-0 bg-input px-3 outline-none" />
+      </Field>
+
+      <Field label="Іконка">
+        <div role="radiogroup" aria-label="Іконка" className="flex flex-wrap gap-1.5">
+          {ACTION_ICONS.map((k) => {
+            const Icon = ACTION_ICON[k];
+            return (
+              <button key={k} type="button" role="radio" aria-checked={action.icon === k} aria-label={ICON_LABELS[k]} title={ICON_LABELS[k]}
+                onClick={() => onChange({ icon: k })}
+                className={cx('press flex h-9 w-9 items-center justify-center rounded-full cursor-pointer',
+                  action.icon === k ? 'bg-accent text-white' : 'bg-chip text-muted hover:text-fg')}>
+                <Icon size={15} />
+              </button>
+            );
+          })}
+        </div>
+      </Field>
+
+      <Field label={`З яких статусів показувати${action.fromStatuses.length ? '' : ' — зараз з будь-якого'}`}>
+        <div className="flex flex-wrap gap-1.5">
+          {[...chips, ...unknown].map((name) => (
+            <button key={name} type="button" aria-pressed={has(name)} onClick={() => toggle(name)}
+              title={unknown.includes(name) ? 'Такого статусу в Redmine немає' : undefined}
+              className={cx('press h-7 rounded-full px-2.5 text-[12px] font-semibold cursor-pointer',
+                unknown.includes(name) ? 'bg-warn-bg text-warn' : has(name) ? 'bg-accent text-white' : 'bg-chip text-muted hover:text-fg')}>
+              {name}{unknown.includes(name) && <X size={11} className="ml-1 inline" />}
+            </button>
+          ))}
+          {statuses.length === 0 && (
+            <form className="flex gap-1" onSubmit={(e) => { e.preventDefault(); if (newStatus.trim()) { toggle(newStatus.trim()); setNewStatus(''); } }}>
+              <input aria-label="Додати статус" placeholder="+ статус" value={newStatus} onChange={(e) => setNewStatus(e.target.value)}
+                className="h-7 w-[120px] rounded-full border-0 bg-input px-2.5 text-[12px] outline-none" />
+            </form>
+          )}
+        </div>
+      </Field>
+
+      <Field label="Що змінити">
+        <div className="flex flex-col gap-1.5">
+          {action.changes.map((c, i) => (
+            <ChangeRow key={i} change={c} statuses={statuses} customNames={customNames}
+              onChange={(nc) => setChange(i, nc)} onDelete={() => onChange({ changes: action.changes.filter((_, j) => j !== i) })} />
+          ))}
+          <Button size="sm" className="self-start" onClick={() => onChange({ changes: [...action.changes, { field: { kind: 'std', field: 'status' }, value: { kind: 'value', value: '' } }] })}>
+            <Plus size={14} />Поле
+          </Button>
+          <div className="text-[12px] text-muted">
+            У значеннях: <Code>{'{version}'}</Code> <Code>{'{sprint}'}</Code> — поточна версія і спринт.
+            «Посилання на MR» дописує відкриті MR з GitLab з нового рядка.
+          </div>
+        </div>
+      </Field>
+
+      <Row label="Перед запуском показати форму" hint="Що зміниться + поля «спитати». Якщо є «спитати», форма буде завжди">
+        <Switch label="Підтвердження" checked={action.confirm} onChange={(confirm) => onChange({ confirm })} />
+      </Row>
+
+      <div className="flex">
+        <Button variant="danger" onClick={onDelete}><Trash size={14} />Видалити</Button>
+      </div>
+    </div>
+  );
+}
+
+function ChangeRow({ change, statuses, customNames, onChange, onDelete }: {
+  change: FieldChange; statuses: IssueStatus[]; customNames: string[];
+  onChange: (c: FieldChange) => void; onDelete: () => void;
+}): ReactElement {
+  const f = change.field;
+  const v = change.value;
+  const [editing, setEditing] = useState(false);
+  const other = f.kind === 'custom' && (f.name === '' || editing);
+  const names = useMemo(() => (f.kind === 'custom' && !customNames.includes(f.name) && f.name ? [...customNames, f.name] : customNames), [customNames, f]);
+  const sel = 'h-[34px] rounded-lg border-0 bg-input px-2 text-[13px] outline-none cursor-pointer';
+  const text = v.kind === 'value' ? v.value : v.kind === 'user' ? v.name : v.kind === 'ask' ? v.default : null;
+  const listId = `dl-${fieldKey(f)}`;
+
+  const setField = (key: string): void => {
+    if (key === OTHER) {
+      setEditing(true);
+      onChange({ field: { kind: 'custom', name: '' }, value: v });
+      return;
+    }
+    setEditing(false);
+    const nf: FieldRef = key.startsWith('std:') ? { kind: 'std', field: key.slice(4) as StdField } : { kind: 'custom', name: key.slice(3) };
+    const modes = modesFor(nf);
+    onChange({ field: nf, value: modes.includes(v.kind) ? v : defaultValue(modes[0] as Mode, v) });
+  };
+
+  return (
+    <div className="flex flex-wrap items-center gap-1.5 rounded-xl bg-bg/60 p-2">
+      <select aria-label="Поле" value={other ? OTHER : fieldKey(f)} onChange={(e) => setField(e.target.value)} className={cx(sel, 'max-w-[180px]')}>
+        <optgroup label="Стандартні">
+          {(Object.keys(STD_FIELD_LABELS) as StdField[]).map((k) => <option key={k} value={`std:${k}`}>{STD_FIELD_LABELS[k]}</option>)}
+        </optgroup>
+        <optgroup label="Кастомні">
+          {names.map((n) => <option key={n} value={`cf:${n}`}>{n}</option>)}
+          <option value={OTHER}>інше поле…</option>
+        </optgroup>
+      </select>
+      {other && (
+        <input aria-label="Назва поля" placeholder="Назва поля в Redmine" value={(f as Extract<FieldRef, { kind: 'custom' }>).name /* other ⇒ кастомне поле */}
+          onChange={(e) => onChange({ field: { kind: 'custom', name: e.target.value }, value: v })}
+          className="h-[34px] w-[150px] rounded-lg border-0 bg-input px-2 text-[13px] outline-none" />
+      )}
+      <span className="text-muted">→</span>
+      <select aria-label="Режим" value={v.kind} onChange={(e) => onChange({ field: f, value: defaultValue(e.target.value as Mode, v) })} className={sel}>
+        {modesFor(f).map((m) => <option key={m} value={m}>{MODE_LABELS[m]}</option>)}
+      </select>
+      {text !== null && (
+        <>
+          <input
+            aria-label={`Значення: ${fieldLabel(f) || 'поле'}`}
+            list={f.kind === 'std' && f.field === 'status' ? listId : undefined}
+            placeholder={v.kind === 'ask' ? 'за замовчуванням (необов’язково)' : v.kind === 'user' ? 'Ім’я Прізвище' : 'значення'}
+            value={text}
+            onChange={(e) => onChange({ field: f, value: defaultValue(v.kind, { kind: 'value', value: e.target.value }) })}
+            className="h-[34px] min-w-[140px] grow rounded-lg border-0 bg-input px-2 text-[13px] outline-none"
+          />
+          {f.kind === 'std' && f.field === 'status' && (
+            <datalist id={listId}>{statuses.map((s) => <option key={s.id} value={s.name} />)}</datalist>
+          )}
+        </>
+      )}
+      <span className="grow" />
+      <IconButton label="Прибрати поле" onClick={onDelete}><Trash size={14} /></IconButton>
+    </div>
+  );
+}
+
+function Field({ label, children }: { label: string; children: ReactNode }): ReactElement {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span className="text-[13px] text-fg/80">{label}</span>
+      {children}
+    </div>
+  );
+}
+
+function Code({ children }: { children: string }): ReactElement {
+  return <code className="rounded-md bg-chip px-1.5 py-px font-mono text-[12px]">{children}</code>;
+}

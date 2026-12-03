@@ -24,5 +24,6 @@ export interface PopupCtx {
     details: (issue: Issue, date?: string) => void;
     meetings: () => void;
     copy: () => void;
+    tasks: () => void;
   };
 }
