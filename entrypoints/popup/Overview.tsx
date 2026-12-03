@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactElement, type RefObject } from 'react';
 import { browser } from 'wxt/browser';
-import { Bell, Chart, ChevronDown, ChevronLeft, ChevronRight, Copy, Dots, Gear, Plus, Refresh, Users } from '../../components/icons';
+import { Bell, Chart, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Dots, Gear, Plus, Refresh, Users } from '../../components/icons';
 import { SkeletonRows, openOptions } from '../../components/States';
 import { useToast } from '../../components/Toast';
 import { WeekCard } from '../../components/WeekCard';
@@ -72,7 +72,7 @@ export default function Overview({ ctx }: { ctx: PopupCtx }): ReactElement {
   return (
     <>
       {/* Шапка */}
-      <div className="flex shrink-0 items-center gap-2 px-4 pt-3 pb-1">
+      <div className="relative flex shrink-0 items-center gap-2 px-4 pt-3 pb-1">
         <span className="text-[15px] font-bold">Time Stats</span>
         {ctx.sprint && (
           <span
@@ -181,7 +181,8 @@ function AlertsBell({
   // computeAlerts повертає алерти за пріоритетом — перший визначає колір значка
   const top = alerts[0];
   return (
-    <div ref={ref} className="relative">
+    // Без relative: панель позиціонується від шапки й займає всю ширину popup
+    <div ref={ref}>
       <IconButton label="Сповіщення" aria-expanded={open} className="relative" onClick={() => setOpen(!open)}>
         <Bell size={17} className={cx(top?.level === 'critical' && 'anim-ring')} />
         {top && (
@@ -195,10 +196,17 @@ function AlertsBell({
         )}
       </IconButton>
       {open && (
-        <div role="dialog" aria-label="Сповіщення" className="anim-pop absolute right-0 top-9 z-40 w-[300px] overflow-hidden rounded-xl bg-card shadow-xl ring-1 ring-line">
-          <div className="border-b border-line px-3.5 py-2.5 text-[12px] font-semibold uppercase tracking-[.4px] text-muted">Сповіщення</div>
+        <div role="dialog" aria-label="Сповіщення" className="anim-pop absolute inset-x-3 top-12 z-40 overflow-hidden rounded-xl bg-card shadow-xl ring-1 ring-line">
+          <div className="flex items-center gap-2 border-b border-line px-3.5 py-2.5">
+            <span className="text-[14px] font-semibold">Сповіщення</span>
+            {top && <span className="rounded-full bg-chip px-1.5 py-px text-[11px] font-semibold text-muted">{alerts.length}</span>}
+          </div>
           {alerts.length === 0 ? (
-            <div className="px-3.5 py-6 text-center text-[13px] text-muted">Усе залоговано 👌</div>
+            <div className="flex flex-col items-center gap-2 px-4 py-6 text-center">
+              <span className="anim-pop flex h-10 w-10 items-center justify-center rounded-full bg-good-bg text-good"><Check size={20} /></span>
+              <div className="text-[14px] font-semibold">Усе залоговано</div>
+              <div className="text-[12px] text-muted">Нестач немає — дозалоговувати нічого не треба</div>
+            </div>
           ) : (
             <div className="scroll-thin flex max-h-[360px] flex-col overflow-y-auto py-1">
               {alerts.map((a) => {

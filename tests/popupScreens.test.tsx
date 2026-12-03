@@ -71,7 +71,7 @@ describe('Overview', () => {
     renderWithToast(<Overview ctx={makeCtx({ recent: [entry('2026-12-01', 8)] })} />);
     expect(screen.queryByTestId('bell-badge')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Сповіщення' }));
-    expect(screen.getByText('Усе залоговано 👌')).toBeTruthy();
+    expect(screen.getByText('Усе залоговано')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Сповіщення' }));
     expect(screen.queryByRole('dialog')).toBeNull();
   });

@@ -78,7 +78,7 @@ describe('popup — огляд (головне)', () => {
     await user.click(screen.getByRole('button', { name: 'Відгул' }));
     await waitFor(async () => expect(await loadOkMarks()).toHaveProperty('2026-12-01'));
     await waitFor(() => expect(screen.queryByText('Вчора: 6 з 8 год')).toBeNull());
-    expect(screen.getByText('Усе залоговано 👌')).toBeTruthy();
+    expect(screen.getByText('Усе залоговано')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Скасувати' }));
     await waitFor(async () => expect(await loadOkMarks()).toEqual({}));
   });
