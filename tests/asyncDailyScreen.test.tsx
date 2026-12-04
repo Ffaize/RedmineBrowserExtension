@@ -55,8 +55,8 @@ describe('AsyncDaily — екран', () => {
     const { write, ctx, user } = await open();
     expect(screen.getByText('за вт 01.12')).toBeTruthy();
     await screen.findByText('Feature #100: Звіти - APM - Redmine');
-    expect((screen.getByLabelText('#200') as HTMLInputElement).checked).toBe(false);
-    expect((screen.getByLabelText('#100') as HTMLInputElement).checked).toBe(true);
+    expect(screen.getByRole('checkbox', { name: '#200' }).getAttribute('aria-checked')).toBe('false');
+    expect(screen.getByRole('checkbox', { name: '#100' }).getAttribute('aria-checked')).toBe('true');
     expect(screen.getByText(/0.5 год · мітинг · Daily/)).toBeTruthy();
     await waitFor(() => expect(preview()).toContain('План на сьогодні: Feature #300: Роутер - APM - Redmine'));
     expect(preview()).not.toContain('Командна');
@@ -75,6 +75,10 @@ describe('AsyncDaily — екран', () => {
     await user.click(screen.getByLabelText('#100'));
     expect(preview()).toContain('Internal Meetings S103');
     expect(preview()).not.toContain('Звіти');
+    // помилковий клік — повторний клік повертає як було
+    await user.click(screen.getByLabelText('#200'));
+    expect(screen.getByRole('checkbox', { name: '#200' }).getAttribute('aria-checked')).toBe('false');
+    expect(preview()).not.toContain('Internal Meetings');
     await user.click(screen.getByRole('button', { name: 'Назад' }));
     expect(ctx.go.overview).toHaveBeenCalled();
   });

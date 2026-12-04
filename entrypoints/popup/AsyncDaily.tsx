@@ -72,12 +72,16 @@ export default function AsyncDaily({ ctx, date }: { ctx: PopupCtx; date: string 
         ) : items.length === 0 ? (
           <div className="py-6 text-center text-[13px] text-muted">За цей день немає записів на задачі</div>
         ) : (
-          <div className="anim-rise overflow-hidden rounded-2xl bg-card">
+          // shrink-0: інакше flex стискає картку до висоти екрана й обрізає рядки замість прокрутки
+          <div className="anim-rise shrink-0 overflow-hidden rounded-2xl bg-card">
             {items.map((it) => {
               const checked = on.has(it.issue.id);
               return (
-                <label key={it.issue.id} className="flex cursor-pointer items-start gap-3 border-t border-line px-3.5 py-2.5 first:border-t-0 hover:bg-hover">
-                  <input type="checkbox" className="sr-only" checked={checked} onChange={() => toggle(it.issue.id)} aria-label={`#${it.issue.id}`} />
+                <button
+                  key={it.issue.id} type="button" role="checkbox" aria-checked={checked} aria-label={`#${it.issue.id}`}
+                  onClick={() => toggle(it.issue.id)}
+                  className="flex w-full cursor-pointer items-start gap-3 border-t border-line px-3.5 py-2.5 text-left first:border-t-0 hover:bg-hover"
+                >
                   <span className={cx('mt-0.5 flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-md transition-colors', checked ? 'bg-accent text-white' : 'ring-1 ring-line')}>
                     {checked && <Check size={12} />}
                   </span>
@@ -87,13 +91,13 @@ export default function AsyncDaily({ ctx, date }: { ctx: PopupCtx; date: string 
                       {formatHours(it.hours)} год{it.meeting ? ' · мітинг' : ''}{it.comments.length ? ` · ${it.comments.join('; ')}` : ''}
                     </span>
                   </span>
-                </label>
+                </button>
               );
             })}
           </div>
         )}
         {report.text && (
-          <div>
+          <div className="shrink-0">
             <div className="mb-1.5 px-1 text-[12px] font-medium text-muted">Буде скопійовано</div>
             <pre aria-label="Прев’ю" className="rounded-2xl bg-card px-3.5 py-3 font-sans text-[12px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">{report.text}</pre>
           </div>
