@@ -4,7 +4,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import App from '../entrypoints/popup/App';
 import { OPEN_FRESH_MS, recentRange } from '../lib/data';
-import { loadOkMarks, savePopupTab } from '../lib/storage';
+import { cacheGet, cacheSet, loadOkMarks, savePopupTab } from '../lib/storage';
 import { saveIntent } from '../lib/intent';
 import { fakeBrowser } from './fakeBrowser';
 import { entry } from './helpers';
@@ -133,13 +133,16 @@ describe('popup — огляд (головне)', () => {
     expect(f.calls.some((c) => c.url.searchParams.get('from') === '2026-11-01' && c.url.searchParams.get('to') === '2026-11-30')).toBe(true);
   });
 
-  it('меню ⋯: «Оновити дані» — повз кеш; «Налаштування»', async () => {
+  it('«Перезавантажити всі дані» — стирає весь кеш і тягне повз нього; меню «Налаштування»', async () => {
     const { user, f } = await openPopup();
+    await cacheSet('activities', []);
     const before = f.calls.length;
+    await user.click(screen.getByRole('button', { name: 'Перезавантажити всі дані' }));
+    expect(await screen.findByText('Дані перезавантажено')).toBeTruthy();
+    expect(f.calls.length).toBeGreaterThan(before);
+    expect(await cacheGet('activities', 1e9)).toBeUndefined();
     await user.click(screen.getByRole('button', { name: 'Ще' }));
-    await user.click(screen.getByRole('menuitem', { name: /Оновити дані/ }));
-    await waitFor(() => expect(f.calls.length).toBeGreaterThan(before));
-    await user.click(screen.getByRole('button', { name: 'Ще' }));
+    expect(screen.queryByRole('menuitem', { name: /Налаштувати екшени/ })).toBeNull();
     await user.click(screen.getByRole('menuitem', { name: /Налаштування/ }));
     expect(fakeBrowser.runtime.openOptionsPage).toHaveBeenCalled();
   });

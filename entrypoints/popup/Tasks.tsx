@@ -2,13 +2,13 @@ import { useCallback, useEffect, useMemo, useState, type ReactElement } from 're
 import { browser } from 'wxt/browser';
 import type { Issue, IssueStatus } from '../../types/redmine';
 import { ACTION_ICON } from '../../components/actionIcons';
-import { Chat, Check, Gear, Refresh, Search } from '../../components/icons';
-import { CenterState, SkeletonRows, openOptions } from '../../components/States';
+import { Chat, Check, Search } from '../../components/icons';
+import { CenterState, SkeletonRows } from '../../components/States';
 import { usePinned, usePinnedIssues } from '../../components/hooks';
 import { PinButton } from '../../components/PinButton';
 import { StatusBadge } from '../../components/StatusBadge';
 import { useToast } from '../../components/Toast';
-import { Button, IconButton, Spinner, cx } from '../../components/ui';
+import { Button, Spinner, cx } from '../../components/ui';
 import { OPEN_FRESH_MS, getMe, getMrComments, getMyTasks, getStatuses, runAction, type Force } from '../../lib/data';
 import { isReviewStatus, newCount, type MrComments, type MrSeen } from '../../lib/mrComments';
 import { loadMrSeen, markMrSeen } from '../../lib/storage';
@@ -17,7 +17,8 @@ import {
   askDefault, describeValue, fieldLabel, groupIssues, isActionAvailable, needsForm, splitByAssignee,
   type ProjectGroup, type TaskAction,
 } from '../../lib/taskActions';
-import { TeamSection, TopTabs } from './parts';
+import { PopupHeader } from './Header';
+import { TeamSection } from './parts';
 import type { PopupCtx } from './types';
 
 export default function Tasks({ ctx }: { ctx: PopupCtx }): ReactElement {
@@ -149,13 +150,7 @@ export default function Tasks({ ctx }: { ctx: PopupCtx }): ReactElement {
 
   return (
     <>
-      <div className="relative mb-3 flex shrink-0 items-center gap-2 border-b border-line px-4 pt-3 pb-2.5">
-        <TopTabs tab="tasks" ctx={ctx} tasksCount={issues ? mineTotal : undefined} />
-        <span className="grow" />
-        {loading && issues && <Refresh size={14} className="animate-spin text-muted" />}
-        <IconButton label="Оновити таски" onClick={() => void load(true)}><Refresh size={16} /></IconButton>
-        <IconButton label="Налаштувати екшени" onClick={() => openOptions('tasks')}><Gear size={17} /></IconButton>
-      </div>
+      <PopupHeader ctx={ctx} tab="tasks" tasksCount={issues ? mineTotal : undefined} busy={loading && issues !== null} onReload={() => load(true)} />
 
       {total > 6 && (
         <div className="shrink-0 px-4 pb-2">

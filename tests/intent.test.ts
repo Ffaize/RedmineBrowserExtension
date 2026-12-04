@@ -76,11 +76,11 @@ describe('background: гарячі клавіші, кнопка зі сторі�
     await start();
     await vi.waitFor(() => expect(fakeBrowser.scripting.registered).toHaveLength(1));
     expect(fakeBrowser.scripting.registered[0]).toMatchObject({
-      id: 'redmine-issue', matches: ['https://r.test/redmine/issues/*'], js: ['content-scripts/redmine.js'],
+      id: 'redmine-issue', matches: ['https://r.test/redmine/issues/*', 'https://r.test/redmine/time_entries*', 'https://r.test/redmine/projects/*/time_entries*'], js: ['content-scripts/redmine.js'],
     });
     await saveSettings({ ...S, url: 'https://other.test' });
     fakeBrowser.runtime.onMessage.fire({ type: 'settingsSaved' });
-    await vi.waitFor(() => expect(fakeBrowser.scripting.registered[0]?.matches).toEqual(['https://other.test/issues/*']));
+    await vi.waitFor(() => expect(fakeBrowser.scripting.registered[0]?.matches[0]).toBe('https://other.test/issues/*'));
     expect(fakeBrowser.scripting.registered).toHaveLength(1);
   });
 

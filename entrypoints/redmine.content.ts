@@ -1,8 +1,9 @@
 import { defineContentScript } from 'wxt/utils/define-content-script';
-import { injectLogButton } from '../lib/redminePage';
+import { injectLogButton, notifyIfSaved } from '../lib/redminePage';
 
 /**
- * Сторінка задачі Redmine: кнопка «Залогувати» відкриває popup з цією задачею.
+ * Сайт Redmine: кнопка «Залогувати» на сторінці задачі відкриває popup з цією задачею;
+ * після збереження у вебі Redmine — оновлення бейджа.
  * Реєструється з background лише для сайту Redmine з налаштувань.
  */
 export default defineContentScript({
@@ -10,5 +11,6 @@ export default defineContentScript({
   registration: 'runtime',
   main() {
     injectLogButton(document, location.pathname);
+    notifyIfSaved(document);
   },
 });

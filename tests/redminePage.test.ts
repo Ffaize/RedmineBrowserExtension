@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 import content from '../entrypoints/redmine.content';
-import { BUTTON_ID, injectLogButton, issueIdFromPath } from '../lib/redminePage';
+import { BUTTON_ID, injectLogButton, issueIdFromPath, notifyIfSaved } from '../lib/redminePage';
 import { fakeBrowser } from './fakeBrowser';
 
 const page = (): void => {
@@ -42,5 +42,19 @@ describe('сторінка задачі Redmine', () => {
     window.history.pushState({}, '', '/issues/42');
     content.main({} as never);
     expect(document.getElementById(BUTTON_ID)).not.toBeNull();
+  });
+});
+
+describe('збереження у вебі Redmine', () => {
+  it('є #flash_notice (успішне збереження) — background перераховує бейдж повз кеш', () => {
+    document.body.innerHTML = '<div id="flash_notice" class="flash notice">Успішно створено.</div>';
+    expect(notifyIfSaved(document)).toBe(true);
+    expect(fakeBrowser.runtime.sendMessage).toHaveBeenCalledWith({ type: 'entriesChanged' });
+  });
+
+  it('без повідомлення про збереження — нічого не шле', () => {
+    document.body.innerHTML = '<div id="flash_error">Помилка</div>';
+    expect(notifyIfSaved(document)).toBe(false);
+    expect(fakeBrowser.runtime.sendMessage).not.toHaveBeenCalled();
   });
 });

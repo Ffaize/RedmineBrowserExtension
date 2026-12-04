@@ -157,6 +157,11 @@ export async function cacheSet(key: string, data: unknown): Promise<void> {
   await browser.storage.local.set({ [CACHE_PREFIX + key]: item });
 }
 
+/** Повний ключ у storage для ключа кешу. */
+export function cacheStorageKey(key: string): string {
+  return CACHE_PREFIX + key;
+}
+
 /** Видалити кеш за префіксом (або весь). */
 export async function cacheClear(prefix = ''): Promise<void> {
   const all = await browser.storage.local.get(null);

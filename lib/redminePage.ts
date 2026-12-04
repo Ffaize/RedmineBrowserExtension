@@ -27,3 +27,18 @@ export function injectLogButton(doc: Document, pathname: string): boolean {
   bar.prepend(a);
   return true;
 }
+
+/** Де працює content script: сторінки задач (кнопка) і сторінки часу (після збереження там редиректить Redmine). */
+export function redmineScriptMatches(baseUrl: string): string[] {
+  return [`${baseUrl}/issues/*`, `${baseUrl}/time_entries*`, `${baseUrl}/projects/*/time_entries*`];
+}
+
+/**
+ * Після збереження у вебі Redmine (логування, зміна задачі, видалення часу) сторінка показує `#flash_notice` —
+ * просимо background перерахувати бейдж повз кеш.
+ */
+export function notifyIfSaved(doc: Document): boolean {
+  if (!doc.getElementById('flash_notice')) return false;
+  void browser.runtime.sendMessage({ type: 'entriesChanged' });
+  return true;
+}

@@ -161,13 +161,16 @@ describe('popup — таски', () => {
     expect(screen.getByText('Нічого не знайдено')).toBeTruthy();
   });
 
-  it('порожньо — «Відкритих тасок немає»; кнопки оновлення і налаштувань', async () => {
+  it('порожньо — «Відкритих тасок немає»; хедер як на «Час»: перезавантаження, дзвіночок, дашборд, налаштування екшенів у меню', async () => {
     const { user, f } = await open({ issues: [] });
     expect(await screen.findByText('Відкритих тасок немає')).toBeTruthy();
     const before = f.calls.length;
-    await user.click(screen.getByRole('button', { name: 'Оновити таски' }));
-    await waitFor(() => expect(f.calls.length).toBeGreaterThan(before));
-    await user.click(screen.getByRole('button', { name: 'Налаштувати екшени' }));
+    expect(screen.getByRole('button', { name: 'Сповіщення' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Дашборд' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Перезавантажити всі дані' }));
+    await waitFor(() => expect(f.calls.slice(before).some((c) => c.url.pathname === '/issues.json')).toBe(true));
+    await user.click(screen.getByRole('button', { name: 'Ще' }));
+    await user.click(screen.getByRole('menuitem', { name: /Налаштувати екшени/ }));
     expect(fakeBrowser.tabs.create).toHaveBeenCalledWith({ url: 'chrome-extension://test/options.html#tasks' });
   });
 

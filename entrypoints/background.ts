@@ -2,7 +2,8 @@ import { browser } from 'wxt/browser';
 import { defineBackground } from 'wxt/utils/define-background';
 import { computeAlerts, hasDeadlineToday } from '../lib/alerts';
 import { computeBadge } from '../lib/badge';
-import { getRecentEntries } from '../lib/data';
+import { getRecentEntries, invalidateEntries, recentEntriesStorageKey } from '../lib/data';
+import { redmineScriptMatches } from '../lib/redminePage';
 import { isWorkday, todayISO } from '../lib/dates';
 import { COMMAND_INTENTS, saveIntent, type PopupIntent } from '../lib/intent';
 import { isMessage } from '../lib/messages';
@@ -30,8 +31,17 @@ export default defineBackground(() => {
     if (!isMessage(msg)) return undefined;
     if (msg.type === 'settingsSaved') void setup(true);
     else if (msg.type === 'openLog') void openPopup({ screen: 'details', issueId: msg.issueId });
-    else void refresh(msg.type === 'entriesChanged');
+    // Записи змінились (у popup або у вебі Redmine) — увесь кеш записів застарів
+    else if (msg.type === 'entriesChanged') void invalidateEntries().then(() => refresh(true));
+    else void refresh(false);
     return undefined;
+  });
+
+  // Popup / дашборд підтягнули свіжі записи — бейдж бере їх одразу, не чекаючи alarm
+  browser.storage.onChanged.addListener((changes, area) => {
+    if (area !== 'local') return;
+    const change = changes[recentEntriesStorageKey(todayISO())];
+    if (change?.newValue !== undefined) void refresh(false);
   });
 
   // Гарячі клавіші (крім _execute_action — його popup відкриває сам браузер)
@@ -67,7 +77,7 @@ async function registerRedmineScript(s: Settings): Promise<void> {
     if (existing.length) await browser.scripting.unregisterContentScripts({ ids: [REDMINE_SCRIPT_ID] });
     if (!isConfigured(s)) return;
     await browser.scripting.registerContentScripts([{
-      id: REDMINE_SCRIPT_ID, matches: [`${s.url}/issues/*`], js: ['content-scripts/redmine.js'], runAt: 'document_idle',
+      id: REDMINE_SCRIPT_ID, matches: redmineScriptMatches(s.url), js: ['content-scripts/redmine.js'], runAt: 'document_idle',
     }]);
   } catch {
     /* без дозволу на сайт кнопки просто не буде */

@@ -1,7 +1,7 @@
 /** Доступ до даних Redmine з кешем у storage.local. */
 import type { Activity, IdName, Issue, IssueStatus, TimeEntry, TimeEntryCreate, TimeEntryUpdate, Tracker } from '../types/redmine';
 import { RedmineClient } from './redmine';
-import { cacheClear, cacheGet, cacheSet, loadSettings } from './storage';
+import { cacheClear, cacheGet, cacheSet, cacheStorageKey, loadSettings } from './storage';
 import { isConfigured, type Settings } from './settings';
 import { addDays, addMonths, minDate, monthKey, monthStart, todayISO, type ISODate } from './dates';
 import { matchIssueBySubject } from './quickTasks';
@@ -54,6 +54,12 @@ export function recentRange(today: ISODate): { from: ISODate; to: ISODate } {
 export async function getRecentEntries(s: Settings, force: Force = false): Promise<TimeEntry[]> {
   const { from, to } = recentRange(todayISO());
   return getEntries(s, from, to, force);
+}
+
+/** Ключ у storage з нещодавніми записами (з них рахується бейдж). */
+export function recentEntriesStorageKey(today: ISODate): string {
+  const { from, to } = recentRange(today);
+  return cacheStorageKey(`entries:${from}:${to}`);
 }
 
 export async function invalidateEntries(): Promise<void> {

@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import background from '../entrypoints/background';
-import { BADGE_COLORS } from '../lib/badge';
+import { BADGE_COLORS, progressColor } from '../lib/badge';
 import { DEFAULT_SETTINGS, type Settings } from '../lib/settings';
-import { saveSettings, loadMeta, cacheGet } from '../lib/storage';
+import { saveSettings, loadMeta, cacheClear, cacheGet, cacheSet } from '../lib/storage';
 import { fakeBrowser } from './fakeBrowser';
 import { entry } from './helpers';
 import { fakeFetch, redmineServer, type Handler } from './fakeRedmine';
@@ -30,10 +30,10 @@ describe('background', () => {
     expect(fakeBrowser.alarms.create).not.toHaveBeenCalled();
   });
 
-  it('старт: alarm кожні 15 хв і бейдж з годинами за сьогодні (червоний < норми)', async () => {
+  it('старт: alarm кожні 15 хв і бейдж з годинами за сьогодні (колір за часткою норми)', async () => {
     await start({ routes: redmineServer({ entries: [entry('2026-12-02', 5.5), entry('2026-12-01', 8)] }).routes });
     await vi.waitFor(() => expect(lastBadge()).toBe('5.5'));
-    expect(lastColor()).toBe(BADGE_COLORS.red);
+    expect(lastColor()).toBe(progressColor(5.5 / 8));
     const refresh = fakeBrowser.alarms.create.mock.calls.find((c) => c[0] === 'refresh');
     expect(refresh?.[1]).toMatchObject({ periodInMinutes: 15 });
   });
@@ -88,6 +88,44 @@ describe('background', () => {
     fakeBrowser.runtime.onMessage.fire({ type: 'entriesChanged' });
     await vi.waitFor(() => expect(lastBadge()).toBe('5'));
     expect(f.calls.length).toBeGreaterThan(before);
+  });
+
+  it('entriesChanged (напр. зі сторінки Redmine) скидає кеш усіх записів, не лише нещодавніх', async () => {
+    await start();
+    await cacheSet('entries:2026-12-01:2026-12-02', []);
+    await vi.waitFor(() => expect(fakeBrowser.action.setBadgeText).toHaveBeenCalled());
+    fakeBrowser.runtime.onMessage.fire({ type: 'entriesChanged' });
+    await vi.waitFor(async () => expect(await cacheGet('entries:2026-12-01:2026-12-02', 1e9)).toBeUndefined());
+  });
+
+  it('popup записав свіжі нещодавні записи в кеш — бейдж оновлюється одразу і без запиту', async () => {
+    const f = await start({ routes: redmineServer({ entries: [entry('2026-12-02', 2)] }).routes });
+    await vi.waitFor(() => expect(lastBadge()).toBe('2'));
+    const n = f.calls.length;
+    await cacheSet('entries:2026-10-18:2026-12-02', [entry('2026-12-02', 7.5)]);
+    await vi.waitFor(() => expect(lastBadge()).toBe('7.5'));
+    expect(f.calls.length).toBe(n);
+  });
+
+  it('інші ключі, видалення кешу та не-local сховище бейдж не чіпають', async () => {
+    await start({ routes: redmineServer({ entries: [entry('2026-12-02', 2)] }).routes });
+    await vi.waitFor(() => expect(lastBadge()).toBe('2'));
+    const n = fakeBrowser.action.setBadgeText.mock.calls.length;
+    await cacheSet('entries:2026-12-01:2026-12-02', []);
+    await cacheClear('entries:');
+    fakeBrowser.storage.onChanged.fire({ 'cache:entries:2026-10-18:2026-12-02': { newValue: { at: 0, data: [] } } }, 'sync');
+    await new Promise((r) => setTimeout(r, 20));
+    expect(fakeBrowser.action.setBadgeText.mock.calls.length).toBe(n);
+  });
+
+  it('refreshBadge — перерахунок бейджа з кешу, без запиту', async () => {
+    const f = await start({ routes: redmineServer({ entries: [entry('2026-12-02', 2)] }).routes });
+    await vi.waitFor(() => expect(lastBadge()).toBe('2'));
+    const n = f.calls.length;
+    const shown = fakeBrowser.action.setBadgeText.mock.calls.length;
+    fakeBrowser.runtime.onMessage.fire({ type: 'refreshBadge' });
+    await vi.waitFor(() => expect(fakeBrowser.action.setBadgeText.mock.calls.length).toBeGreaterThan(shown));
+    expect(f.calls.length).toBe(n);
   });
 
   it('settingsSaved — перепланування alarms і оновлення бейджа', async () => {
@@ -151,6 +189,7 @@ describe('background', () => {
     fakeBrowser.action.setBadgeBackgroundColor.mockRejectedValueOnce('boom');
     await start({ routes: redmineServer({ entries: [entry('2026-12-02', 3)] }).routes });
     await vi.waitFor(() => expect(fakeBrowser.action.setTitle).toHaveBeenCalledWith({ title: 'Redmine Time Stats — помилка' }));
-    expect(lastBadge()).toBe('');
+    // бейдж очищено (потім його знову ставить оновлення з кешу, який записав збійний прохід)
+    expect(fakeBrowser.action.setBadgeText).toHaveBeenCalledWith({ text: '' });
   });
 });
