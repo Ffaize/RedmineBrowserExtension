@@ -31,10 +31,11 @@ Chrome-розширення «Redmine Time Stats» (MV3): статистика �
 
 ## Архітектура
 
-Чотири точки входу (`entrypoints/`) поверх спільного `lib/`:
+П’ять точок входу (`entrypoints/`) поверх спільного `lib/`:
 
-- **background.ts** — бейдж (години за сьогодні / залишок / «!»), `alarms` (`refresh` за налаштуванням, `check` кожні 5 хв для нагадувань), системні сповіщення (один раз на ключ через `markNotified`). `refresh()` серіалізує конкурентні оновлення через спільний `running`.
-- **popup/** — `App.tsx` тримає `PopupCtx` (`popup/types.ts`: settings, recent/month entries, sprint, навігація `go.*`) і перемикає екрани: Overview, LogFlow (2 кроки), Meetings, CopyDay, Tasks (вкладки «Час / Таски» вгорі, остання запам’ятовується).
+- **background.ts** — бейдж (години за сьогодні / залишок / «!»), `alarms` (`refresh` за налаштуванням, `check` кожні 5 хв для нагадувань), системні сповіщення (один раз на ключ через `markNotified`). `refresh()` серіалізує конкурентні оновлення через спільний `running`. Гарячі клавіші (`commands`) і повідомлення `openLog` відкривають popup на екрані через `lib/intent.ts`; реєструє content script для сайту Redmine з налаштувань.
+- **popup/** — `App.tsx` тримає `PopupCtx` (`popup/types.ts`: settings, recent/month entries, sprint, навігація `go.*`) і перемикає екрани: Overview, LogFlow (2 кроки), EntryEdit, AsyncDaily, Meetings, CopyDay, Tasks (вкладки «Час / Таски» вгорі, остання запам’ятовується; намір із `takeIntent()` важливіший).
+- **redmine.content.ts** — `registration: 'runtime'` (у маніфесті немає, host-дозволів не додає); кнопка «Залогувати» на сторінці задачі (`lib/redminePage.ts`).
 - **options/** — роутинг через `location.hash`: `wizard` (або `!setupDone`), `meetings`, `tasks` (екшени тасок + GitLab), інакше SettingsPage. Popup/дашборд відкривають конкретний розділ через `openOptions('meetings')`.
 - **dashboard/** — окрема вкладка; `period.ts` рахує період (тиждень/спринт/версія/місяць/діапазон), графіки Chart.js.
 

@@ -1,10 +1,13 @@
 import { useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react';
-import type { Activity, Issue } from '../../types/redmine';
-import { useDebounced } from '../../components/hooks';
+import type { Activity, Issue, TimeEntry } from '../../types/redmine';
+import type { Settings } from '../../lib/settings';
+import { useDebounced, usePinned, usePinnedIssues } from '../../components/hooks';
+import { PinButton } from '../../components/PinButton';
 import { Minus, Plus, Search } from '../../components/icons';
+import { StatusBadge } from '../../components/StatusBadge';
 import { useToast } from '../../components/Toast';
 import { Button, Spinner, cx } from '../../components/ui';
-import { createEntries, deleteEntries, getActivities, getIssuesByIds, getUpdatedToday, searchIssues } from '../../lib/data';
+import { createEntries, deleteEntries, getActivities, getGitLabTodayIds, getIssuesByIds, getMe, getUpdatedToday, searchIssues } from '../../lib/data';
 import { addDays, formatDayShort, todayISO } from '../../lib/dates';
 import { formatHours, round2 } from '../../lib/format';
 import { sendMessage } from '../../lib/messages';
@@ -12,7 +15,8 @@ import { errorMessage } from '../../lib/redmine';
 import { openDates, splitHours } from '../../lib/rules';
 import { frequentHours, hoursByDay, inRange, issueHoursOnDay, recentIssueIds } from '../../lib/stats';
 import { updateMeta } from '../../lib/storage';
-import { Footer, ScreenHeader } from './parts';
+import { splitByAssignee } from '../../lib/taskActions';
+import { Footer, ScreenHeader, TeamSection } from './parts';
 import type { PopupCtx } from './types';
 
 /* ---------------- Крок 1: на що логуємо ---------------- */
@@ -25,8 +29,12 @@ export function LogPick({ ctx, date }: { ctx: PopupCtx; date?: string }): ReactE
   const [found, setFound] = useState<Issue[] | null>(null);
   const [searching, setSearching] = useState(false);
   const [known, setKnown] = useState<Map<number, Issue>>(new Map());
-  const [updated, setUpdated] = useState<Issue[] | null>(null);
+  const [updated, setUpdated] = useState<{ mine: Issue[]; team: Issue[] } | null>(null);
+  const [gitlab, setGitlab] = useState<Issue[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
+  const { pinned, toggle: togglePin } = usePinned();
+  const pinnedIssues = usePinnedIssues(s, pinned);
+  const pinnedSet = new Set(pinned);
 
   useEffect(() => inputRef.current?.focus(), []);
 
@@ -41,8 +49,21 @@ export function LogPick({ ctx, date }: { ctx: PopupCtx; date?: string }): ReactE
     getIssuesByIds(s, recentIds.slice(0, 100))
       .then((list) => setKnown(new Map(list.map((i) => [i.id, i]))))
       .catch(() => undefined);
-    getUpdatedToday(s).then(setUpdated).catch(() => setUpdated([]));
+    // Задачі на мою команду (групу) — окремим згорнутим блоком
+    Promise.all([getUpdatedToday(s), getMe(s)])
+      .then(([list, me]) => setUpdated(splitByAssignee(list, me.id)))
+      .catch(() => setUpdated({ mine: [], team: [] }));
   }, [s, recentIds]);
+
+  // Над чим сьогодні працював у GitLab (коміти, MR, рев’ю); збій GitLab — без групи
+  useEffect(() => {
+    getGitLabTodayIds(s)
+      .then(async (ids) => {
+        const byId = new Map((await getIssuesByIds(s, ids)).map((i) => [i.id, i]));
+        setGitlab(ids.flatMap((id) => byId.get(id) ?? []));
+      })
+      .catch(() => setGitlab([]));
+  }, [s]);
 
   useEffect(() => {
     if (q.trim() === '') {
@@ -61,11 +82,20 @@ export function LogPick({ ctx, date }: { ctx: PopupCtx; date?: string }): ReactE
   }, [q, s]);
 
   const pick = (i: Issue): void => ctx.go.details(i, date);
+  const row = (i: Issue, hours?: number): ReactElement => (
+    <IssueRow key={i.id} issue={i} hours={hours} onClick={() => pick(i)} pinned={pinnedSet.has(i.id)} onPin={togglePin} />
+  );
 
-  const loggedToday = [...todayHours.keys()].map((id) => known.get(id)).filter((i): i is Issue => Boolean(i));
-  const shown = new Set(loggedToday.map((i) => i.id));
-  const updatedList = (updated ?? []).filter((i) => !shown.has(i.id));
-  updatedList.forEach((i) => shown.add(i.id));
+  // Закріплені — першими, далі без дублів
+  const shown = new Set(pinnedIssues.map((i) => i.id));
+  const loggedToday = [...todayHours.keys()].map((id) => known.get(id)).filter((i): i is Issue => Boolean(i) && !shown.has((i as Issue).id));
+  loggedToday.forEach((i) => shown.add(i.id));
+  // З GitLab — лише те, що сьогодні ще не логував
+  const gitlabList = gitlab.filter((i) => !shown.has(i.id) && !todayHours.has(i.id));
+  gitlabList.forEach((i) => shown.add(i.id));
+  const updatedList = (updated?.mine ?? []).filter((i) => !shown.has(i.id));
+  const teamList = (updated?.team ?? []).filter((i) => !shown.has(i.id));
+  [...updatedList, ...teamList].forEach((i) => shown.add(i.id));
   const recentList = recentIds.map((id) => known.get(id)).filter((i): i is Issue => Boolean(i) && !shown.has((i as Issue).id));
 
   return (
@@ -85,32 +115,49 @@ export function LogPick({ ctx, date }: { ctx: PopupCtx; date?: string }): ReactE
           {searching && <Spinner size={14} />}
         </label>
       </div>
-      <div className="scroll-thin flex grow flex-col gap-3 overflow-y-auto px-4 pb-4">
+      <div className="scroll-thin flex grow flex-col gap-3 overflow-x-hidden overflow-y-auto px-4 pb-4">
         {found !== null ? (
           <Group title="Знайдено">
             {found.length === 0 && !searching && <div className="px-3 py-3 text-[13px] text-muted">Нічого не знайдено</div>}
-            {found.map((i) => <IssueRow key={i.id} issue={i} hours={todayHours.get(i.id)} onClick={() => pick(i)} />)}
+            {found.map((i) => row(i, todayHours.get(i.id)))}
           </Group>
         ) : (
           <>
+            {pinnedIssues.length > 0 && (
+              <Group title="Закріплені">
+                {pinnedIssues.map((i) => row(i, todayHours.get(i.id)))}
+              </Group>
+            )}
             {loggedToday.length > 0 && (
               <Group title="Вже логував сьогодні">
-                {loggedToday.map((i) => <IssueRow key={i.id} issue={i} hours={todayHours.get(i.id)} onClick={() => pick(i)} />)}
+                {loggedToday.map((i) => row(i, todayHours.get(i.id)))}
+              </Group>
+            )}
+            {gitlabList.length > 0 && (
+              <Group title="З GitLab сьогодні">
+                {gitlabList.slice(0, 8).map((i) => row(i))}
               </Group>
             )}
             {updated === null ? (
               <div className="flex justify-center py-4"><Spinner /></div>
             ) : updatedList.length > 0 && (
               <Group title="Оновлені сьогодні">
-                {updatedList.slice(0, 8).map((i) => <IssueRow key={i.id} issue={i} onClick={() => pick(i)} />)}
+                {updatedList.slice(0, 8).map((i) => row(i))}
               </Group>
+            )}
+            {teamList.length > 0 && (
+              <TeamSection count={teamList.length} title="Оновлені сьогодні · на команду">
+                <Group title="">
+                  {teamList.slice(0, 8).map((i) => row(i))}
+                </Group>
+              </TeamSection>
             )}
             {recentList.length > 0 && (
               <Group title="Нещодавні">
-                {recentList.slice(0, 10).map((i) => <IssueRow key={i.id} issue={i} onClick={() => pick(i)} />)}
+                {recentList.slice(0, 10).map((i) => row(i))}
               </Group>
             )}
-            {updated !== null && loggedToday.length + updatedList.length + recentList.length === 0 && (
+            {updated !== null && pinnedIssues.length + loggedToday.length + gitlabList.length + updatedList.length + teamList.length + recentList.length === 0 && (
               <div className="py-6 text-center text-[13px] text-muted">Знайди задачу за назвою або номером</div>
             )}
           </>
@@ -123,27 +170,37 @@ export function LogPick({ ctx, date }: { ctx: PopupCtx; date?: string }): ReactE
 function Group({ title, children }: { title: string; children: ReactNode }): ReactElement {
   return (
     <div>
-      <div className="mb-1.5 px-1 text-[12px] font-medium text-muted">{title}</div>
+      {title && <div className="mb-1.5 px-1 text-[12px] font-medium text-muted">{title}</div>}
       <div className="anim-rise overflow-hidden rounded-2xl bg-card">{children}</div>
     </div>
   );
 }
 
-function IssueRow({ issue, hours, onClick }: { issue: Issue; hours?: number; onClick: () => void }): ReactElement {
+function IssueRow({ issue, hours, onClick, pinned, onPin }: {
+  issue: Issue; hours?: number; onClick: () => void; pinned: boolean; onPin: (id: number) => void;
+}): ReactElement {
   return (
-    <button type="button" onClick={onClick} className="flex w-full items-center gap-3 border-t border-line px-3.5 py-2.5 text-left first:border-t-0 hover:bg-hover cursor-pointer">
-      <div className="min-w-0 grow">
-        <div className="truncate text-[13px] font-medium">{issue.subject}</div>
-        <div className="truncate text-[12px] text-muted">#{issue.id} · {issue.project.name}</div>
-      </div>
-      {hours !== undefined && <span className="shrink-0 rounded-full bg-accent-bg px-2 py-0.5 text-[12px] font-semibold text-accent">{formatHours(hours)} год</span>}
-    </button>
+    <div className="group/pin flex items-center border-t border-line pr-2 first:border-t-0 hover:bg-hover">
+      <button type="button" onClick={onClick} className="flex min-w-0 grow items-center gap-3 py-2.5 pl-3.5 text-left cursor-pointer">
+        <div className="min-w-0 grow">
+          <div className="truncate text-[13px] font-medium">{issue.subject}</div>
+          <div className="mt-0.5 flex items-center gap-1.5 text-[12px] text-muted">
+            <StatusBadge name={issue.status.name} />
+            <span className="truncate">#{issue.id} · {issue.project.name}</span>
+          </div>
+        </div>
+        {hours !== undefined && <span className="shrink-0 rounded-full bg-accent-bg px-2 py-0.5 text-[12px] font-semibold text-accent">{formatHours(hours)} год</span>}
+      </button>
+      <PinButton id={issue.id} pinned={pinned} onToggle={onPin} />
+    </div>
   );
 }
 
 /* ---------------- Крок 2: скільки і що робив ---------------- */
 
-export function LogDetails({ ctx, issue, date }: { ctx: PopupCtx; issue: Issue; date?: string }): ReactElement {
+export function LogDetails({ ctx, issue, date, from }: { ctx: PopupCtx; issue: Issue; date?: string; from?: 'tasks' }): ReactElement {
+  // Відкрито з вкладки «Таски» — туди й повертаємось
+  const back = from === 'tasks' ? ctx.go.tasks : () => ctx.go.pick(date);
   const s = ctx.settings;
   const toast = useToast();
   const now = new Date();
@@ -152,7 +209,7 @@ export function LogDetails({ ctx, issue, date }: { ctx: PopupCtx; issue: Issue; 
   // Сьогодні завжди відкрите (місяць закривається лише в наступному місяці), тому дефолт — сьогодні
   const [day, setDay] = useState<string>(date && open.includes(date) ? date : today);
   const [hours, setHours] = useState<number>(1);
-  const [hoursText, setHoursText] = useState('1');
+  const { pinned, toggle: togglePin } = usePinned();
   const [comment, setComment] = useState('');
   const [activities, setActivities] = useState<Activity[]>([]);
   const [activityId, setActivityId] = useState<number | null>(null);
@@ -160,11 +217,7 @@ export function LogDetails({ ctx, issue, date }: { ctx: PopupCtx; issue: Issue; 
   const [error, setError] = useState<string | null>(null);
 
   const recent = ctx.recent ?? [];
-  const quick = useMemo(() => {
-    if (s.form.quickMode === 'custom') return s.form.customValues.slice(0, 4);
-    const f = frequentHours(recent, 4);
-    return f.length >= 2 ? f : [0.5, 1, 2, 4];
-  }, [recent, s.form]);
+  const quick = useQuickHours(s, recent);
 
   useEffect(() => {
     getActivities(s)
@@ -177,16 +230,9 @@ export function LogDetails({ ctx, issue, date }: { ctx: PopupCtx; issue: Issue; 
       .catch(() => setActivities([]));
   }, [s, ctx.meta.lastActivityId]);
 
-  const setH = (h: number): void => {
-    const v = Math.max(0, round2(h));
-    setHours(v);
-    setHoursText(formatHours(v));
-  };
-
   const parts = splitHours(hours, s.rules.maxPerEntry);
   const dayTotal = round2((hoursByDay(recent).get(day) ?? 0) + hours);
   const canSave = hours > 0 && open.includes(day) && !saving;
-  const dayLabel = (d: string): string => (d === today ? 'Сьогодні' : d === addDays(today, -1) ? 'Вчора' : formatDayShort(d));
 
   const save = async (): Promise<void> => {
     if (!canSave) return;
@@ -199,7 +245,8 @@ export function LogDetails({ ctx, issue, date }: { ctx: PopupCtx; issue: Issue; 
       if (activityId !== null) await updateMeta({ lastActivityId: activityId });
       await sendMessage({ type: 'entriesChanged' });
       await ctx.reload(false);
-      ctx.go.overview();
+      if (from === 'tasks') ctx.go.tasks();
+      else ctx.go.overview();
       toast({
         text: `Залоговано ${formatHours(hours)} год на #${issue.id}`,
         duration: s.form.undoSeconds * 1000,
@@ -217,75 +264,31 @@ export function LogDetails({ ctx, issue, date }: { ctx: PopupCtx; issue: Issue; 
 
   return (
     <>
-      <ScreenHeader title="Скільки і що робив?" onBack={() => ctx.go.pick(date)} />
+      <ScreenHeader title="Скільки і що робив?" onBack={back} />
       <div className="scroll-thin flex grow flex-col gap-4 overflow-y-auto px-4 pb-4">
-        <button type="button" onClick={() => ctx.go.pick(date)} className="rounded-2xl bg-card px-3.5 py-3 text-left hover:bg-hover cursor-pointer" title="Змінити задачу">
-          <div className="truncate text-[13px] font-semibold">{issue.subject}</div>
-          <div className="truncate text-[12px] text-muted">#{issue.id} · {issue.project.name} · змінити</div>
-        </button>
-
-        <div className="flex flex-col items-center gap-3">
-          <div className="flex items-center gap-4">
-            <RoundBtn label="Менше" onClick={() => setH(hours - s.form.step)}><Minus size={20} /></RoundBtn>
-            <div className="flex items-baseline gap-1">
-              <input
-                value={hoursText}
-                inputMode="decimal"
-                aria-label="Години"
-                onChange={(e) => {
-                  setHoursText(e.target.value);
-                  const n = Number(e.target.value.replace(',', '.'));
-                  if (Number.isFinite(n) && n >= 0) setHours(round2(n));
-                }}
-                onBlur={() => setHoursText(formatHours(hours))}
-                className="w-[92px] border-0 bg-transparent text-center text-[44px] font-bold leading-none tabular-nums outline-none"
-              />
-              <span className="text-[15px] text-muted">год</span>
+        <div className="group/pin flex items-center rounded-2xl bg-card pr-2 hover:bg-hover">
+          <button type="button" onClick={() => ctx.go.pick(date)} className="min-w-0 grow px-3.5 py-3 text-left cursor-pointer" title="Змінити задачу">
+            <div className="truncate text-[13px] font-semibold">{issue.subject}</div>
+            <div className="mt-0.5 flex items-center gap-1.5 text-[12px] text-muted">
+              <StatusBadge name={issue.status.name} />
+              <span className="truncate">#{issue.id} · {issue.project.name} · змінити</span>
             </div>
-            <RoundBtn label="Більше" onClick={() => setH(hours + s.form.step)}><Plus size={20} /></RoundBtn>
-          </div>
-          <div className="flex gap-1.5">
-            {quick.map((h) => (
-              <button
-                key={h} type="button" onClick={() => setH(h)}
-                className={cx('press h-8 min-w-[52px] rounded-full px-3 text-[13px] font-semibold cursor-pointer', hours === h ? 'bg-accent-bg text-accent' : 'bg-chip hover:bg-hover')}
-              >
-                {formatHours(h)}
-              </button>
-            ))}
-          </div>
+          </button>
+          <PinButton id={issue.id} pinned={new Set(pinned).has(issue.id)} onToggle={togglePin} />
+        </div>
+
+        <HoursPicker hours={hours} onChange={setHours} step={s.form.step} quick={quick}>
           {parts.length > 1 && (
             <div className="anim-expand rounded-xl bg-warn-bg px-3 py-1.5 text-[12px] text-warn">
               Максимум {formatHours(s.rules.maxPerEntry)} год за запис — збережу як {parts.map(formatHours).join(' + ')}
             </div>
           )}
-        </div>
+        </HoursPicker>
 
-        <label className="flex flex-col gap-1.5">
-          <span className="text-[13px] font-semibold">Що робив?</span>
-          <textarea
-            value={comment}
-            onChange={(e) => setComment(e.target.value)}
-            rows={3}
-            placeholder="Коротко про роботу"
-            className="resize-none rounded-2xl border-0 bg-card px-3.5 py-3 text-[13px] outline-none ring-1 ring-line transition-shadow duration-200 placeholder:text-muted/70 focus:ring-4 focus:ring-accent/20"
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) void save();
-            }}
-          />
-        </label>
+        <CommentField value={comment} onChange={setComment} onSubmit={() => void save()} />
 
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-[12px] text-muted">
-          <div className="flex gap-1" role="radiogroup" aria-label="Дата">
-            {open.map((d) => (
-              <button
-                key={d} type="button" role="radio" aria-checked={day === d} onClick={() => setDay(d)}
-                className={cx('press h-7 rounded-full px-3 font-semibold cursor-pointer', day === d ? 'bg-accent-bg text-accent' : 'hover:bg-hover')}
-              >
-                {dayLabel(d)}
-              </button>
-            ))}
-          </div>
+          <DayChips open={open} day={day} today={today} onPick={setDay} />
           {activities.length > 0 && (
             <select
               aria-label="Активність"
@@ -302,13 +305,110 @@ export function LogDetails({ ctx, issue, date }: { ctx: PopupCtx; issue: Issue; 
       </div>
       <Footer>
         <span className="grow text-[13px] text-muted">
-          {dayLabel(day)} стане <b className={cx(dayTotal > s.normHours ? 'text-warn' : 'text-fg')}>{formatHours(dayTotal)}</b> / {formatHours(s.normHours)}
+          {dayLabel(day, today)} стане <b className={cx(dayTotal > s.normHours ? 'text-warn' : 'text-fg')}>{formatHours(dayTotal)}</b> / {formatHours(s.normHours)}
         </span>
         <Button variant="primary" disabled={!canSave} onClick={() => void save()}>
           {saving ? <Spinner size={14} /> : null}Зберегти
         </Button>
       </Footer>
     </>
+  );
+}
+
+/* ---------------- Спільне для форми логування і редагування запису ---------------- */
+
+/** «Сьогодні» / «Вчора» / «пн 30.11» */
+export function dayLabel(d: string, today: string): string {
+  return d === today ? 'Сьогодні' : d === addDays(today, -1) ? 'Вчора' : formatDayShort(d);
+}
+
+/** 4 швидкі значення годин: свої з налаштувань або найчастіші (мінімум 2, інакше стандартні). */
+export function useQuickHours(s: Settings, recent: TimeEntry[]): number[] {
+  return useMemo(() => {
+    if (s.form.quickMode === 'custom') return s.form.customValues.slice(0, 4);
+    const f = frequentHours(recent, 4);
+    return f.length >= 2 ? f : [0.5, 1, 2, 4];
+  }, [recent, s.form]);
+}
+
+/** Години великим числом з −/+ і швидкими значеннями; children — підказка під ними. */
+export function HoursPicker({ hours, onChange, step, quick, children }: {
+  hours: number; onChange: (h: number) => void; step: number; quick: number[]; children?: ReactNode;
+}): ReactElement {
+  const [text, setText] = useState(formatHours(hours));
+  const set = (h: number): void => {
+    const v = Math.max(0, round2(h));
+    onChange(v);
+    setText(formatHours(v));
+  };
+  return (
+    <div className="flex flex-col items-center gap-3">
+      <div className="flex items-center gap-4">
+        <RoundBtn label="Менше" onClick={() => set(hours - step)}><Minus size={20} /></RoundBtn>
+        <div className="flex items-baseline gap-1">
+          <input
+            value={text}
+            inputMode="decimal"
+            aria-label="Години"
+            onChange={(e) => {
+              setText(e.target.value);
+              const n = Number(e.target.value.replace(',', '.'));
+              if (Number.isFinite(n) && n >= 0) onChange(round2(n));
+            }}
+            onBlur={() => setText(formatHours(hours))}
+            className="w-[92px] border-0 bg-transparent text-center text-[44px] font-bold leading-none tabular-nums outline-none"
+          />
+          <span className="text-[15px] text-muted">год</span>
+        </div>
+        <RoundBtn label="Більше" onClick={() => set(hours + step)}><Plus size={20} /></RoundBtn>
+      </div>
+      <div className="flex gap-1.5">
+        {quick.map((h) => (
+          <button
+            key={h} type="button" onClick={() => set(h)}
+            className={cx('press h-8 min-w-[52px] rounded-full px-3 text-[13px] font-semibold cursor-pointer', hours === h ? 'bg-accent-bg text-accent' : 'bg-chip hover:bg-hover')}
+          >
+            {formatHours(h)}
+          </button>
+        ))}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+/** «Що робив?»; Ctrl/⌘+Enter — зберегти. */
+export function CommentField({ value, onChange, onSubmit }: { value: string; onChange: (v: string) => void; onSubmit: () => void }): ReactElement {
+  return (
+    <label className="flex flex-col gap-1.5">
+      <span className="text-[13px] font-semibold">Що робив?</span>
+      <textarea
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        rows={3}
+        placeholder="Коротко про роботу"
+        className="resize-none rounded-2xl border-0 bg-card px-3.5 py-3 text-[13px] outline-none ring-1 ring-line transition-shadow duration-200 placeholder:text-muted/70 focus:ring-4 focus:ring-accent/20"
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) onSubmit();
+        }}
+      />
+    </label>
+  );
+}
+
+/** Вибір дати серед відкритих днів. */
+export function DayChips({ open, day, today, onPick }: { open: string[]; day: string; today: string; onPick: (d: string) => void }): ReactElement {
+  return (
+    <div className="flex gap-1" role="radiogroup" aria-label="Дата">
+      {open.map((d) => (
+        <button
+          key={d} type="button" role="radio" aria-checked={day === d} onClick={() => onPick(d)}
+          className={cx('press h-7 rounded-full px-3 font-semibold cursor-pointer', day === d ? 'bg-accent-bg text-accent' : 'hover:bg-hover')}
+        >
+          {dayLabel(d, today)}
+        </button>
+      ))}
+    </div>
   );
 }
 

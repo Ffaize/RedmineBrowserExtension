@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   createEntries, deleteEntries, getActivities, getEntries, getIssuesByIds, getRecentEntries, getUpdatedToday, getVersions,
-  recentRange, resolveQuickIssue, searchIssues,
+  recentRange, resolveQuickIssue, searchIssues, updateEntry,
 } from '../lib/data';
 import { DEFAULT_SETTINGS, type Settings } from '../lib/settings';
 import { NotConfiguredError, ValidationError } from '../lib/redmine';
@@ -91,6 +91,23 @@ describe('data: створення записів', () => {
     const f = setup(redmineServer().routes);
     expect(await createEntries(S, { issue_id: 7, spent_on: '2026-12-02', comments: '' }, 0)).toEqual([]);
     expect(f.calls).toHaveLength(0);
+  });
+
+  it('зміна запису: PUT лише переданих полів і скидання кешу (і при помилці)', async () => {
+    const e = entry('2026-12-02', 2, { issue: 7 });
+    const srv = redmineServer({ entries: [e] });
+    const f = setup(srv.routes);
+    await getEntries(S, '2026-12-01', '2026-12-31');
+    await updateEntry(S, e.id, { hours: 3, comments: 'x' });
+    const put = f.calls.find((c) => c.method === 'PUT');
+    expect(put?.url.pathname).toBe(`/time_entries/${e.id}.json`);
+    expect(put?.body).toEqual({ time_entry: { hours: 3, comments: 'x' } });
+    expect((await getEntries(S, '2026-12-01', '2026-12-31'))[0]).toMatchObject({ hours: 3, comments: 'x' });
+    expect(count(f.calls, 'GET', '/time_entries.json')).toBe(2);
+
+    await expect(updateEntry(S, 12345, { hours: 1 })).rejects.toThrow(/Запис/);
+    await getEntries(S, '2026-12-01', '2026-12-31');
+    expect(count(f.calls, 'GET', '/time_entries.json')).toBe(3);
   });
 
   it('видалення (Скасувати) прибирає записи і скидає кеш', async () => {

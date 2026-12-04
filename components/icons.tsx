@@ -13,7 +13,10 @@ function Svg({ size = 16, children, ...rest }: P & { children: ReactElement | Re
   );
 }
 
-export const ChevronLeft = (p: P): ReactElement => <Svg {...p}><path d="m15 18-6-6 6-6" /></Svg>;
+export const Pin = (p: P): ReactElement => (
+  <Svg {...p}><path d="M12 17v5" /><path d="M9 10.76V6h6v4.76a2 2 0 0 0 1.11 1.79l1.78.9A2 2 0 0 1 19 15.24V16H5v-.76a2 2 0 0 1 1.11-1.79l1.78-.9A2 2 0 0 0 9 10.76z" /><path d="M8 3h8" /></Svg>
+);
+export const ChevronLeft = (p: P): ReactElement =><Svg {...p}><path d="m15 18-6-6 6-6" /></Svg>;
 export const ChevronRight = (p: P): ReactElement => <Svg {...p}><path d="m9 18 6-6-6-6" /></Svg>;
 export const ChevronDown = (p: P): ReactElement => <Svg {...p}><path d="m6 9 6 6 6-6" /></Svg>;
 export const Check = (p: P): ReactElement => <Svg {...p}><path d="M20 6 9 17l-5-5" /></Svg>;
@@ -76,4 +79,7 @@ export const Undo = (p: P): ReactElement => <Svg {...p}><path d="M9 14 4 9l5-5" 
 export const ListTodo = (p: P): ReactElement => (
   <Svg {...p}><rect x="3" y="5" width="6" height="6" rx="1" /><path d="m3 17 2 2 4-4" /><path d="M13 6h8" /><path d="M13 12h8" /><path d="M13 18h8" /></Svg>
 );
-export const Clock = (p: P): ReactElement => <Svg {...p}><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></Svg>;
+export const Chat = (p: P): ReactElement => (
+  <Svg {...p}><path d="M21 12a8 8 0 0 1-11.8 7L4 20l1.1-4.4A8 8 0 1 1 21 12z" /></Svg>
+);
+export const Clock =(p: P): ReactElement => <Svg {...p}><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></Svg>;

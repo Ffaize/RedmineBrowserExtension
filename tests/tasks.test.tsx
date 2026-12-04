@@ -5,11 +5,11 @@ import userEvent from '@testing-library/user-event';
 import App from '../entrypoints/popup/App';
 import Tasks from '../entrypoints/popup/Tasks';
 import type { Settings } from '../lib/settings';
-import { loadPopupTab, savePopupTab } from '../lib/storage';
+import { loadPopupTab, loadTeamOpen, savePopupTab, saveTeamOpen } from '../lib/storage';
 import { DEFAULT_ACTIONS, type TaskAction } from '../lib/taskActions';
 import { fakeBrowser } from './fakeBrowser';
 import { redmineServer, type Handler } from './fakeRedmine';
-import { myIssue, tasksServer, type MR } from './fakeTasks';
+import { TEAM, myIssue, note, tasksServer, type MR, type Note } from './fakeTasks';
 import { CONFIGURED, freezeNow, renderWithToast, withServer } from './dom';
 import { makeCtx } from './popupCtx';
 
@@ -22,9 +22,9 @@ const ISSUES = [
   myIssue(58702, 'Імпорт', 1, [2, 'Dispatch'], '2026-12-02T10:00:00Z'),
 ];
 
-async function open(opts: { issues?: typeof ISSUES; mrs?: MR[]; settings?: Settings; extra?: Record<string, Handler> } = {}) {
+async function open(opts: { issues?: typeof ISSUES; mrs?: MR[]; notes?: Record<number, Note[]>; settings?: Settings; extra?: Record<string, Handler> } = {}) {
   freezeNow(new Date(2026, 11, 2, 11, 0));
-  const srv = tasksServer({ issues: opts.issues ?? ISSUES.map((i) => structuredClone(i)), mrs: opts.mrs });
+  const srv = tasksServer({ issues: opts.issues ?? ISSUES.map((i) => structuredClone(i)), mrs: opts.mrs, notes: opts.notes });
   const f = await withServer(opts.settings ?? S, { ...srv.routes, ...opts.extra });
   const user = userEvent.setup();
   const ctx = makeCtx({
@@ -193,6 +193,54 @@ describe('popup — таски', () => {
   });
 });
 
+describe('popup — екшен «Залогувати час»', () => {
+  it('є біля кожної моєї таски й відкриває форму логування з поверненням на «Таски»', async () => {
+    const { user, ctx } = await open();
+    await screen.findByText('#58666');
+    for (const id of [58666, 58700, 58701, 58702]) expect(within(row(id)).getByRole('button', { name: 'Залогувати час' })).toBeTruthy();
+    await user.click(within(row(58700)).getByRole('button', { name: 'Залогувати час' }));
+    expect(ctx.go.details).toHaveBeenCalledWith(expect.objectContaining({ id: 58700 }), undefined, 'tasks');
+  });
+});
+
+describe('popup — таски на команду', () => {
+  it('задачі на групу — окремим згорнутим блоком без екшенів; лічильник вкладки — лише мої', async () => {
+    const issues = [myIssue(1, 'Моя', 2), myIssue(2, 'Командна', 2, [1, 'PortX'], undefined, TEAM), myIssue(3, 'Ще командна', 3, [2, 'Dispatch'], undefined, TEAM)];
+    const { user } = await open({ issues });
+    await screen.findByText('#1');
+    expect(screen.getByRole('tab', { name: /Таски/ }).textContent).toContain('1');
+    expect(screen.queryByText('#2')).toBeNull();
+    const toggle = screen.getByRole('button', { name: /На команду/ });
+    expect(toggle.textContent).toContain('2');
+    await user.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    // екшенів немає — лише шпилька
+    expect(within(row(2)).queryAllByRole('button').filter((b) => b.getAttribute('aria-label')).map((b) => b.getAttribute('aria-label'))).toEqual(['Закріпити #2']);
+    expect(within(row(1)).getByRole('button', { name: 'Взяти в роботу' })).toBeTruthy();
+    // стан запам’ятовується
+    expect(await loadTeamOpen()).toBe(true);
+    await user.click(toggle);
+    expect(screen.queryByText('#2')).toBeNull();
+    expect(await loadTeamOpen()).toBe(false);
+  });
+
+  it('на мені нічого, на команду є — «Відкритих тасок немає» і блок команди', async () => {
+    await open({ issues: [myIssue(2, 'Командна', 2, [1, 'PortX'], undefined, TEAM)] });
+    expect(await screen.findByText('Відкритих тасок немає')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /На команду/ })).toBeTruthy();
+  });
+
+  it('пошук фільтрує і командні; розгорнутий стан з минулого разу', async () => {
+    await saveTeamOpen(true);
+    const issues = [...Array.from({ length: 6 }, (_, i) => myIssue(100 + i, 'Моя ' + i, 2)), myIssue(200, 'Командна', 2, [1, 'PortX'], undefined, TEAM)];
+    const { user } = await open({ issues });
+    expect(await screen.findByText('#200')).toBeTruthy();
+    await user.type(screen.getByLabelText('Пошук тасок'), '#100');
+    expect(screen.queryByText('#200')).toBeNull();
+    expect(screen.queryByRole('button', { name: /На команду/ })).toBeNull();
+  });
+});
+
 describe('popup — вкладки Час / Таски', () => {
   it('перемикання запам’ятовується; наступне відкриття — на тасках', async () => {
     freezeNow(new Date(2026, 11, 2, 11, 0));
@@ -211,6 +259,32 @@ describe('popup — вкладки Час / Таски', () => {
     expect(await loadPopupTab()).toBe('time');
   });
 
+  it('таски: свіжі при першому відкритті вкладки, повторний захід без закриття popup — з кешу', async () => {
+    freezeNow(new Date(2026, 11, 2, 11, 0));
+    const f = await withServer(S, { ...redmineServer().routes, ...tasksServer({ issues: ISSUES.map((i) => structuredClone(i)) }).routes });
+    const issuesCalls = (): number => f.calls.filter((c) => c.url.pathname === '/issues.json' && c.url.searchParams.get('assigned_to_id') === 'me').length;
+    const user = userEvent.setup();
+    const { unmount } = renderWithToast(<App />);
+    await user.click(await screen.findByRole('tab', { name: /Таски/ }));
+    await screen.findByText('#58666');
+    await new Promise((r) => setTimeout(r, 20));
+    expect(issuesCalls()).toBe(1); // кеш порожній → запит; щойно отримане свіже — вдруге не тягнемо
+    unmount();
+
+    // нове відкриття через 2 хв — кеш застарів, тягнемо свіже
+    freezeNow(new Date(2026, 11, 2, 11, 2));
+    renderWithToast(<App />);
+    await screen.findByText('#58666');
+    await waitFor(() => expect(issuesCalls()).toBe(2));
+    // повторний захід на вкладку без закриття popup — з кешу, навіть якщо вийшов TTL «свіжості»
+    freezeNow(new Date(2026, 11, 2, 11, 4));
+    await user.click(screen.getByRole('tab', { name: /Час/ }));
+    await user.click(await screen.findByRole('tab', { name: /Таски/ }));
+    await screen.findByText('#58666');
+    await new Promise((r) => setTimeout(r, 20));
+    expect(issuesCalls()).toBe(2);
+  });
+
   it('збережена вкладка «Час» — відкриваємось на огляді', async () => {
     freezeNow(new Date(2026, 11, 2, 11, 0));
     await savePopupTab('time');
@@ -218,5 +292,49 @@ describe('popup — вкладки Час / Таски', () => {
     renderWithToast(<App />);
     expect(await screen.findByRole('tab', { name: /Час/ })).toBeTruthy();
     expect(screen.getByRole('tab', { name: /Час/ }).getAttribute('aria-selected')).toBe('true');
+  });
+});
+
+describe('popup — коментарі в MR на тасках у рев’ю', () => {
+  const mr = (iid: number, title: string, notes = 1): MR => ({
+    iid, title, source_branch: 'f/x', web_url: `https://gl.test/g/p/-/merge_requests/${iid}`, project_id: 9, user_notes_count: notes,
+  });
+
+  it('бейдж з кількістю і новими; клік відкриває MR і знімає «нові»; на In Progress — немає', async () => {
+    const { user } = await open({
+      mrs: [mr(1, 'Feature #58701 - Звіт', 3), mr(2, 'Feature #58700 - Офлайн', 2)],
+      notes: {
+        1: [note(1, 'vlad', '2026-12-01T10:00:00Z'), note(2, 'ivan', '2026-12-01T11:00:00Z'), note(3, 'olga', '2026-12-01T12:00:00Z', { resolvable: true })],
+        2: [note(4, 'vlad', '2026-12-01T10:00:00Z')],
+      },
+    });
+    await screen.findByText('#58701');
+    const chip = await within(row(58701)).findByRole('button', { name: /MR !1/ });
+    expect(chip.getAttribute('aria-label')).toBe('MR !1 · коментарів: 3 · нових: 2 · невирішених: 1');
+    expect(chip.textContent).toBe('3· +2 нов.');
+    expect(within(row(58700)).queryByRole('button', { name: /MR !/ })).toBeNull();
+
+    await user.click(chip);
+    expect(fakeBrowser.tabs.create).toHaveBeenCalledWith({ url: 'https://gl.test/g/p/-/merge_requests/1' });
+    await waitFor(() => expect(chip.textContent).toBe('3· 1 невир.'));
+    expect(chip.getAttribute('aria-label')).toBe('MR !1 · коментарів: 3 · невирішених: 1');
+  });
+
+  it('кілька MR — номер у бейджі; без нових і невирішених — лише кількість', async () => {
+    await open({
+      mrs: [mr(1, 'Feature #58701 - A'), mr(2, 'Feature #58701 - B')],
+      notes: { 1: [note(1, 'ivan', '2026-12-01T10:00:00Z')], 2: [note(2, 'ivan', '2026-12-01T10:00:00Z')] },
+    });
+    await screen.findByText('#58701');
+    const chip = await within(row(58701)).findByRole('button', { name: /MR !2/ });
+    expect(chip.textContent).toBe('!21');
+    expect(within(row(58701)).getByRole('button', { name: /MR !1/ })).toBeTruthy();
+  });
+
+  it('збій GitLab не ламає список тасок', async () => {
+    await open({ extra: { 'GET /api/v4/merge_requests': () => new Response('', { status: 500 }) } });
+    await screen.findByText('#58701');
+    await new Promise((r) => setTimeout(r, 0));
+    expect(within(row(58701)).queryByRole('button', { name: /MR !/ })).toBeNull();
   });
 });

@@ -44,11 +44,15 @@ export default function Overview({ ctx }: { ctx: PopupCtx }): ReactElement {
   );
 
   const [titles, setTitles] = useState<Map<number, string>>(new Map());
+  const [statuses, setStatuses] = useState<Map<number, string>>(new Map());
   useEffect(() => {
     if (!monthEntries) return;
     const ids = [...new Set(monthEntries.flatMap((e) => (e.issue ? [e.issue.id] : [])))].slice(0, 100);
     getIssuesByIds(s, ids)
-      .then((list) => setTitles(new Map(list.map((i) => [i.id, i.subject]))))
+      .then((list) => {
+        setTitles(new Map(list.map((i) => [i.id, i.subject])));
+        setStatuses(new Map(list.map((i) => [i.id, i.status.name])));
+      })
       .catch(() => undefined);
   }, [monthEntries, s]);
 
@@ -73,7 +77,7 @@ export default function Overview({ ctx }: { ctx: PopupCtx }): ReactElement {
   return (
     <>
       {/* Шапка */}
-      <div className="relative flex shrink-0 items-center gap-2 px-4 pt-3 pb-1">
+      <div className="relative mb-3 flex shrink-0 items-center gap-2 border-b border-line px-4 pt-3 pb-2.5">
         <TopTabs tab="time" ctx={ctx} />
         {ctx.sprint && (
           <span
@@ -93,7 +97,7 @@ export default function Overview({ ctx }: { ctx: PopupCtx }): ReactElement {
         <MoreMenu ctx={ctx} />
       </div>
 
-      <div className="scroll-thin flex grow flex-col gap-3 overflow-y-auto px-4 pb-3">
+      <div className="scroll-thin flex grow flex-col gap-3 overflow-x-hidden overflow-y-auto px-4 pb-3">
         {/* Сьогодні */}
         <div className="anim-rise rounded-2xl bg-card px-4 py-3.5">
           <div className="flex items-baseline gap-1.5">
@@ -139,8 +143,9 @@ export default function Overview({ ctx }: { ctx: PopupCtx }): ReactElement {
         ) : (
           weeks.map((w, i) => (
             <WeekCard
-              key={w.from} week={w} today={today} issueTitles={titles} style={{ animationDelay: `${i * 50}ms` }}
-              onDayClick={(d) => ctx.go.pick(d.date)}
+              key={w.from} week={w} today={today} issueTitles={titles} issueStatuses={statuses} style={{ animationDelay: `${i * 50}ms` }}
+              onDayClick={(d) => ctx.go.pick(d.date)} onEntryClick={ctx.go.edit}
+              onDayCopy={(d) => ctx.go.daily(d.date)}
             />
           ))
         )}
@@ -204,7 +209,7 @@ function AlertsBell({
         )}
       </IconButton>
       {open && (
-        <div role="dialog" aria-label="Сповіщення" className="anim-pop absolute inset-x-3 top-12 z-40 overflow-hidden rounded-2xl bg-card shadow-xl ring-1 ring-line">
+        <div role="dialog" aria-label="Сповіщення" className="anim-pop absolute inset-x-3 top-[60px] z-40 overflow-hidden rounded-2xl bg-card shadow-xl ring-1 ring-line">
           <div className="flex items-center gap-2 border-b border-line px-3.5 py-2.5">
             <span className="text-[14px] font-semibold">Сповіщення</span>
             {top && <span className="rounded-full bg-chip px-1.5 py-px text-[11px] font-semibold text-muted">{alerts.length}</span>}

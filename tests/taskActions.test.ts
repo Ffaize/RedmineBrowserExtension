@@ -42,7 +42,7 @@ const ctx = (over: Partial<ResolveContext> = {}): ResolveContext => ({
 
 const ISSUE = task(58666, [1, 'PortX'], 2, undefined, { custom_fields: CF });
 const act = (changes: TaskAction['changes'], over: Partial<TaskAction> = {}): TaskAction => ({
-  id: 'x', name: 'X', icon: 'flag', fromStatuses: [], confirm: false, enabled: true, changes, ...over,
+  id: 'x', name: 'X', icon: 'flag', type: 'update', fromStatuses: [], confirm: false, enabled: true, changes, ...over,
 });
 
 describe('groupIssues', () => {
@@ -79,6 +79,11 @@ describe('доступність і опис', () => {
     expect(askedChanges(testing)).toEqual([1, 2]);
     expect(needsMr(review)).toBe(true);
     expect(needsMr(start)).toBe(false);
+    const log = DEFAULT_ACTIONS[3] as TaskAction;
+    expect(log.type).toBe('log');
+    expect(needsForm({ ...log, confirm: true })).toBe(false);
+    expect(describeAction(log)).toBe('відкриває форму логування часу');
+    expect(isActionAvailable(log, 'Будь-який')).toBe(true);
   });
 
   it('describeAction/Value — людською мовою', () => {
@@ -238,11 +243,11 @@ describe('normalizeActions', () => {
           { field: { kind: 'custom', name: 'R' }, value: 'x' },
         ],
       },
-      { id: 'b', name: 'B', icon: 'test', fromStatuses: 'New', changes: 'x', confirm: true },
+      { id: 'b', name: 'B', icon: 'test', type: 'log', fromStatuses: 'New', changes: 'x', confirm: true },
     ]);
     expect(out).toEqual([
       {
-        id: 'a', name: '', icon: 'play', fromStatuses: ['New'], confirm: false, enabled: false,
+        id: 'a', name: '', icon: 'play', type: 'update', fromStatuses: ['New'], confirm: false, enabled: false,
         changes: [
           { field: { kind: 'std', field: 'status' }, value: { kind: 'value', value: 'Done' } },
           { field: { kind: 'custom', name: 'R' }, value: { kind: 'user', name: 'V' } },
@@ -252,7 +257,7 @@ describe('normalizeActions', () => {
           { field: { kind: 'custom', name: 'R' }, value: { kind: 'clear' } },
         ],
       },
-      { id: 'b', name: 'B', icon: 'test', fromStatuses: [], changes: [], confirm: true, enabled: true },
+      { id: 'b', name: 'B', icon: 'test', type: 'log', fromStatuses: [], changes: [], confirm: true, enabled: true },
     ]);
   });
 });

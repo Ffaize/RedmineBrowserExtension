@@ -4,6 +4,7 @@ import { computeAlerts, hasDeadlineToday } from '../lib/alerts';
 import { computeBadge } from '../lib/badge';
 import { getRecentEntries } from '../lib/data';
 import { isWorkday, todayISO } from '../lib/dates';
+import { COMMAND_INTENTS, saveIntent, type PopupIntent } from '../lib/intent';
 import { isMessage } from '../lib/messages';
 import { dueNotifications, statsConfig } from '../lib/notifications';
 import { isConfigured, type Settings } from '../lib/settings';
@@ -28,8 +29,15 @@ export default defineBackground(() => {
   browser.runtime.onMessage.addListener((msg: unknown) => {
     if (!isMessage(msg)) return undefined;
     if (msg.type === 'settingsSaved') void setup(true);
+    else if (msg.type === 'openLog') void openPopup({ screen: 'details', issueId: msg.issueId });
     else void refresh(msg.type === 'entriesChanged');
     return undefined;
+  });
+
+  // Гарячі клавіші (крім _execute_action — його popup відкриває сам браузер)
+  browser.commands.onCommand.addListener((command) => {
+    const intent = COMMAND_INTENTS[command];
+    if (intent) void openPopup(intent);
   });
 
   browser.notifications.onClicked.addListener((id) => {
@@ -40,8 +48,35 @@ export default defineBackground(() => {
   void setup();
 });
 
+/** Popup на потрібному екрані; браузер без action.openPopup (або без активного вікна) — окреме вікно. */
+async function openPopup(intent: PopupIntent): Promise<void> {
+  await saveIntent(intent);
+  try {
+    await browser.action.openPopup();
+  } catch {
+    await browser.windows.create({ url: browser.runtime.getURL('/popup.html'), type: 'popup', width: 420, height: 600 });
+  }
+}
+
+const REDMINE_SCRIPT_ID = 'redmine-issue';
+
+/** Кнопка «Залогувати» на сторінках задач — лише на сайті Redmine з налаштувань (дозвіл на нього вже є). */
+async function registerRedmineScript(s: Settings): Promise<void> {
+  try {
+    const existing = await browser.scripting.getRegisteredContentScripts({ ids: [REDMINE_SCRIPT_ID] });
+    if (existing.length) await browser.scripting.unregisterContentScripts({ ids: [REDMINE_SCRIPT_ID] });
+    if (!isConfigured(s)) return;
+    await browser.scripting.registerContentScripts([{
+      id: REDMINE_SCRIPT_ID, matches: [`${s.url}/issues/*`], js: ['content-scripts/redmine.js'], runAt: 'document_idle',
+    }]);
+  } catch {
+    /* без дозволу на сайт кнопки просто не буде */
+  }
+}
+
 async function setup(force = false): Promise<void> {
   const s = await loadSettings();
+  await registerRedmineScript(s);
   await browser.alarms.clearAll();
   if (isConfigured(s)) {
     await browser.alarms.create(ALARM_REFRESH, { periodInMinutes: Math.max(1, s.view.refreshMinutes), delayInMinutes: Math.max(1, s.view.refreshMinutes) });

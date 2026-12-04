@@ -3,10 +3,12 @@ import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import App from '../entrypoints/popup/App';
-import { loadOkMarks } from '../lib/storage';
+import { OPEN_FRESH_MS, recentRange } from '../lib/data';
+import { loadOkMarks, savePopupTab } from '../lib/storage';
+import { saveIntent } from '../lib/intent';
 import { fakeBrowser } from './fakeBrowser';
 import { entry } from './helpers';
-import { issue, redmineServer } from './fakeRedmine';
+import { issue, redmineServer, type Handler } from './fakeRedmine';
 import { CONFIGURED, freezeNow, posts, renderWithToast, withServer } from './dom';
 
 const ISSUES = [
@@ -50,6 +52,36 @@ describe('popup — стани', () => {
     renderWithToast(<App />);
     expect(await screen.findByText(/REST API вимкнено/)).toBeTruthy();
     expect(screen.getByText(/Адміністрування → Налаштування → API/)).toBeTruthy();
+  });
+});
+
+describe('popup — свіжі дані при відкритті', () => {
+  async function openWithCache(ageMs: number) {
+    freezeNow(new Date(2026, 11, 2, 11, 0));
+    const f = await withServer(CONFIGURED, redmineServer({ entries: [entry('2026-12-02', 2, { issue: 100 })], issues: ISSUES }).routes);
+    // у кеші за сьогодні 0 годин, на сервері — 2
+    const { from, to } = recentRange('2026-12-02');
+    const at = Date.now() - ageMs;
+    await fakeBrowser.storage.local.set({
+      [`cache:entries:${from}:${to}`]: { at, data: [] },
+      'cache:entries:2026-12-01:2026-12-02': { at, data: [] },
+    });
+    renderWithToast(<App />);
+    await screen.findByText('Грудень 2026');
+    return (): number => f.calls.filter((c) => c.url.pathname === '/time_entries.json').length;
+  }
+
+  it('кеш старший за хвилину — спершу кеш, потім свіже з Redmine', async () => {
+    const calls = await openWithCache(OPEN_FRESH_MS + 1000);
+    expect(await screen.findByText('Ще 6 год до норми')).toBeTruthy();
+    expect(calls()).toBe(2);
+  });
+
+  it('кеш молодший за хвилину — без запитів, дані з кешу', async () => {
+    const calls = await openWithCache(30_000);
+    expect(await screen.findByText('Ще 8 год до норми')).toBeTruthy();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(calls()).toBe(0);
   });
 });
 
@@ -135,7 +167,7 @@ describe('popup — логування (2 кроки)', () => {
     // саме в групі «Знайдено» (задача є і в «Оновлені сьогодні» — інакше тест хибно-позитивний)
     const found = (await screen.findByText('Знайдено', {}, { timeout: 2000 })).parentElement as HTMLElement;
     expect(within(found).getByText('Internal Meetings S103')).toBeTruthy();
-    expect(within(found).getAllByRole('button')).toHaveLength(1);
+    expect(within(found).getAllByRole('button', { name: /^(?!Закріпити)/ })).toHaveLength(1);
   });
 
   it('6 год → «збережу як 4 + 2», два записи, тост з «Скасувати», яке видаляє обидва', async () => {
@@ -194,6 +226,88 @@ describe('popup — логування (2 кроки)', () => {
     await user.click(await screen.findByRole('button', { name: 'Зберегти' }));
     expect((await screen.findByRole('alert')).textContent).toBe('Дата закрита');
     expect(screen.getByText('Скільки і що робив?')).toBeTruthy();
+  });
+});
+
+describe('popup — змінити запис', () => {
+  it('клік по сегменту дня → «Змінити запис» → зберегти → огляд з новими годинами', async () => {
+    const { user, srv } = await openPopup();
+    await user.click(screen.getByRole('button', { name: 'Змінити запис: 2 год #100' }));
+    expect(await screen.findByText('Змінити запис')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Більше' }));
+    await user.click(screen.getByRole('button', { name: 'Зберегти' }));
+    await screen.findByText('Запис змінено');
+    await screen.findByRole('button', { name: 'Змінити запис: 2.25 год #100' });
+    expect(srv.entries[0]?.hours).toBe(2.25);
+  });
+});
+
+describe('popup — відкриття гарячою клавішею / зі сторінки задачі', () => {
+  async function openWith(intent: Parameters<typeof saveIntent>[0], routes?: Record<string, Handler>) {
+    freezeNow(new Date(2026, 11, 2, 11, 0)); // ср
+    await saveIntent(intent);
+    const srv = redmineServer({ entries: [entry('2026-12-01', 2, { issue: 100, comments: 'звіт' })], issues: ISSUES });
+    const f = await withServer(CONFIGURED, { ...srv.routes, ...routes });
+    await savePopupTab('tasks'); // намір важливіший за останню вкладку
+    renderWithToast(<App />);
+    return f;
+  }
+
+  it('«Залогувати» — крок 1', async () => {
+    await openWith({ screen: 'pick' });
+    expect(await screen.findByText('На що логуємо?')).toBeTruthy();
+  });
+
+  it('«Мітинги»', async () => {
+    await openWith({ screen: 'meetings' });
+    expect(await screen.findByText(/Спринт 103/)).toBeTruthy();
+    expect(screen.queryByRole('tablist')).toBeNull();
+  });
+
+  it('AsyncDaily — за попередній робочий день', async () => {
+    await openWith({ screen: 'daily' });
+    expect(await screen.findByText('за вт 01.12')).toBeTruthy();
+  });
+
+  it('AsyncDaily без робочих днів у налаштуваннях — за вчора', async () => {
+    freezeNow(new Date(2026, 11, 7, 11, 0)); // пн
+    await saveIntent({ screen: 'daily' });
+    await withServer({ ...CONFIGURED, workdays: [false, false, false, false, false, false, false] }, redmineServer({ issues: ISSUES }).routes);
+    renderWithToast(<App />);
+    expect(await screen.findByText('за нд 06.12')).toBeTruthy();
+  });
+
+  it('зі сторінки задачі — крок 2 з цією задачею; задачі немає — огляд', async () => {
+    await openWith({ screen: 'details', issueId: 101 });
+    expect(await screen.findByText('Скільки і що робив?')).toBeTruthy();
+    expect(screen.getByText('Імпорт CSV')).toBeTruthy();
+  });
+
+  it.each([
+    ['задача не знайдена', 999, undefined],
+    ['збій Redmine', 100, { 'GET /issues.json': () => new Response('', { status: 500 }) }],
+  ] as const)('%s — лишається звичайний екран', async (_name, issueId, routes) => {
+    const f = await openWith({ screen: 'details', issueId }, routes);
+    await screen.findByText('01.12 – 06.12');
+    await waitFor(() => expect(f.calls.some((c) => c.url.searchParams.get('issue_id') === String(issueId))).toBe(true));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByText('Скільки і що робив?')).toBeNull();
+  });
+
+  it('не налаштовано — намір ігнорується', async () => {
+    await saveIntent({ screen: 'pick' });
+    await withServer(null, {});
+    renderWithToast(<App />);
+    expect(await screen.findByText('Підключи Redmine')).toBeTruthy();
+  });
+});
+
+describe('popup — AsyncDaily', () => {
+  it('кнопка на дні відкриває екран AsyncDaily за цей день', async () => {
+    const { user } = await openPopup();
+    await user.click(screen.getByRole('button', { name: 'AsyncDaily за вт 01.12' }));
+    expect(await screen.findByText('за вт 01.12')).toBeTruthy();
+    expect(await screen.findByText('Bug #101: Імпорт CSV - PortX - Redmine')).toBeTruthy();
   });
 });
 

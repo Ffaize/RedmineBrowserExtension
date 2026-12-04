@@ -91,7 +91,7 @@ export default function Meetings({ ctx }: { ctx: PopupCtx }): ReactElement {
         sub={sp ? `Спринт ${sp.sprint.number} · день ${sp.workdayIndex} з ${sp.workdayTotal} · логується на сьогодні` : undefined}
         onBack={ctx.go.overview}
       />
-      <div className="scroll-thin flex grow flex-col gap-3 overflow-y-auto px-4 pb-4">
+      <div className="scroll-thin flex grow flex-col gap-3 overflow-x-hidden overflow-y-auto px-4 pb-4">
         {tasks.length === 0 && (
           <div className="py-8 text-center text-[13px] text-muted">
             Немає шаблонів для сьогодні.{' '}

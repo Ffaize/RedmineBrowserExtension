@@ -15,16 +15,26 @@ export const CUSTOM = (): NonNullable<Issue['custom_fields']> => [
   { id: 15, name: 'Parcel locker version', value: '' },
 ];
 
-export function myIssue(id: number, subject: string, status: number, project: [number, string] = [1, 'PortX'], updated = '2026-12-01T10:00:00Z'): Issue {
+export const ME = { id: 5, name: 'Іван Петренко' };
+export const TEAM = { id: 40, name: 'Developers' };
+
+export function myIssue(id: number, subject: string, status: number, project: [number, string] = [1, 'PortX'], updated = '2026-12-01T10:00:00Z', assignee = ME): Issue {
   return {
     id, subject, project: { id: project[0], name: project[1] }, tracker: { id: 2, name: 'Feature' },
     status: STATUSES.find((s) => s.id === status) as { id: number; name: string }, updated_on: updated, custom_fields: CUSTOM(),
+    assigned_to: assignee,
   };
 }
 
-export interface MR { iid: number; title: string; source_branch: string; web_url: string }
+export interface MR { iid: number; title: string; source_branch: string; web_url: string; project_id?: number; user_notes_count?: number }
 
-export function tasksServer(opts: { issues?: Issue[]; mrs?: MR[]; pageLimit?: number } = {}) {
+export interface Note { id: number; created_at: string; system: boolean; author: { username: string }; resolvable?: boolean; resolved?: boolean }
+
+/** Коментар у MR: від кого, коли; system — службовий. */
+export const note = (id: number, who: string, at: string, extra: Partial<Note> = {}): Note =>
+  ({ id, created_at: at, system: false, author: { username: who }, ...extra });
+
+export function tasksServer(opts: { issues?: Issue[]; mrs?: MR[]; notes?: Record<number, Note[]>; pageLimit?: number } = {}) {
   const issues = [...(opts.issues ?? [])];
   const mrs = opts.mrs ?? [];
   const puts: { id: number; body: unknown }[] = [];
@@ -65,6 +75,10 @@ export function tasksServer(opts: { issues?: Issue[]; mrs?: MR[]; pageLimit?: nu
       return json({ memberships: all.slice(offset, offset + limit), total_count: all.length, offset, limit });
     },
     'GET /api/v4/user': () => json({ username: 'ivan', name: 'Ivan P' }),
+    'GET /api/v4/projects/*': ({ url }) => {
+      const iid = Number(/merge_requests\/(\d+)\/notes/.exec(url.pathname)?.[1]);
+      return json(opts.notes?.[iid] ?? []);
+    },
     'GET /api/v4/merge_requests': ({ url }) => {
       const search = url.searchParams.get('search');
       return json(search ? mrs.filter((m) => m.title.includes(search)) : mrs);

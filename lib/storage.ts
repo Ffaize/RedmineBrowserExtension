@@ -2,6 +2,7 @@
 import { browser } from 'wxt/browser';
 import { migrateSettings, normalizeUrl, type OkMark, type OkMarks, type Settings } from './settings';
 import type { ISODate } from './dates';
+import type { MrSeen } from './mrComments';
 
 const KEY_SETTINGS = 'settings';
 const KEY_OK = 'okMarks';
@@ -9,6 +10,8 @@ const KEY_NOTIFIED = 'notified';
 const KEY_META = 'meta';
 const CACHE_PREFIX = 'cache:';
 const KEY_POPUP_TAB = 'popupTab';
+const KEY_MR_SEEN = 'mrSeen';
+const KEY_PINNED = 'pinned';
 
 export type PopupTab = 'time' | 'tasks';
 
@@ -17,8 +20,48 @@ export async function loadPopupTab(): Promise<PopupTab> {
   return (await getRaw(KEY_POPUP_TAB)) === 'tasks' ? 'tasks' : 'time';
 }
 
+/** Розгорнуто список «На команду» (за замовчуванням згорнуто). */
+export async function loadTeamOpen(): Promise<boolean> {
+  return (await getRaw('teamOpen')) === true;
+}
+
+export async function saveTeamOpen(open: boolean): Promise<void> {
+  await browser.storage.local.set({ teamOpen: open });
+}
+
 export async function savePopupTab(tab: PopupTab): Promise<void> {
   await browser.storage.local.set({ [KEY_POPUP_TAB]: tab });
+}
+
+/** Закріплені задачі (id у порядку закріплення) — один список для логування й «Тасок». */
+export async function loadPinned(): Promise<number[]> {
+  const raw = await getRaw(KEY_PINNED);
+  return Array.isArray(raw) ? raw.filter((x): x is number => typeof x === 'number') : [];
+}
+
+/** Закріпити / відкріпити задачу; повертає новий список. */
+export async function togglePinned(id: number): Promise<number[]> {
+  const list = await loadPinned();
+  const next = list.includes(id) ? list.filter((x) => x !== id) : [...list, id];
+  await browser.storage.local.set({ [KEY_PINNED]: next });
+  return next;
+}
+
+/** Коли востаннє відкривали MR (url → ISO) — для «нових» коментарів. */
+export async function loadMrSeen(): Promise<MrSeen> {
+  const raw = await getRaw(KEY_MR_SEEN);
+  return typeof raw === 'object' && raw !== null ? { ...(raw as MrSeen) } : {};
+}
+
+/** Позначити MR переглянутими зараз; записи старші за 60 днів прибираються. */
+export async function markMrSeen(urls: string[], keepDays = 60): Promise<MrSeen> {
+  const map = await loadMrSeen();
+  const now = Date.now();
+  for (const [k, at] of Object.entries(map)) if (now - Date.parse(at) > keepDays * 86_400_000) delete map[k];
+  const iso = new Date(now).toISOString();
+  for (const u of urls) map[u] = iso;
+  await browser.storage.local.set({ [KEY_MR_SEEN]: map });
+  return map;
 }
 
 export interface Meta {

@@ -84,7 +84,7 @@ export default function CopyDay({ ctx }: { ctx: PopupCtx }): ReactElement {
   return (
     <>
       <ScreenHeader title="Копіювати день" sub={source ? `з ${formatDayShort(source)}` : undefined} onBack={ctx.go.overview} />
-      <div className="scroll-thin flex grow flex-col gap-3 overflow-y-auto px-4 pb-4">
+      <div className="scroll-thin flex grow flex-col gap-3 overflow-x-hidden overflow-y-auto px-4 pb-4">
         {!source ? (
           <div className="py-8 text-center text-[13px] text-muted">Немає записів за останні дні</div>
         ) : (

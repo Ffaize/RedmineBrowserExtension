@@ -3,7 +3,7 @@ import type { IssueStatus } from '../../types/redmine';
 import { ACTION_ICON } from '../../components/actionIcons';
 import { ChevronDown, ChevronLeft, Plus, Trash, X } from '../../components/icons';
 import { useToast } from '../../components/Toast';
-import { Button, IconButton, SectionLabel, Spinner, Switch, cx } from '../../components/ui';
+import { Button, IconButton, SectionLabel, Segmented, Spinner, Switch, cx } from '../../components/ui';
 import { getMyTasks, getStatuses } from '../../lib/data';
 import { sendMessage } from '../../lib/messages';
 import { errorMessage } from '../../lib/redmine';
@@ -17,7 +17,7 @@ import { connectGitLab } from './connect';
 import { Row, SelectField } from './fields';
 
 const ICON_LABELS: Record<TaskAction['icon'], string> = {
-  play: 'Старт', review: 'Рев’ю', test: 'Тест', check: 'Готово', pause: 'Пауза', send: 'Надіслати', flag: 'Прапорець', undo: 'Повернути',
+  play: 'Старт', review: 'Рев’ю', test: 'Тест', log: 'Час', check: 'Готово', pause: 'Пауза', send: 'Надіслати', flag: 'Прапорець', undo: 'Повернути',
 };
 
 type Mode = ValueSpec['kind'];
@@ -109,7 +109,7 @@ export default function TasksSettings({ settings, onBack }: { settings: Settings
           <Button size="sm" variant="ghost" onClick={() => { setActions(DEFAULT_ACTIONS); setSel((DEFAULT_ACTIONS[0] as TaskAction).id); }}>Стандартні</Button>
           <Button size="sm" variant="primary" onClick={() => {
             const a: TaskAction = {
-              id: newActionId(), name: 'Новий екшен', icon: 'flag', fromStatuses: [], confirm: false, enabled: true,
+              id: newActionId(), name: 'Новий екшен', icon: 'flag', type: 'update', fromStatuses: [], confirm: false, enabled: true,
               changes: [{ field: { kind: 'std', field: 'status' }, value: { kind: 'value', value: '' } }],
             };
             setActions([...actions, a]);
@@ -235,6 +235,14 @@ function ActionEditor({ action, statuses, customNames, onChange, onDelete, onMov
         <input aria-label="Назва екшену" value={action.name} onChange={(e) => onChange({ name: e.target.value })} className="h-[38px] rounded-xl border-0 bg-input px-3 outline-none" />
       </Field>
 
+      <Field label="Що робить">
+        <Segmented
+          value={action.type}
+          onChange={(type) => onChange({ type })}
+          options={[{ value: 'update', label: 'Змінює поля' }, { value: 'log', label: 'Залогувати час' }]}
+        />
+      </Field>
+
       <Field label="Іконка">
         <div role="radiogroup" aria-label="Іконка" className="flex flex-wrap gap-1.5">
           {ACTION_ICONS.map((k) => {
@@ -270,25 +278,33 @@ function ActionEditor({ action, statuses, customNames, onChange, onDelete, onMov
         </div>
       </Field>
 
-      <Field label="Що змінити">
-        <div className="flex flex-col gap-1.5">
-          {action.changes.map((c, i) => (
-            <ChangeRow key={i} change={c} statuses={statuses} customNames={customNames}
-              onChange={(nc) => setChange(i, nc)} onDelete={() => onChange({ changes: action.changes.filter((_, j) => j !== i) })} />
-          ))}
-          <Button size="sm" className="self-start" onClick={() => onChange({ changes: [...action.changes, { field: { kind: 'std', field: 'status' }, value: { kind: 'value', value: '' } }] })}>
-            <Plus size={14} />Поле
-          </Button>
-          <div className="text-[12px] text-muted">
-            У значеннях: <Code>{'{version}'}</Code> <Code>{'{sprint}'}</Code> — поточна версія і спринт.
-            «Посилання на MR» дописує відкриті MR з GitLab з нового рядка.
-          </div>
+      {action.type === 'log' ? (
+        <div className="rounded-xl bg-bg/60 px-3 py-2.5 text-[13px] text-muted">
+          Відкриває форму логування часу з цією задачею: години, дата, активність, коментар. Після збереження повертає на вкладку «Таски».
         </div>
-      </Field>
+      ) : (
+        <>
+          <Field label="Що змінити">
+            <div className="flex flex-col gap-1.5">
+              {action.changes.map((c, i) => (
+                <ChangeRow key={i} change={c} statuses={statuses} customNames={customNames}
+                  onChange={(nc) => setChange(i, nc)} onDelete={() => onChange({ changes: action.changes.filter((_, j) => j !== i) })} />
+              ))}
+              <Button size="sm" className="self-start" onClick={() => onChange({ changes: [...action.changes, { field: { kind: 'std', field: 'status' }, value: { kind: 'value', value: '' } }] })}>
+                <Plus size={14} />Поле
+              </Button>
+              <div className="text-[12px] text-muted">
+                У значеннях: <Code>{'{version}'}</Code> <Code>{'{sprint}'}</Code> — поточна версія і спринт.
+                «Посилання на MR» дописує відкриті MR з GitLab з нового рядка.
+              </div>
+            </div>
+          </Field>
 
-      <Row label="Перед запуском показати форму" hint="Що зміниться + поля «спитати». Якщо є «спитати», форма буде завжди">
-        <Switch label="Підтвердження" checked={action.confirm} onChange={(confirm) => onChange({ confirm })} />
-      </Row>
+          <Row label="Перед запуском показати форму" hint="Що зміниться + поля «спитати». Якщо є «спитати», форма буде завжди">
+            <Switch label="Підтвердження" checked={action.confirm} onChange={(confirm) => onChange({ confirm })} />
+          </Row>
+        </>
+      )}
 
       <div className="flex">
         <Button variant="danger" onClick={onDelete}><Trash size={14} />Видалити</Button>

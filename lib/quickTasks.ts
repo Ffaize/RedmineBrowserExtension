@@ -112,6 +112,19 @@ export function rangeHours(from: string, to: string): number | null {
   return round2((b - a) / 60);
 }
 
+/**
+ * Чи тема задачі — один із шаблонів мітингів (з будь-яким спринтом / версією).
+ * `Internal Meetings S{sprint}` збігається з `Internal Meetings S101`, `internal  meetings s7`.
+ */
+export function isMeetingSubject(subject: string, templates: readonly QuickTask[]): boolean {
+  const norm = (s: string): string => s.trim().replace(/\s+/g, ' ');
+  return templates.some((t) => {
+    const parts = norm(t.subject).split(/\{\s*(?:sprint|version)\s*(?:[+-]\s*\d+)?\s*\}/);
+    const body = parts.map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[\\w.]+');
+    return new RegExp(`^${body}$`, 'i').test(norm(subject));
+  });
+}
+
 /** Пошук задачі з точною темою (без урахування регістру й зайвих пробілів). */
 export function matchIssueBySubject<T extends { subject: string; updated_on?: string }>(
   issues: readonly T[], subject: string,

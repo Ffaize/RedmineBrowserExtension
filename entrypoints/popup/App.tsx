@@ -1,16 +1,19 @@
-import { useCallback, useEffect, useMemo, useState, type ReactElement, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState,type ReactElement, type ReactNode } from 'react';
 import type { Issue, TimeEntry } from '../../types/redmine';
 import { useOkMarks, useSettings, useTheme } from '../../components/hooks';
 import { ErrorState, NotConfigured } from '../../components/States';
 import { Spinner } from '../../components/ui';
-import { getEntries, getRecentEntries, getVersions } from '../../lib/data';
-import { minDate, monthEnd, monthKey, monthStart, todayISO, type MonthKey } from '../../lib/dates';
+import { OPEN_FRESH_MS, getEntries, getIssuesByIds, getRecentEntries, getVersions, type Force } from '../../lib/data';
+import { takeIntent, type PopupIntent } from '../../lib/intent';
+import { addDays, minDate, monthEnd, monthKey, monthStart, previousWorkday, todayISO, type MonthKey } from '../../lib/dates';
 import { isConfigured } from '../../lib/settings';
 import { sprintContext, type SprintContext, type VersionDef } from '../../lib/sprints';
 import { loadMeta, loadPopupTab, savePopupTab, type Meta } from '../../lib/storage';
 import Overview from './Overview';
 import { LogDetails, LogPick } from './LogFlow';
 import Meetings from './Meetings';
+import EntryEdit from './EntryEdit';
+import AsyncDaily from './AsyncDaily';
 import CopyDay from './CopyDay';
 import Tasks from './Tasks';
 import type { PopupCtx } from './types';
@@ -18,7 +21,9 @@ import type { PopupCtx } from './types';
 type Screen =
   | { name: 'overview' }
   | { name: 'pick'; date?: string }
-  | { name: 'details'; issue: Issue; date?: string }
+  | { name: 'details'; issue: Issue; date?: string; from?: 'tasks' }
+  | { name: 'edit'; entry: TimeEntry }
+  | { name: 'daily'; date: string }
   | { name: 'meetings' }
   | { name: 'copy' }
   | { name: 'tasks' };
@@ -39,12 +44,29 @@ export default function App(): ReactElement {
 
   const configured = settings ? isConfigured(settings) : false;
 
-  // Відкриваємось на останній вкладці (Час / Таски)
+  // Відкрито гарячою клавішею / зі сторінки задачі — на потрібному екрані; інакше на останній вкладці (Час / Таски)
+  const [intent, setIntent] = useState<PopupIntent | null>(null);
   useEffect(() => {
-    void loadPopupTab().then((t) => { if (t === 'tasks') setScreen({ name: 'tasks' }); });
+    void takeIntent().then(async (i) => {
+      if (i) setIntent(i);
+      else if (await loadPopupTab() === 'tasks') setScreen({ name: 'tasks' });
+    });
   }, []);
+  useEffect(() => {
+    if (!intent || !settings || !isConfigured(settings)) return;
+    setIntent(null);
+    const today = todayISO();
+    if (intent.screen === 'pick') setScreen({ name: 'pick' });
+    else if (intent.screen === 'meetings') setScreen({ name: 'meetings' });
+    else if (intent.screen === 'daily') setScreen({ name: 'daily', date: previousWorkday(today, settings.workdays) ?? addDays(today, -1) });
+    else {
+      getIssuesByIds(settings, [intent.issueId])
+        .then(([issue]) => { if (issue) setScreen({ name: 'details', issue }); })
+        .catch(() => undefined);
+    }
+  }, [intent, settings]);
 
-  const load = useCallback(async (force: boolean) => {
+  const load = useCallback(async (force: Force) => {
     if (!settings || !isConfigured(settings)) return;
     setRefreshing(true);
     try {
@@ -52,7 +74,7 @@ export default function App(): ReactElement {
       const [r, m, v, mt] = await Promise.all([
         getRecentEntries(settings, force),
         getEntries(settings, monthStart(month), minDate(monthEnd(month), today), force),
-        getVersions(settings, force),
+        getVersions(settings, force === true), // версії — денний кеш, свіжість при відкритті не потрібна
         loadMeta(),
       ]);
       setRecent(r);
@@ -67,9 +89,21 @@ export default function App(): ReactElement {
     }
   }, [settings, month]);
 
+  // Що вже оновили за це відкриття popup: перше відкриття екрана — свіже, повторні — з кешу
+  const fresh = useRef(new Set<string>());
+  const freshOnce = useCallback((key: string): boolean => {
+    if (fresh.current.has(key)) return false;
+    fresh.current.add(key);
+    return true;
+  }, []);
+
+  // При відкритті: миттєво показуємо кеш, потім один раз оновлюємо, якщо він старший за хвилину
   useEffect(() => {
-    void load(false);
-  }, [load]);
+    void load(false).then(() => {
+      if (!settings || !isConfigured(settings) || !freshOnce('time')) return;
+      void load(OPEN_FRESH_MS);
+    });
+  }, [load, settings, freshOnce]);
 
   const sprint: SprintContext | null = useMemo(
     () => (settings ? sprintContext(todayISO(), settings.sprints.schedule, versions ?? settings.sprints.versions, settings.workdays) : null),
@@ -94,10 +128,13 @@ export default function App(): ReactElement {
     refreshing,
     error,
     reload: load,
+    freshOnce,
     go: {
       overview: () => { setScreen({ name: 'overview' }); void savePopupTab('time'); },
       pick: (date?: string) => setScreen({ name: 'pick', date }),
-      details: (issue: Issue, date?: string) => setScreen({ name: 'details', issue, date }),
+      details: (issue: Issue, date?: string, from?: 'tasks') => setScreen({ name: 'details', issue, date, from }),
+      edit: (entry: TimeEntry) => setScreen({ name: 'edit', entry }),
+      daily: (date: string) => setScreen({ name: 'daily', date }),
       meetings: () => setScreen({ name: 'meetings' }),
       copy: () => setScreen({ name: 'copy' }),
       tasks: () => { setScreen({ name: 'tasks' }); void savePopupTab('tasks'); },
@@ -109,7 +146,9 @@ export default function App(): ReactElement {
       <div key={screen.name} className="anim-screen flex min-h-0 grow flex-col">
         {screen.name === 'overview' && <Overview ctx={ctx} />}
         {screen.name === 'pick' && <LogPick ctx={ctx} date={screen.date} />}
-        {screen.name === 'details' && <LogDetails ctx={ctx} issue={screen.issue} date={screen.date} />}
+        {screen.name === 'details' && <LogDetails ctx={ctx} issue={screen.issue} date={screen.date} from={screen.from} />}
+        {screen.name === 'edit' && <EntryEdit ctx={ctx} entry={screen.entry} />}
+        {screen.name === 'daily' && <AsyncDaily ctx={ctx} date={screen.date} />}
         {screen.name === 'meetings' && <Meetings ctx={ctx} />}
         {screen.name === 'copy' && <CopyDay ctx={ctx} />}
         {screen.name === 'tasks' && <Tasks ctx={ctx} />}

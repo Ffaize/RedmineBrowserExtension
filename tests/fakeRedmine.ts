@@ -59,6 +59,20 @@ export function redmineServer(opts: { entries?: TimeEntry[]; issues?: Issue[]; p
       entries.push(e);
       return json({ time_entry: e }, 201);
     },
+    'PUT /time_entries/*': ({ url, body }) => {
+      const id = Number(/\/time_entries\/(\d+)\.json/.exec(url.pathname)?.[1]);
+      const i = entries.findIndex((x) => x.id === id);
+      if (i < 0) return new Response('', { status: 404 });
+      const p = (body as { time_entry: { spent_on?: string; hours?: number; activity_id?: number; comments?: string } }).time_entry;
+      // Новий об’єкт, як після JSON-відповіді: записи, які тримає клієнт, не змінюються
+      const e = { ...entries[i] as TimeEntry };
+      if (p.spent_on !== undefined) e.spent_on = p.spent_on;
+      if (p.hours !== undefined) e.hours = p.hours;
+      if (p.comments !== undefined) e.comments = p.comments;
+      if (p.activity_id !== undefined) e.activity = { id: p.activity_id, name: p.activity_id === 10 ? 'Testing' : 'Development' };
+      entries[i] = e;
+      return new Response(null, { status: 204 });
+    },
     'DELETE /time_entries/*': ({ url }) => {
       const id = Number(/\/time_entries\/(\d+)\.json/.exec(url.pathname)?.[1]);
       const i = entries.findIndex((e) => e.id === id);

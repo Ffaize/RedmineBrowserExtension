@@ -1,5 +1,5 @@
 /** Доступ до даних Redmine з кешем у storage.local. */
-import type { Activity, IdName, Issue, IssueStatus, TimeEntry, TimeEntryCreate, Tracker } from '../types/redmine';
+import type { Activity, IdName, Issue, IssueStatus, TimeEntry, TimeEntryCreate, TimeEntryUpdate, Tracker } from '../types/redmine';
 import { RedmineClient } from './redmine';
 import { cacheClear, cacheGet, cacheSet, loadSettings } from './storage';
 import { isConfigured, type Settings } from './settings';
@@ -7,7 +7,8 @@ import { addDays, addMonths, minDate, monthKey, monthStart, todayISO, type ISODa
 import { matchIssueBySubject } from './quickTasks';
 import { splitHours } from './rules';
 import { versionsFromRedmine, type VersionDef } from './sprints';
-import { GitLabClient } from './gitlab';
+import { GitLabClient, isGitLabConfigured, workedIssueIds } from './gitlab';
+import { mrsForIssue, summarize, type MrComments } from './mrComments';
 import { buildUpdate, needsMr, type ResolveContext, type TaskAction, type UpdatePlan } from './taskActions';
 import type { SubjectContext } from './quickTasks';
 
@@ -16,9 +17,18 @@ export async function getClient(settings?: Settings): Promise<RedmineClient> {
   return new RedmineClient(isConfigured(s) ? s.url : '', s.apiKey);
 }
 
-async function cached<T>(key: string, ttlMs: number, force: boolean, load: () => Promise<T>): Promise<T> {
-  if (!force) {
-    const hit = await cacheGet<T>(key, ttlMs);
+/**
+ * Як брати кеш: false — за звичайним TTL; true — повз кеш;
+ * число — кеш не старший за стільки мс (свіжість при відкритті popup).
+ */
+export type Force = boolean | number;
+
+/** Скільки живе кеш при відкритті popup: старший — тягнемо свіже. */
+export const OPEN_FRESH_MS = 60_000;
+
+async function cached<T>(key: string, ttlMs: number, force: Force, load: () => Promise<T>): Promise<T> {
+  if (force !== true) {
+    const hit = await cacheGet<T>(key, force === false ? ttlMs : Math.min(ttlMs, force));
     if (hit !== undefined) return hit;
   }
   const data = await load();
@@ -29,7 +39,7 @@ async function cached<T>(key: string, ttlMs: number, force: boolean, load: () =>
 const DAY = 86_400_000;
 
 export async function getEntries(
-  s: Settings, from: ISODate, to: ISODate, force = false,
+  s: Settings, from: ISODate, to: ISODate, force: Force = false,
 ): Promise<TimeEntry[]> {
   const client = await getClient(s);
   return cached(`entries:${from}:${to}`, s.data.cacheMinutes * 60_000, force, () => client.timeEntries(from, to));
@@ -41,7 +51,7 @@ export function recentRange(today: ISODate): { from: ISODate; to: ISODate } {
   return { from: minDate(prevMonthStart, addDays(today, -45)), to: today };
 }
 
-export async function getRecentEntries(s: Settings, force = false): Promise<TimeEntry[]> {
+export async function getRecentEntries(s: Settings, force: Force = false): Promise<TimeEntry[]> {
   const { from, to } = recentRange(todayISO());
   return getEntries(s, from, to, force);
 }
@@ -50,18 +60,18 @@ export async function invalidateEntries(): Promise<void> {
   await cacheClear('entries:');
 }
 
-export async function getActivities(s: Settings, force = false): Promise<Activity[]> {
+export async function getActivities(s: Settings, force: Force = false): Promise<Activity[]> {
   const client = await getClient(s);
   return cached('activities', DAY, force, () => client.activities());
 }
 
-export async function getTrackers(s: Settings, force = false): Promise<Tracker[]> {
+export async function getTrackers(s: Settings, force: Force = false): Promise<Tracker[]> {
   const client = await getClient(s);
   return cached('trackers', DAY, force, () => client.trackers());
 }
 
 /** Версії: з ручного розкладу або з Redmine (кеш на день, при помилці — ручні). */
-export async function getVersions(s: Settings, force = false): Promise<VersionDef[]> {
+export async function getVersions(s: Settings, force: Force = false): Promise<VersionDef[]> {
   if (s.sprints.source !== 'redmine' || !s.sprints.redmineProject) return s.sprints.versions;
   try {
     const client = await getClient(s);
@@ -82,7 +92,7 @@ export async function getIssuesByIds(s: Settings, ids: number[]): Promise<Issue[
 }
 
 /** Задачі, оновлені сьогодні: мої (призначені) та створені мною. */
-export async function getUpdatedToday(s: Settings, force = false): Promise<Issue[]> {
+export async function getUpdatedToday(s: Settings, force: Force = false): Promise<Issue[]> {
   const client = await getClient(s);
   const today = todayISO();
   return cached(`updated:${today}`, s.data.cacheMinutes * 60_000, force, async () => {
@@ -116,7 +126,7 @@ export async function searchIssues(s: Settings, query: string): Promise<Issue[]>
  * Спершу фільтр `subject=~`; якщо Redmine його ігнорує/нічого не знайдено — вибірка за трекером і фільтр на клієнті.
  */
 export async function resolveQuickIssue(
-  s: Settings, subject: string, trackerName: string, projectId: string, force = false,
+  s: Settings, subject: string, trackerName: string, projectId: string, force: Force = false,
 ): Promise<Issue | null> {
   const client = await getClient(s);
   const key = `quick:${todayISO()}:${trackerName}:${projectId}:${subject}`;
@@ -159,6 +169,16 @@ export async function createEntries(
   return created;
 }
 
+/** Змінити запис (лише передані поля). Ліміт на запис перевіряє форма. */
+export async function updateEntry(s: Settings, id: number, patch: TimeEntryUpdate): Promise<void> {
+  const client = await getClient(s);
+  try {
+    await client.updateTimeEntry(id, patch);
+  } finally {
+    await invalidateEntries();
+  }
+}
+
 export async function deleteEntries(s: Settings, ids: number[]): Promise<void> {
   const client = await getClient(s);
   for (const id of ids) await client.deleteTimeEntry(id);
@@ -168,18 +188,19 @@ export async function deleteEntries(s: Settings, ids: number[]): Promise<void> {
 // ── Таски ──────────────────────────────────────────────────
 
 /** Відкриті задачі на мені (кеш як у записів). */
-export async function getMyTasks(s: Settings, force = false): Promise<Issue[]> {
+export async function getMyTasks(s: Settings, force: Force = false): Promise<Issue[]> {
   const client = await getClient(s);
   return cached('tasks:mine', s.data.cacheMinutes * 60_000, force, () => client.myOpenIssues());
 }
 
 /** Статуси в порядку Redmine (кеш на день). */
-export async function getStatuses(s: Settings, force = false): Promise<IssueStatus[]> {
+export async function getStatuses(s: Settings, force: Force = false): Promise<IssueStatus[]> {
   const client = await getClient(s);
   return cached('statuses', DAY, force, () => client.issueStatuses());
 }
 
-async function getMe(s: Settings): Promise<IdName> {
+/** Поточний користувач (кеш на день). */
+export async function getMe(s: Settings): Promise<IdName> {
   const client = await getClient(s);
   return cached('me', DAY, false, async () => {
     const u = await client.currentUser();
@@ -198,6 +219,47 @@ export async function findMergeRequests(s: Settings, issueId: number): Promise<s
   const gl = new GitLabClient(s.gitlab.url, s.gitlab.token);
   const list = await gl.openMergeRequests(s.gitlab.scope, issueId);
   return list.map((mr) => mr.web_url);
+}
+
+/**
+ * Номери задач, над якими сьогодні працював у GitLab (коміти, мої MR, рев’ю).
+ * GitLab не налаштовано — порожньо. Кеш як у записів.
+ */
+export async function getGitLabTodayIds(s: Settings): Promise<number[]> {
+  if (!isGitLabConfigured(s.gitlab)) return [];
+  const gl = new GitLabClient(s.gitlab.url, s.gitlab.token);
+  const now = new Date();
+  const today = todayISO(now);
+  return cached(`gl:today:${today}`, s.data.cacheMinutes * 60_000, false, async () => {
+    const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString();
+    const [events, mrs] = await Promise.all([gl.myEvents(addDays(today, -1)), gl.myMergeRequestsUpdatedAfter(midnight)]);
+    // after=вчора повертає й вчорашні події за UTC — лишаємо лише сьогоднішні за локальним часом
+    return workedIssueIds(events.filter((e) => todayISO(new Date(e.created_at)) === today), mrs);
+  });
+}
+
+/**
+ * Коментарі в MR для задач (номер задачі → MR з коментарями).
+ * Один запит на список MR + по запиту на кожен MR з коментарями. Ключ `tasks:` — скидається після екшенів.
+ */
+export async function getMrComments(s: Settings, issueIds: number[], force: Force = false): Promise<Record<number, MrComments[]>> {
+  if (!isGitLabConfigured(s.gitlab) || issueIds.length === 0) return {};
+  const gl = new GitLabClient(s.gitlab.url, s.gitlab.token);
+  const key = `tasks:mrc:${[...issueIds].sort((a, b) => a - b).join(',')}`;
+  return cached(key, s.data.cacheMinutes * 60_000, force, async () => {
+    const [me, mrs] = await Promise.all([
+      cached('gl:me', DAY, false, () => gl.currentUser()),
+      gl.allOpenMergeRequests(s.gitlab.scope),
+    ]);
+    const out: Record<number, MrComments[]> = {};
+    await Promise.all(issueIds.map(async (id) => {
+      const list = await Promise.all(mrsForIssue(mrs, id)
+        .filter((mr) => mr.user_notes_count > 0)
+        .map(async (mr) => summarize(mr, await gl.mergeRequestNotes(mr.project_id, mr.iid), me.username)));
+      if (list.length) out[id] = list;
+    }));
+    return out;
+  });
 }
 
 /**

@@ -28,6 +28,11 @@ describe('format', () => {
     expect(badgeText(5.5)).toBe('5.5');
     expect(badgeText(8)).toBe('8');
     expect(badgeText(0)).toBe('0');
+    // чверті години не округлюються, поки влазять у 4 символи
+    expect(badgeText(1.25)).toBe('1.25');
+    expect(badgeText(6.75)).toBe('6.75');
+    expect(badgeText(12.75)).toBe('12.8');
+    expect(badgeText(123.4)).toBe('123');
     for (const h of [0.25, 5.75, 12.75, 99.9, 123.4, 1000]) {
       expect(badgeText(h).length).toBeLessThanOrEqual(4);
       expect(badgeText(h)).not.toMatch(/\.0$/);

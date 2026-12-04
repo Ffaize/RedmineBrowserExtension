@@ -14,7 +14,8 @@ import { CONFIGURED, freezeNow, posts, renderWithToast, withServer } from './dom
 
 const REPORTS = issue(100, 'Сторінка звітів', [1, 'Bug']);
 const CSV = issue(101, 'Імпорт CSV', [1, 'Bug']);
-const CRM = issue(200, 'CRM інтеграція', [1, 'Bug']);
+const CRM: Issue = { ...issue(200, 'CRM інтеграція', [1, 'Bug']), assigned_to: { id: 5, name: 'Іван Петренко' } };
+const TEAM: Issue = { ...issue(300, 'Задача команди', [1, 'Bug']), assigned_to: { id: 40, name: 'Developers' } };
 const ALL = [REPORTS, CSV, CRM];
 
 function deferred(): { promise: Promise<void>; release: () => void } {
@@ -56,6 +57,8 @@ describe('LogPick — списки', () => {
     await screen.findByText('Нещодавні');
     expect(within(group('Вже логував сьогодні')).getByText('2 год')).toBeTruthy();
     expect(within(group('Оновлені сьогодні')).getByText('CRM інтеграція')).toBeTruthy();
+    // статус задачі — бейджем у кожному рядку
+    expect(within(group('Нещодавні')).getByText('New').className).toContain('rounded-full');
     // CRM уже в «оновлених» — у нещодавніх лише CSV
     expect(within(group('Нещодавні')).queryByText('CRM інтеграція')).toBeNull();
     await user.click(within(group('Нещодавні')).getByText('Імпорт CSV'));
@@ -64,6 +67,25 @@ describe('LogPick — списки', () => {
     expect(ctx.go.details).toHaveBeenLastCalledWith(expect.objectContaining({ id: 200 }), '2026-12-01');
     await user.click(within(group('Вже логував сьогодні')).getByText('Сторінка звітів'));
     expect(ctx.go.details).toHaveBeenLastCalledWith(expect.objectContaining({ id: 100 }), '2026-12-01');
+  });
+
+  it('оновлені сьогодні на команду — окремим згорнутим блоком', async () => {
+    const base = redmineServer({ issues: ALL }).routes['GET /issues.json'] as Handler;
+    const { user } = await server({ 'GET /issues.json': issuesRoute(base, [CRM, TEAM]) });
+    const ctx = makeCtx();
+    renderWithToast(<LogPick ctx={ctx} />);
+    const toggle = await screen.findByRole('button', { name: /Оновлені сьогодні · на команду/ });
+    expect(within(group('Оновлені сьогодні')).queryByText('Задача команди')).toBeNull();
+    expect(screen.queryByText('Задача команди')).toBeNull();
+    await user.click(toggle);
+    await user.click(screen.getByText('Задача команди'));
+    expect(ctx.go.details).toHaveBeenLastCalledWith(expect.objectContaining({ id: 300 }), undefined);
+  });
+
+  it('помилка «оновлених» — просто без цього блоку', async () => {
+    await server({ 'GET /users/current.json': () => new Response('', { status: 500 }) });
+    renderWithToast(<LogPick ctx={makeCtx()} />);
+    expect(await screen.findByText('Знайди задачу за назвою або номером')).toBeTruthy();
   });
 
   it('підзаголовок «на …» лише для не-сьогоднішньої дати; «Назад» — до огляду', async () => {
@@ -307,6 +329,25 @@ describe('LogDetails', () => {
     expect(ctx.go.pick).toHaveBeenCalledTimes(2);
     expect(ctx.go.pick).toHaveBeenNthCalledWith(1, '2026-12-01');
     expect(ctx.go.pick).toHaveBeenNthCalledWith(2, '2026-12-01');
+  });
+
+  it('бейдж статусу в шапці задачі', async () => {
+    await server();
+    renderWithToast(<LogDetails ctx={makeCtx()} issue={{ ...REPORTS, status: { id: 2, name: 'In Progress' } }} />);
+    expect(screen.getByText('In Progress').className).toContain('text-accent');
+  });
+
+  it('відкрито з «Тасок»: «Назад» і збереження повертають на «Таски»', async () => {
+    const { user } = await server();
+    const ctx = makeCtx();
+    renderWithToast(<LogDetails ctx={ctx} issue={REPORTS} from="tasks" />);
+    await user.click(screen.getByRole('button', { name: /Назад/ }));
+    expect(ctx.go.tasks).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole('button', { name: 'Зберегти' }));
+    await screen.findByText('Залоговано 1 год на #100');
+    expect(ctx.go.tasks).toHaveBeenCalledTimes(2);
+    expect(ctx.go.overview).not.toHaveBeenCalled();
+    expect(ctx.go.pick).not.toHaveBeenCalled();
   });
 
   it('після збереження «Скасувати» в тості видаляє запис', async () => {
