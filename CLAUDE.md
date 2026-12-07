@@ -26,7 +26,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - TypeScript strict, без `any`; `noUnusedLocals/Parameters` увімкнено.
 - `imports: false` у `wxt.config.ts` — автоімпортів WXT немає, `browser` імпортується явно з `wxt/browser`.
 - Сховище лише `browser.storage.local` (не sync). Без хардкоду URL/ключів: адреса Redmine — з налаштувань, доступ — через `optional_host_permissions`, які запитуються під конкретний origin у `entrypoints/options/connect.ts`.
-- UI і тексти помилок — українською; години десяткові (`5.5`), тиждень з понеділка.
+- UI і тексти помилок пишуться українською й обгортаються в `tr('…')` (`lib/i18n.ts`) або `trx('…')` у JSX з вузлами-підстановками (`components/trx.tsx`); ключ — сам український текст, підстановки `{0}`. Англійський переклад — `lib/i18n.en.ts`, повноту перевіряє `tests/i18n.test.ts`. Мова — `settings.view.language` (`uk` за замовчуванням / `en` / `auto`), застосовується в `loadSettings()`. Години десяткові (`5.5`), тиждень з понеділка.
 - Firefox: `manifestVersion: 3` у `wxt.config.ts` (WXT інакше збирає MV2), `browser_specific_settings.gecko` лише для Firefox (ID, `strict_min_version` 140, `data_collection_permissions`). Використовуй лише API, спільні для обох браузерів; `permissions.request` викликай синхронно з обробника кліку (до першого `await`), бо Firefox інакше втрачає user gesture.
 - Експорт налаштувань за замовчуванням без API-ключа.
 - Покриття тримається на 100% (statements/branches/functions/lines). Недосяжні гілки (`?? x` на гарантовано непорожньому масиві тощо) прибираються через `as T` з коментарем-обґрунтуванням, мертвий код видаляється — не пишіть тести заради штучних гілок.

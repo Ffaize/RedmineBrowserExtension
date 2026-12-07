@@ -15,14 +15,15 @@ import {
 } from '../../lib/taskActions';
 import { connectGitLab } from './connect';
 import { Row, SelectField } from './fields';
+import { tr } from '../../lib/i18n';
 
-const ICON_LABELS: Record<TaskAction['icon'], string> = {
+export const ICON_LABELS: Record<TaskAction['icon'], string> = {
   play: 'Старт', review: 'Рев’ю', test: 'Тест', check: 'Готово', pause: 'Пауза', send: 'Надіслати', flag: 'Прапорець', undo: 'Повернути',
 };
 
 type Mode = ValueSpec['kind'];
 
-const MODE_LABELS: Record<Mode, string> = {
+export const MODE_LABELS: Record<Mode, string> = {
   value: 'значення', user: 'користувач', me: 'я', ask: 'спитати', mrLinks: 'посилання на MR', clear: 'очистити',
 };
 
@@ -81,7 +82,7 @@ export default function TasksSettings({ settings, onBack }: { settings: Settings
       setDraft(saved);
       await cacheClear('tasks:');
       await sendMessage({ type: 'settingsSaved' });
-      toast({ text: 'Збережено', duration: 2500 });
+      toast({ text: tr('Збережено'), duration: 2500 });
     } catch (e) {
       toast({ text: errorMessage(e), tone: 'error' });
     } finally {
@@ -94,35 +95,32 @@ export default function TasksSettings({ settings, onBack }: { settings: Settings
   return (
     <div className="mx-auto flex max-w-[720px] flex-col gap-7 px-6 pt-9 pb-28">
       <div className="flex items-center gap-2">
-        <IconButton label="Назад до налаштувань" onClick={onBack}><ChevronLeft size={18} /></IconButton>
-        <h1 className="text-[22px] font-semibold tracking-[-0.01em]">Таски й екшени</h1>
+        <IconButton label={tr('Назад до налаштувань')} onClick={onBack}><ChevronLeft size={18} /></IconButton>
+        <h1 className="text-[22px] font-semibold tracking-[-0.01em]">{tr('Таски й екшени')}</h1>
       </div>
 
       <section className="flex flex-col">
-        <SectionLabel>GitLab — для пошуку merge requests</SectionLabel>
+        <SectionLabel>{tr('GitLab — для пошуку merge requests')}</SectionLabel>
         <GitLabCard gitlab={gl} onChange={setGl} />
       </section>
 
       <section className="flex flex-col gap-2">
         <div className="flex items-center">
-          <span className="grow text-[12px] font-semibold uppercase tracking-[.4px] text-muted">Екшени</span>
-          <Button size="sm" variant="ghost" onClick={() => { setActions(DEFAULT_ACTIONS); setSel((DEFAULT_ACTIONS[0] as TaskAction).id); }}>Стандартні</Button>
+          <span className="grow text-[12px] font-semibold uppercase tracking-[.4px] text-muted">{tr('Екшени')}</span>
+          <Button size="sm" variant="ghost" onClick={() => { setActions(DEFAULT_ACTIONS); setSel((DEFAULT_ACTIONS[0] as TaskAction).id); }}>{tr('Стандартні')}</Button>
           <Button size="sm" variant="primary" onClick={() => {
             const a: TaskAction = {
-              id: newActionId(), name: 'Новий екшен', icon: 'flag', fromStatuses: [], confirm: false, enabled: true,
+              id: newActionId(), name: tr('Новий екшен'), icon: 'flag', fromStatuses: [], confirm: false, enabled: true,
               changes: [{ field: { kind: 'std', field: 'status' }, value: { kind: 'value', value: '' } }],
             };
             setActions([...actions, a]);
             setSel(a.id);
-          }}><Plus size={14} />Екшен</Button>
+          }}><Plus size={14} />{tr('Екшен')}</Button>
         </div>
-        <div className="text-[13px] leading-relaxed text-muted">
-          Екшен — іконка біля таски в popup. Показується лише для вибраних статусів і за один клік змінює поля задачі.
-          Значення задаються назвами (статус, користувач, поле) — id знайду сам.
-        </div>
+        <div className="text-[13px] leading-relaxed text-muted">{tr('Екшен — іконка біля таски в popup. Показується лише для вибраних статусів і за один клік змінює поля задачі. Значення задаються назвами (статус, користувач, поле) — id знайду сам.')}</div>
 
         <div className="overflow-hidden rounded-2xl bg-card">
-          {actions.length === 0 && <div className="px-4 py-3 text-[13px] text-muted">Екшенів немає</div>}
+          {actions.length === 0 && <div className="px-4 py-3 text-[13px] text-muted">{tr('Екшенів немає')}</div>}
           {actions.map((a) => {
             const Icon = ACTION_ICON[a.icon];
             return (
@@ -132,12 +130,12 @@ export default function TasksSettings({ settings, onBack }: { settings: Settings
                   <Icon size={14} />
                 </span>
                 <div className="min-w-0 grow">
-                  <div className="font-semibold">{a.name || 'Без назви'}</div>
+                  <div className="font-semibold">{a.name || tr('Без назви')}</div>
                   <div className="truncate text-[12px] text-muted">
-                    {a.fromStatuses.length ? `з ${a.fromStatuses.join(', ')}` : 'з будь-якого статусу'} · {describeAction(a) || 'нічого не змінює'}
+                    {a.fromStatuses.length ? tr('з {0}', a.fromStatuses.join(', ')) : tr('з будь-якого статусу')} · {describeAction(a) || tr('нічого не змінює')}
                   </div>
                 </div>
-                {!a.enabled && <span className="shrink-0 rounded-full bg-chip px-2.5 py-0.5 text-[12px] font-semibold text-muted">вимкнено</span>}
+                {!a.enabled && <span className="shrink-0 rounded-full bg-chip px-2.5 py-0.5 text-[12px] font-semibold text-muted">{tr('вимкнено')}</span>}
               </button>
             );
           })}
@@ -166,9 +164,9 @@ export default function TasksSettings({ settings, onBack }: { settings: Settings
 
       <div className="fixed inset-x-0 bottom-0 border-t border-line bg-bg/95 backdrop-blur">
         <div className="mx-auto flex max-w-[720px] items-center gap-3 px-6 py-3">
-          <span className="grow text-[13px] text-muted">{dirty ? 'Є незбережені зміни' : 'Усі зміни збережено'}</span>
-          {dirty && <Button variant="ghost" onClick={() => { setDraft(settings); setRev((r) => r + 1); }}>Скасувати</Button>}
-          <Button variant="primary" size="lg" disabled={!dirty || saving} onClick={() => void save()}>{saving && <Spinner size={14} />}Зберегти</Button>
+          <span className="grow text-[13px] text-muted">{dirty ? tr('Є незбережені зміни') : tr('Усі зміни збережено')}</span>
+          {dirty && <Button variant="ghost" onClick={() => { setDraft(settings); setRev((r) => r + 1); }}>{tr('Скасувати')}</Button>}
+          <Button variant="primary" size="lg" disabled={!dirty || saving} onClick={() => void save()}>{saving && <Spinner size={14} />}{tr('Зберегти')}</Button>
         </div>
       </div>
     </div>
@@ -182,26 +180,26 @@ function GitLabCard({ gitlab, onChange }: { gitlab: Settings['gitlab']; onChange
     setBusy(true);
     const r = await connectGitLab(gitlab.url, gitlab.token);
     if (r.ok) onChange({ url: r.url });
-    setResult(r.ok ? { ok: true, text: `Підключено як ${r.name}` } : { ok: false, text: r.error });
+    setResult(r.ok ? { ok: true, text: tr('Підключено як {0}', r.name) } : { ok: false, text: r.error });
     setBusy(false);
   };
   const input = 'h-[34px] rounded-lg border-0 bg-input px-2.5 text-[13px] outline-none';
   return (
     <div className="flex flex-col gap-2 rounded-2xl bg-card p-4">
-      <Row label="Адреса GitLab">
-        <input aria-label="Адреса GitLab" placeholder="https://gitlab.example.com" value={gitlab.url}
+      <Row label={tr('Адреса GitLab')}>
+        <input aria-label={tr('Адреса GitLab')} placeholder="https://gitlab.example.com" value={gitlab.url}
           onChange={(e) => { onChange({ url: e.target.value }); setResult(null); }} className={input} style={{ width: 280 }} />
       </Row>
-      <Row label="Personal access token" hint="GitLab → Preferences → Access tokens, scope read_api. Зберігається лише локально">
-        <input aria-label="Токен GitLab" type="password" autoComplete="off" value={gitlab.token}
+      <Row label="Personal access token" hint={tr('GitLab → Preferences → Access tokens, scope read_api. Зберігається лише локально')}>
+        <input aria-label={tr('Токен GitLab')} type="password" autoComplete="off" value={gitlab.token}
           onChange={(e) => { onChange({ token: e.target.value.trim() }); setResult(null); }} className={input} style={{ width: 280 }} />
       </Row>
-      <Row label="Чиї MR шукати" hint="Номер задачі шукаю в назві гілки та заголовку відкритих MR">
-        <SelectField label="Чиї MR шукати" value={gitlab.scope} onChange={(scope) => onChange({ scope })}
-          options={[{ value: 'created_by_me', label: 'створені мною' }, { value: 'assigned_to_me', label: 'призначені на мене' }, { value: 'all', label: 'усі доступні' }]} />
+      <Row label={tr('Чиї MR шукати')} hint={tr('Номер задачі шукаю в назві гілки та заголовку відкритих MR')}>
+        <SelectField label={tr('Чиї MR шукати')} value={gitlab.scope} onChange={(scope) => onChange({ scope })}
+          options={[{ value: 'created_by_me', label: tr('створені мною') }, { value: 'assigned_to_me', label: tr('призначені на мене') }, { value: 'all', label: tr('усі доступні') }]} />
       </Row>
       <div className="flex items-center gap-3 pt-1">
-        <Button size="sm" onClick={() => void check()} disabled={busy}>{busy && <Spinner size={12} />}Перевірити підключення</Button>
+        <Button size="sm" onClick={() => void check()} disabled={busy}>{busy && <Spinner size={12} />}{tr('Перевірити підключення')}</Button>
         {result && <span className={cx('text-[13px]', result.ok ? 'text-good' : 'text-bad')}>{result.text}</span>}
       </div>
     </div>
@@ -225,22 +223,22 @@ function ActionEditor({ action, statuses, customNames, onChange, onDelete, onMov
   return (
     <div className="mt-2 flex flex-col gap-4 rounded-2xl bg-card p-[18px]">
       <div className="flex items-center gap-2">
-        <span className="grow font-semibold">{action.name || 'Без назви'}</span>
-        <IconButton label="Вище" onClick={() => onMove(-1)}><ChevronDown size={16} className="rotate-180" /></IconButton>
-        <IconButton label="Нижче" onClick={() => onMove(1)}><ChevronDown size={16} /></IconButton>
-        <Switch label="Увімкнено" checked={action.enabled} onChange={(enabled) => onChange({ enabled })} />
+        <span className="grow font-semibold">{action.name || tr('Без назви')}</span>
+        <IconButton label={tr('Вище')} onClick={() => onMove(-1)}><ChevronDown size={16} className="rotate-180" /></IconButton>
+        <IconButton label={tr('Нижче')} onClick={() => onMove(1)}><ChevronDown size={16} /></IconButton>
+        <Switch label={tr('Увімкнено')} checked={action.enabled} onChange={(enabled) => onChange({ enabled })} />
       </div>
 
-      <Field label="Назва (підказка на іконці)">
-        <input aria-label="Назва екшену" value={action.name} onChange={(e) => onChange({ name: e.target.value })} className="h-[38px] rounded-xl border-0 bg-input px-3 outline-none" />
+      <Field label={tr('Назва (підказка на іконці)')}>
+        <input aria-label={tr('Назва екшену')} value={action.name} onChange={(e) => onChange({ name: e.target.value })} className="h-[38px] rounded-xl border-0 bg-input px-3 outline-none" />
       </Field>
 
-      <Field label="Іконка">
-        <div role="radiogroup" aria-label="Іконка" className="flex flex-wrap gap-1.5">
+      <Field label={tr('Іконка')}>
+        <div role="radiogroup" aria-label={tr('Іконка')} className="flex flex-wrap gap-1.5">
           {ACTION_ICONS.map((k) => {
             const Icon = ACTION_ICON[k];
             return (
-              <button key={k} type="button" role="radio" aria-checked={action.icon === k} aria-label={ICON_LABELS[k]} title={ICON_LABELS[k]}
+              <button key={k} type="button" role="radio" aria-checked={action.icon === k} aria-label={tr(ICON_LABELS[k])} title={tr(ICON_LABELS[k])}
                 onClick={() => onChange({ icon: k })}
                 className={cx('press flex h-9 w-9 items-center justify-center rounded-full cursor-pointer',
                   action.icon === k ? 'bg-accent text-white' : 'bg-chip text-muted hover:text-fg')}>
@@ -251,11 +249,11 @@ function ActionEditor({ action, statuses, customNames, onChange, onDelete, onMov
         </div>
       </Field>
 
-      <Field label={`З яких статусів показувати${action.fromStatuses.length ? '' : ' — зараз з будь-якого'}`}>
+      <Field label={tr('З яких статусів показувати{0}', action.fromStatuses.length ? '' : tr(' — зараз з будь-якого'))}>
         <div className="flex flex-wrap gap-1.5">
           {[...chips, ...unknown].map((name) => (
             <button key={name} type="button" aria-pressed={has(name)} onClick={() => toggle(name)}
-              title={unknown.includes(name) ? 'Такого статусу в Redmine немає' : undefined}
+              title={unknown.includes(name) ? tr('Такого статусу в Redmine немає') : undefined}
               className={cx('press h-7 rounded-full px-2.5 text-[12px] font-semibold cursor-pointer',
                 unknown.includes(name) ? 'bg-warn-bg text-warn' : has(name) ? 'bg-accent text-white' : 'bg-chip text-muted hover:text-fg')}>
               {name}{unknown.includes(name) && <X size={11} className="ml-1 inline" />}
@@ -263,35 +261,31 @@ function ActionEditor({ action, statuses, customNames, onChange, onDelete, onMov
           ))}
           {statuses.length === 0 && (
             <form className="flex gap-1" onSubmit={(e) => { e.preventDefault(); if (newStatus.trim()) { toggle(newStatus.trim()); setNewStatus(''); } }}>
-              <input aria-label="Додати статус" placeholder="+ статус" value={newStatus} onChange={(e) => setNewStatus(e.target.value)}
+              <input aria-label={tr('Додати статус')} placeholder={tr('+ статус')} value={newStatus} onChange={(e) => setNewStatus(e.target.value)}
                 className="h-7 w-[120px] rounded-full border-0 bg-input px-2.5 text-[12px] outline-none" />
             </form>
           )}
         </div>
       </Field>
 
-      <Field label="Що змінити">
+      <Field label={tr('Що змінити')}>
         <div className="flex flex-col gap-1.5">
           {action.changes.map((c, i) => (
             <ChangeRow key={i} change={c} statuses={statuses} customNames={customNames}
               onChange={(nc) => setChange(i, nc)} onDelete={() => onChange({ changes: action.changes.filter((_, j) => j !== i) })} />
           ))}
           <Button size="sm" className="self-start" onClick={() => onChange({ changes: [...action.changes, { field: { kind: 'std', field: 'status' }, value: { kind: 'value', value: '' } }] })}>
-            <Plus size={14} />Поле
-          </Button>
-          <div className="text-[12px] text-muted">
-            У значеннях: <Code>{'{version}'}</Code> <Code>{'{sprint}'}</Code> — поточна версія і спринт.
-            «Посилання на MR» дописує відкриті MR з GitLab з нового рядка.
-          </div>
+            <Plus size={14} />{tr('Поле')}</Button>
+          <div className="text-[12px] text-muted">{tr('У значеннях:')}{' '}<Code>{'{version}'}</Code> <Code>{'{sprint}'}</Code>{' '}{tr('— поточна версія і спринт. «Посилання на MR» дописує відкриті MR з GitLab з нового рядка.')}</div>
         </div>
       </Field>
 
-      <Row label="Перед запуском показати форму" hint="Що зміниться + поля «спитати». Якщо є «спитати», форма буде завжди">
-        <Switch label="Підтвердження" checked={action.confirm} onChange={(confirm) => onChange({ confirm })} />
+      <Row label={tr('Перед запуском показати форму')} hint={tr('Що зміниться + поля «спитати». Якщо є «спитати», форма буде завжди')}>
+        <Switch label={tr('Підтвердження')} checked={action.confirm} onChange={(confirm) => onChange({ confirm })} />
       </Row>
 
       <div className="flex">
-        <Button variant="danger" onClick={onDelete}><Trash size={14} />Видалити</Button>
+        <Button variant="danger" onClick={onDelete}><Trash size={14} />{tr('Видалити')}</Button>
       </div>
     </div>
   );
@@ -324,30 +318,30 @@ function ChangeRow({ change, statuses, customNames, onChange, onDelete }: {
 
   return (
     <div className="flex flex-wrap items-center gap-1.5 rounded-xl bg-bg/60 p-2">
-      <select aria-label="Поле" value={other ? OTHER : fieldKey(f)} onChange={(e) => setField(e.target.value)} className={cx(sel, 'max-w-[180px]')}>
-        <optgroup label="Стандартні">
-          {(Object.keys(STD_FIELD_LABELS) as StdField[]).map((k) => <option key={k} value={`std:${k}`}>{STD_FIELD_LABELS[k]}</option>)}
+      <select aria-label={tr('Поле')} value={other ? OTHER : fieldKey(f)} onChange={(e) => setField(e.target.value)} className={cx(sel, 'max-w-[180px]')}>
+        <optgroup label={tr('Стандартні')}>
+          {(Object.keys(STD_FIELD_LABELS) as StdField[]).map((k) => <option key={k} value={`std:${k}`}>{tr(STD_FIELD_LABELS[k])}</option>)}
         </optgroup>
-        <optgroup label="Кастомні">
+        <optgroup label={tr('Кастомні')}>
           {names.map((n) => <option key={n} value={`cf:${n}`}>{n}</option>)}
-          <option value={OTHER}>інше поле…</option>
+          <option value={OTHER}>{tr('інше поле…')}</option>
         </optgroup>
       </select>
       {other && (
-        <input aria-label="Назва поля" placeholder="Назва поля в Redmine" value={(f as Extract<FieldRef, { kind: 'custom' }>).name /* other ⇒ кастомне поле */}
+        <input aria-label={tr('Назва поля')} placeholder={tr('Назва поля в Redmine')} value={(f as Extract<FieldRef, { kind: 'custom' }>).name /* other ⇒ кастомне поле */}
           onChange={(e) => onChange({ field: { kind: 'custom', name: e.target.value }, value: v })}
           className="h-[34px] w-[150px] rounded-lg border-0 bg-input px-2 text-[13px] outline-none" />
       )}
       <span className="text-muted">→</span>
-      <select aria-label="Режим" value={v.kind} onChange={(e) => onChange({ field: f, value: defaultValue(e.target.value as Mode, v) })} className={sel}>
-        {modesFor(f).map((m) => <option key={m} value={m}>{MODE_LABELS[m]}</option>)}
+      <select aria-label={tr('Режим')} value={v.kind} onChange={(e) => onChange({ field: f, value: defaultValue(e.target.value as Mode, v) })} className={sel}>
+        {modesFor(f).map((m) => <option key={m} value={m}>{tr(MODE_LABELS[m])}</option>)}
       </select>
       {text !== null && (
         <>
           <input
-            aria-label={`Значення: ${fieldLabel(f) || 'поле'}`}
+            aria-label={tr('Значення: {0}', fieldLabel(f) || tr('поле'))}
             list={f.kind === 'std' && f.field === 'status' ? listId : undefined}
-            placeholder={v.kind === 'ask' ? 'за замовчуванням (необов’язково)' : v.kind === 'user' ? 'Ім’я Прізвище' : 'значення'}
+            placeholder={v.kind === 'ask' ? tr('за замовчуванням (необов’язково)') : v.kind === 'user' ? tr('Ім’я Прізвище') : tr('значення')}
             value={text}
             onChange={(e) => onChange({ field: f, value: defaultValue(v.kind, { kind: 'value', value: e.target.value }) })}
             className="h-[34px] min-w-[140px] grow rounded-lg border-0 bg-input px-2 text-[13px] outline-none"
@@ -358,7 +352,7 @@ function ChangeRow({ change, statuses, customNames, onChange, onDelete }: {
         </>
       )}
       <span className="grow" />
-      <IconButton label="Прибрати поле" onClick={onDelete}><Trash size={14} /></IconButton>
+      <IconButton label={tr('Прибрати поле')} onClick={onDelete}><Trash size={14} /></IconButton>
     </div>
   );
 }

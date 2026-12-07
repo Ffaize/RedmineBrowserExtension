@@ -7,6 +7,7 @@
  */
 import type { CustomFieldValue, IdName, Issue, IssueStatus, IssueUpdate } from '../types/redmine';
 import { renderSubject, type SubjectContext } from './quickTasks';
+import { tr } from './i18n';
 
 export type StdField = 'status' | 'assignee' | 'doneRatio' | 'fixedVersion' | 'priority' | 'notes';
 
@@ -97,7 +98,7 @@ function sameUser(a: string, b: string): boolean {
 }
 
 export function fieldLabel(f: FieldRef): string {
-  return f.kind === 'std' ? STD_FIELD_LABELS[f.field] : f.name;
+  return f.kind === 'std' ? tr(STD_FIELD_LABELS[f.field]) : f.name;
 }
 
 export function isActionAvailable(a: TaskAction, statusName: string): boolean {
@@ -119,12 +120,12 @@ export function needsMr(a: TaskAction): boolean {
 
 export function describeValue(v: ValueSpec): string {
   switch (v.kind) {
-    case 'value': return v.value || '(порожньо)';
+    case 'value': return v.value || tr('(порожньо)');
     case 'user': return v.name;
-    case 'me': return 'я';
-    case 'ask': return `спитати${v.default ? ` (${v.default})` : ''}`;
-    case 'mrLinks': return 'посилання на MR';
-    case 'clear': return 'очистити';
+    case 'me': return tr('я');
+    case 'ask': return tr('спитати{0}', v.default ? ` (${v.default})` : '');
+    case 'mrLinks': return tr('посилання на MR');
+    case 'clear': return tr('очистити');
   }
 }
 
@@ -193,13 +194,13 @@ export function askDefault(v: Extract<ValueSpec, { kind: 'ask' }>, tpl: SubjectC
 
 function findByName(list: IdName[], name: string, what: string): IdName {
   const hit = list.find((x) => sameName(x.name, name) || String(x.id) === name.trim());
-  if (!hit) throw new ActionError(`${what} «${name}» не знайдено`);
+  if (!hit) throw new ActionError(tr('{0} «{1}» не знайдено', what, name));
   return hit;
 }
 
 function findUser(list: IdName[], name: string): IdName {
   const hit = list.find((u) => sameUser(u.name, name) || String(u.id) === name.trim());
-  if (!hit) throw new ActionError(`Користувача «${name}» немає серед учасників проєкту`);
+  if (!hit) throw new ActionError(tr('Користувача «{0}» немає серед учасників проєкту', name));
   return hit;
 }
 
@@ -217,9 +218,9 @@ function textValue(v: Exclude<ValueSpec, { kind: 'mrLinks' }>, i: number, ctx: R
     case 'me': return { value: String(ctx.me.id), shown: ctx.me.name };
     case 'ask': {
       const t = (ctx.asked[i] ?? askDefault(v, ctx.tpl)).trim();
-      return { value: t, shown: t || '(порожньо)' };
+      return { value: t, shown: t || tr('(порожньо)') };
     }
-    case 'clear': return { value: '', shown: '(очищено)' };
+    case 'clear': return { value: '', shown: tr('(очищено)') };
   }
 }
 
@@ -239,16 +240,16 @@ export function buildUpdate(issue: Issue, action: TaskAction, ctx: ResolveContex
     if (c.field.kind === 'custom') {
       const name = c.field.name;
       const field = (issue.custom_fields ?? []).find((f) => sameName(f.name, name));
-      if (!field) throw new ActionError(`У задачі #${issue.id} немає поля «${name}» — перевір екшен «${action.name}» у налаштуваннях`);
+      if (!field) throw new ActionError(tr('У задачі #{0} немає поля «{1}» — перевір екшен «{2}» у налаштуваннях', issue.id, name, action.name));
       const cv = c.value;
       if (cv.kind === 'mrLinks') {
         if (ctx.mrLinks.length === 0) {
-          warnings.push('Відкритих MR не знайдено');
+          warnings.push(tr('Відкритих MR не знайдено'));
           return;
         }
         const next = appendLines(customValue(field), ctx.mrLinks);
         if (next === null) {
-          warnings.push(`MR уже є в полі «${name}»`);
+          warnings.push(tr('MR уже є в полі «{0}»', name));
           return;
         }
         customs.push({ id: field.id, value: next });
@@ -261,11 +262,11 @@ export function buildUpdate(issue: Issue, action: TaskAction, ctx: ResolveContex
       return;
     }
     const v = c.value;
-    if (v.kind === 'mrLinks') throw new ActionError(`«Посилання на MR» можна писати лише в кастомне поле, а не в «${label}»`);
+    if (v.kind === 'mrLinks') throw new ActionError(tr('«Посилання на MR» можна писати лише в кастомне поле, а не в «{0}»', label));
     switch (c.field.field) {
       case 'status': {
         const { value } = textValue(v, i, ctx);
-        const s = findByName(ctx.statuses, value, 'Статус');
+        const s = findByName(ctx.statuses, value, tr('Статус'));
         update.status_id = s.id;
         changes.push({ label, to: s.name });
         break;
@@ -273,7 +274,7 @@ export function buildUpdate(issue: Issue, action: TaskAction, ctx: ResolveContex
       case 'assignee': {
         if (v.kind === 'clear') {
           update.assigned_to_id = '';
-          changes.push({ label, to: '(нікого)' });
+          changes.push({ label, to: tr('(нікого)') });
           break;
         }
         const u = v.kind === 'me' ? ctx.me : findUser(ctx.members, v.kind === 'user' ? v.name : textValue(v, i, ctx).value);
@@ -283,7 +284,7 @@ export function buildUpdate(issue: Issue, action: TaskAction, ctx: ResolveContex
       }
       case 'doneRatio': {
         const n = Number(textValue(v, i, ctx).value || 0);
-        if (!Number.isFinite(n) || n < 0 || n > 100) throw new ActionError('% виконання — число від 0 до 100');
+        if (!Number.isFinite(n) || n < 0 || n > 100) throw new ActionError(tr('% виконання — число від 0 до 100'));
         update.done_ratio = Math.round(n / 10) * 10;
         changes.push({ label, to: `${update.done_ratio}%` });
         break;
@@ -291,16 +292,16 @@ export function buildUpdate(issue: Issue, action: TaskAction, ctx: ResolveContex
       case 'fixedVersion': {
         if (v.kind === 'clear') {
           update.fixed_version_id = '';
-          changes.push({ label, to: '(без версії)' });
+          changes.push({ label, to: tr('(без версії)') });
           break;
         }
-        const ver = findByName(ctx.versions, textValue(v, i, ctx).value, 'Версію');
+        const ver = findByName(ctx.versions, textValue(v, i, ctx).value, tr('Версію'));
         update.fixed_version_id = ver.id;
         changes.push({ label, to: ver.name });
         break;
       }
       case 'priority': {
-        const p = findByName(ctx.priorities, textValue(v, i, ctx).value, 'Пріоритет');
+        const p = findByName(ctx.priorities, textValue(v, i, ctx).value, tr('Пріоритет'));
         update.priority_id = p.id;
         changes.push({ label, to: p.name });
         break;

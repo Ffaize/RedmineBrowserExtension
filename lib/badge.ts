@@ -1,5 +1,6 @@
 /** Обчислення бейджа іконки (чиста функція). */
 import { badgeText } from './format';
+import { tr } from './i18n';
 
 export interface BadgeInput {
   mode: 'logged' | 'remaining' | 'off';
@@ -26,8 +27,8 @@ export const BADGE_COLORS = {
 export function computeBadge(i: BadgeInput): Badge | null {
   if (i.mode === 'off') return null;
   const h = i.todayHours;
-  const title = `Сьогодні: ${badgeText(h)} / ${badgeText(i.norm)} год`;
-  if (i.deadlineToday) return { text: '!', color: BADGE_COLORS.orange, title: `${title} · сьогодні дедлайн` };
+  const title = tr('Сьогодні: {0} / {1} год', badgeText(h), badgeText(i.norm));
+  if (i.deadlineToday) return { text: '!', color: BADGE_COLORS.orange, title: tr('{0} · сьогодні дедлайн', title) };
   const text = i.mode === 'logged' ? badgeText(h) : badgeText(Math.max(0, i.norm - h));
   if (!i.workday) return { text: h > 0 ? text : '', color: BADGE_COLORS.gray, title };
   return { text, color: h >= i.norm ? BADGE_COLORS.green : BADGE_COLORS.red, title };

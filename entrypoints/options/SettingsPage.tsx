@@ -11,7 +11,9 @@ import { errorMessage } from '../../lib/redmine';
 import type { Settings } from '../../lib/settings';
 import { cacheClear, exportAll, importAll, saveSettings, setOkMark } from '../../lib/storage';
 import { connectRedmine } from './connect';
-import { ListField, NumberField, Row, SelectField, TimeField, WeekdayPicker } from './fields';
+import { LanguageField, ListField, NumberField, Row, SelectField, TimeField, WeekdayPicker } from './fields';
+import { tr } from '../../lib/i18n';
+import { trx } from '../../components/trx';
 
 const parseCustomValues = (t: string): number[] =>
   t.split(/[;\s]+|,\s+|,(?=\D)/).map((x) => Number(x.replace(',', '.'))).filter((n) => Number.isFinite(n) && n > 0).slice(0, 4);
@@ -41,7 +43,7 @@ export default function SettingsPage({ settings, openMeetings, openTasks, openWi
 
   const save = async (): Promise<void> => {
     if (!draft.workdays.some(Boolean)) {
-      toast({ text: 'Обери хоча б один робочий день', tone: 'error' });
+      toast({ text: tr('Обери хоча б один робочий день'), tone: 'error' });
       return;
     }
     setSaving(true);
@@ -51,7 +53,7 @@ export default function SettingsPage({ settings, openMeetings, openTasks, openWi
       setDraft(saved);
       await cacheClear('entries:');
       await sendMessage({ type: 'settingsSaved' });
-      toast({ text: 'Збережено', duration: 2500 });
+      toast({ text: tr('Збережено'), duration: 2500 });
     } catch (e) {
       toast({ text: errorMessage(e), tone: 'error' });
     } finally {
@@ -67,29 +69,29 @@ export default function SettingsPage({ settings, openMeetings, openTasks, openWi
 
   return (
     <div className="mx-auto flex max-w-[720px] flex-col gap-7 px-6 pt-9 pb-28">
-      <h1 className="text-[22px] font-semibold tracking-[-0.01em]">Налаштування</h1>
+      <h1 className="text-[22px] font-semibold tracking-[-0.01em]">{tr('Налаштування')}</h1>
 
       <section className="flex flex-col gap-2">
-        <SectionLabel>Основні</SectionLabel>
+        <SectionLabel>{tr('Основні')}</SectionLabel>
         <Connection settings={draft} onSaved={(s) => { prev.current = s; setDraft(s); }} />
         <div className="flex items-center gap-3 rounded-2xl bg-card px-4 py-3.5">
-          <div className="grow">Норма на день</div>
-          <NumberField label="Норма на день" value={draft.normHours} onChange={(n) => set('normHours', n)} max={24} unit="год" width={56} />
+          <div className="grow">{tr('Норма на день')}</div>
+          <NumberField label={tr('Норма на день')} value={draft.normHours} onChange={(n) => set('normHours', n)} max={24} unit={tr('год')} width={56} />
         </div>
         <div className="flex items-center gap-3 rounded-2xl bg-card px-4 py-3.5">
-          <div className="grow">Робочі дні</div>
+          <div className="grow">{tr('Робочі дні')}</div>
           <WeekdayPicker value={draft.workdays} onChange={(w) => set('workdays', w)} />
         </div>
         <div className="rounded-2xl bg-card px-4 py-1.5">
           {([
-            ['morning', 'Нагадати вранці, якщо вчора не добрав'],
-            ['evening', 'Нагадати ввечері, якщо сьогодні менше норми'],
+            ['morning', tr('Нагадати вранці, якщо вчора не добрав')],
+            ['evening', tr('Нагадати ввечері, якщо сьогодні менше норми')],
           ] as const).map(([key, label], i) => {
             const rem = draft.reminders[key];
             return (
               <div key={key} className={cx('flex items-center gap-3 py-2', i > 0 && 'border-t border-line')}>
                 <div className="grow">{label}</div>
-                <TimeField label="Час" value={rem.time} disabled={!rem.enabled} onChange={(time) => set('reminders', { ...draft.reminders, [key]: { ...rem, time } })} />
+                <TimeField label={tr('Час')} value={rem.time} disabled={!rem.enabled} onChange={(time) => set('reminders', { ...draft.reminders, [key]: { ...rem, time } })} />
                 <Switch label={label} checked={rem.enabled} onChange={(enabled) => set('reminders', { ...draft.reminders, [key]: { ...rem, enabled } })} />
               </div>
             );
@@ -98,38 +100,38 @@ export default function SettingsPage({ settings, openMeetings, openTasks, openWi
       </section>
 
       <section className="flex flex-col">
-        <SectionLabel>Розширені</SectionLabel>
+        <SectionLabel>{tr('Розширені')}</SectionLabel>
         <div className="overflow-hidden rounded-2xl bg-card">
-          <Acc id="rules" open={open} setOpen={setOpen} title="Правила логування"
-            sum={`макс. ${formatHours(r.maxPerEntry)} год за запис · ${r.backDays} дні назад · місяць закривається ${r.closeDay}-го о ${r.closeTime}`}>
-            <Row label="Максимум за один запис" hint="Більше — автоматично розіб'ю на кілька записів">
-              <NumberField label="Максимум за запис" value={r.maxPerEntry} onChange={(n) => set('rules', { ...r, maxPerEntry: n })} min={0.25} max={24} unit="год" />
+          <Acc id="rules" open={open} setOpen={setOpen} title={tr('Правила логування')}
+            sum={tr('макс. {0} год за запис · {1} дні назад · місяць закривається {2}-го о {3}', formatHours(r.maxPerEntry), r.backDays, r.closeDay, r.closeTime)}>
+            <Row label={tr('Максимум за один запис')} hint={tr('Більше — автоматично розіб\'ю на кілька записів')}>
+              <NumberField label={tr('Максимум за запис')} value={r.maxPerEntry} onChange={(n) => set('rules', { ...r, maxPerEntry: n })} min={0.25} max={24} unit={tr('год')} />
             </Row>
-            <Row label="Скільки днів назад можна логувати">
-              <NumberField label="Днів назад" value={r.backDays} onChange={(n) => set('rules', { ...r, backDays: n })} integer max={31} unit="днів" />
+            <Row label={tr('Скільки днів назад можна логувати')}>
+              <NumberField label={tr('Днів назад')} value={r.backDays} onChange={(n) => set('rules', { ...r, backDays: n })} integer max={31} unit={tr('днів')} />
             </Row>
-            <Row label="Як рахувати дні назад">
-              <SelectField label="Як рахувати" value={r.backMode} onChange={(m) => set('rules', { ...r, backMode: m })}
-                options={[{ value: 'calendar', label: 'календарні' }, { value: 'workdays', label: 'робочі' }]} />
+            <Row label={tr('Як рахувати дні назад')}>
+              <SelectField label={tr('Як рахувати')} value={r.backMode} onChange={(m) => set('rules', { ...r, backMode: m })}
+                options={[{ value: 'calendar', label: tr('календарні') }, { value: 'workdays', label: tr('робочі') }]} />
             </Row>
-            <Row label="Закриття місяця: число наступного місяця" hint="Після цього моменту дні попереднього місяця закриті">
-              <NumberField label="Число" value={r.closeDay} onChange={(n) => set('rules', { ...r, closeDay: n })} integer min={1} max={28} />
+            <Row label={tr('Закриття місяця: число наступного місяця')} hint={tr('Після цього моменту дні попереднього місяця закриті')}>
+              <NumberField label={tr('Число')} value={r.closeDay} onChange={(n) => set('rules', { ...r, closeDay: n })} integer min={1} max={28} />
             </Row>
-            <Row label="Закриття місяця: час">
-              <TimeField label="Час закриття" value={r.closeTime} onChange={(t) => set('rules', { ...r, closeTime: t })} />
+            <Row label={tr('Закриття місяця: час')}>
+              <TimeField label={tr('Час закриття')} value={r.closeTime} onChange={(t) => set('rules', { ...r, closeTime: t })} />
             </Row>
           </Acc>
 
-          <Acc id="form" open={open} setOpen={setOpen} title="Форма логування"
-            sum={`крок ± ${formatHours(f.step)} · швидкі значення — ${f.quickMode === 'frequent' ? 'найчастіші' : 'свої'}`}>
-            <Row label="Крок − / +"><NumberField label="Крок" value={f.step} onChange={(n) => set('form', { ...f, step: n })} min={0.05} max={4} unit="год" /></Row>
-            <Row label="Швидкі значення">
-              <SelectField label="Швидкі значення" value={f.quickMode} onChange={(m) => set('form', { ...f, quickMode: m })}
-                options={[{ value: 'frequent', label: 'найчастіші' }, { value: 'custom', label: 'свої' }]} />
+          <Acc id="form" open={open} setOpen={setOpen} title={tr('Форма логування')}
+            sum={tr('крок ± {0} · швидкі значення — {1}', formatHours(f.step), f.quickMode === 'frequent' ? tr('найчастіші') : tr('свої'))}>
+            <Row label={tr('Крок − / +')}><NumberField label={tr('Крок')} value={f.step} onChange={(n) => set('form', { ...f, step: n })} min={0.05} max={4} unit={tr('год')} /></Row>
+            <Row label={tr('Швидкі значення')}>
+              <SelectField label={tr('Швидкі значення')} value={f.quickMode} onChange={(m) => set('form', { ...f, quickMode: m })}
+                options={[{ value: 'frequent', label: tr('найчастіші') }, { value: 'custom', label: tr('свої') }]} />
             </Row>
             {f.quickMode === 'custom' && (
-              <Row label="Свої значення" hint="Через кому, до 4">
-                <ListField label="Свої значення" width={140} value={f.customValues.join(', ')}
+              <Row label={tr('Свої значення')} hint={tr('Через кому, до 4')}>
+                <ListField label={tr('Свої значення')} width={140} value={f.customValues.join(', ')}
                   normalize={(t) => parseCustomValues(t).join(', ')}
                   onChange={(t) => {
                     const vals = parseCustomValues(t);
@@ -137,87 +139,83 @@ export default function SettingsPage({ settings, openMeetings, openTasks, openWi
                   }} />
               </Row>
             )}
-            <Row label="Нещодавні задачі за"><NumberField label="Нещодавні за" value={f.recentDays} onChange={(n) => set('form', { ...f, recentDays: n })} integer min={1} max={45} unit="днів" /></Row>
-            <Row label="Час на «Скасувати»"><NumberField label="Час на скасування" value={f.undoSeconds} onChange={(n) => set('form', { ...f, undoSeconds: n })} integer min={2} max={30} unit="сек" /></Row>
-            <Row label="Пам'ятати останню активність"><Switch label="Пам'ятати активність" checked={f.rememberActivity} onChange={(b) => set('form', { ...f, rememberActivity: b })} /></Row>
+            <Row label={tr('Нещодавні задачі за')}><NumberField label={tr('Нещодавні за')} value={f.recentDays} onChange={(n) => set('form', { ...f, recentDays: n })} integer min={1} max={45} unit={tr('днів')} /></Row>
+            <Row label={tr('Час на «Скасувати»')}><NumberField label={tr('Час на скасування')} value={f.undoSeconds} onChange={(n) => set('form', { ...f, undoSeconds: n })} integer min={2} max={30} unit={tr('сек')} /></Row>
+            <Row label={tr('Пам\'ятати останню активність')}><Switch label={tr('Пам\'ятати активність')} checked={f.rememberActivity} onChange={(b) => set('form', { ...f, rememberActivity: b })} /></Row>
           </Acc>
 
           <button type="button" onClick={openMeetings} className="flex w-full items-center gap-3 border-t border-line px-4 py-3.5 text-left hover:bg-hover cursor-pointer">
             <div className="grow">
-              <div>Спринти і шаблони мітингів</div>
-              <div className="mt-0.5 text-[12px] text-muted">S{draft.sprints.schedule.anchorSprint} від {formatDMY(draft.sprints.schedule.anchorStart)} · {draft.quickTasks.length} шаблонів</div>
+              <div>{tr('Спринти і шаблони мітингів')}</div>
+              <div className="mt-0.5 text-[12px] text-muted">{trx('S{0} від {1} · {2} шаблонів', draft.sprints.schedule.anchorSprint, formatDMY(draft.sprints.schedule.anchorStart), draft.quickTasks.length)}</div>
             </div>
             <ChevronRight className="text-muted" />
           </button>
 
           <button type="button" onClick={openTasks} className="flex w-full items-center gap-3 border-t border-line px-4 py-3.5 text-left hover:bg-hover cursor-pointer">
             <div className="grow">
-              <div>Таски й екшени</div>
-              <div className="mt-0.5 text-[12px] text-muted">
-                {draft.tasks.actions.filter((x) => x.enabled).length} екшенів · GitLab {draft.gitlab.url && draft.gitlab.token ? 'підключено' : 'не підключено'}
-              </div>
+              <div>{tr('Таски й екшени')}</div>
+              <div className="mt-0.5 text-[12px] text-muted">{trx('{0} екшенів · GitLab {1}', draft.tasks.actions.filter((x) => x.enabled).length, draft.gitlab.url && draft.gitlab.token ? tr('підключено') : tr('не підключено'))}</div>
             </div>
             <ChevronRight className="text-muted" />
           </button>
 
-          <Acc id="alerts" open={open} setOpen={setOpen} title="Алерти і сповіщення"
-            sum={`${a.monthClose && a.lastDay && a.yesterday ? 'усі увімкнені' : 'частину вимкнено'} · закриття місяця — за ${a.monthCloseHours} год`}>
-            <Row label="Закриття місяця (критично)"><Switch label="Закриття місяця" checked={a.monthClose} onChange={(b) => set('alerts', { ...a, monthClose: b })} /></Row>
-            <Row label="Останній день для дня з нестачею"><Switch label="Останній день" checked={a.lastDay} onChange={(b) => set('alerts', { ...a, lastDay: b })} /></Row>
-            <Row label="Вчора менше норми"><Switch label="Вчора менше норми" checked={a.yesterday} onChange={(b) => set('alerts', { ...a, yesterday: b })} /></Row>
-            <Row label="Попереджати про закриття місяця за">
-              <NumberField label="Годин до закриття" value={a.monthCloseHours} onChange={(n) => set('alerts', { ...a, monthCloseHours: n })} integer min={1} max={240} unit="год" />
+          <Acc id="alerts" open={open} setOpen={setOpen} title={tr('Алерти і сповіщення')}
+            sum={tr('{0} · закриття місяця — за {1} год', a.monthClose && a.lastDay && a.yesterday ? tr('усі увімкнені') : tr('частину вимкнено'), a.monthCloseHours)}>
+            <Row label={tr('Закриття місяця (критично)')}><Switch label={tr('Закриття місяця')} checked={a.monthClose} onChange={(b) => set('alerts', { ...a, monthClose: b })} /></Row>
+            <Row label={tr('Останній день для дня з нестачею')}><Switch label={tr('Останній день')} checked={a.lastDay} onChange={(b) => set('alerts', { ...a, lastDay: b })} /></Row>
+            <Row label={tr('Вчора менше норми')}><Switch label={tr('Вчора менше норми')} checked={a.yesterday} onChange={(b) => set('alerts', { ...a, yesterday: b })} /></Row>
+            <Row label={tr('Попереджати про закриття місяця за')}>
+              <NumberField label={tr('Годин до закриття')} value={a.monthCloseHours} onChange={(n) => set('alerts', { ...a, monthCloseHours: n })} integer min={1} max={240} unit={tr('год')} />
             </Row>
-            <Row label="Досягнення і стрік" hint="Сповіщення «Норму виконано», «Тиждень закрито», рекорд стріку">
-              <Switch label="Досягнення" checked={a.achievements} onChange={(b) => set('alerts', { ...a, achievements: b })} />
+            <Row label={tr('Досягнення і стрік')} hint={tr('Сповіщення «Норму виконано», «Тиждень закрито», рекорд стріку')}>
+              <Switch label={tr('Досягнення')} checked={a.achievements} onChange={(b) => set('alerts', { ...a, achievements: b })} />
             </Row>
-            <Row label="Причини для «Це норм»" hint="Через кому">
-              <ListField label="Причини" width={300} value={a.okReasons.join(', ')}
+            <Row label={tr('Причини для «Це норм»')} hint={tr('Через кому')}>
+              <ListField label={tr('Причини')} width={300} value={a.okReasons.join(', ')}
                 normalize={(t) => parseReasons(t).join(', ')}
                 onChange={(t) => set('alerts', { ...a, okReasons: parseReasons(t) })} />
             </Row>
           </Acc>
 
-          <Acc id="view" open={open} setOpen={setOpen} title="Вигляд і бейдж"
-            sum={`${v.theme === 'system' ? 'системна тема' : v.theme === 'dark' ? 'темна тема' : 'світла тема'} · бейдж: ${v.badge === 'logged' ? 'залоговано за сьогодні' : v.badge === 'remaining' ? 'залишилось' : 'вимкнено'}`}>
-            <Row label="Тема">
-              <SelectField label="Тема" value={v.theme} onChange={(t) => set('view', { ...v, theme: t })}
-                options={[{ value: 'system', label: 'системна' }, { value: 'light', label: 'світла' }, { value: 'dark', label: 'темна' }]} />
+          <Acc id="view" open={open} setOpen={setOpen} title={tr('Вигляд і бейдж')}
+            sum={tr('{0} · бейдж: {1}', v.theme === 'system' ? tr('системна тема') : v.theme === 'dark' ? tr('темна тема') : tr('світла тема'), v.badge === 'logged' ? tr('залоговано за сьогодні') : v.badge === 'remaining' ? tr('залишилось') : tr('вимкнено'))}>
+            <Row label={tr('Тема')}>
+              <SelectField label={tr('Тема')} value={v.theme} onChange={(t) => set('view', { ...v, theme: t })}
+                options={[{ value: 'system', label: tr('системна') }, { value: 'light', label: tr('світла') }, { value: 'dark', label: tr('темна') }]} />
             </Row>
-            <Row label="Бейдж на іконці">
-              <SelectField label="Бейдж" value={v.badge} onChange={(b) => set('view', { ...v, badge: b })}
-                options={[{ value: 'logged', label: 'залоговано' }, { value: 'remaining', label: 'залишилось' }, { value: 'off', label: 'нічого' }]} />
+            <Row label={tr('Бейдж на іконці')}>
+              <SelectField label={tr('Бейдж')} value={v.badge} onChange={(b) => set('view', { ...v, badge: b })}
+                options={[{ value: 'logged', label: tr('залоговано') }, { value: 'remaining', label: tr('залишилось') }, { value: 'off', label: tr('нічого') }]} />
             </Row>
-            <Row label="Оновлювати кожні"><NumberField label="Оновлення" value={v.refreshMinutes} onChange={(n) => set('view', { ...v, refreshMinutes: n })} integer min={1} max={240} unit="хв" /></Row>
+            <Row label={tr('Мова')}><LanguageField value={v.language} onChange={(l) => set('view', { ...v, language: l })} /></Row>
+            <Row label={tr('Оновлювати кожні')}><NumberField label={tr('Оновлення')} value={v.refreshMinutes} onChange={(n) => set('view', { ...v, refreshMinutes: n })} integer min={1} max={240} unit={tr('хв')} /></Row>
           </Acc>
 
-          <Acc id="ok" open={open} setOpen={setOpen} title="Позначки «Це норм»" sum={marks.length ? `${marks.length} дн.` : 'немає'}>
-            {marks.length === 0 && <div className="px-3 py-2 text-[13px] text-muted">Позначок немає. Їх можна поставити з popup — «Це норм» у підказці.</div>}
+          <Acc id="ok" open={open} setOpen={setOpen} title={tr('Позначки «Це норм»')} sum={marks.length ? tr('{0} дн.', marks.length) : tr('немає')}>
+            {marks.length === 0 && <div className="px-3 py-2 text-[13px] text-muted">{tr('Позначок немає. Їх можна поставити з popup — «Це норм» у підказці.')}</div>}
             {marks.map((m) => (
               <Row key={m.date} label={`${formatDMY(m.date)} — ${m.reason}`}>
                 <Button size="sm" variant="ghost" onClick={() => void setOkMark(m.date, null).then(() => sendMessage({ type: 'refreshBadge' }))}>
-                  <X size={14} />Зняти
-                </Button>
+                  <X size={14} />{tr('Зняти')}</Button>
               </Row>
             ))}
           </Acc>
 
-          <Acc id="data" open={open} setOpen={setOpen} title="Дані" sum={`кеш ${draft.data.cacheMinutes} хв · експорт / імпорт налаштувань`}>
-            <Row label="Кеш записів"><NumberField label="Кеш" value={draft.data.cacheMinutes} onChange={(n) => set('data', { cacheMinutes: n })} integer min={0} max={120} unit="хв" /></Row>
+          <Acc id="data" open={open} setOpen={setOpen} title={tr('Дані')} sum={tr('кеш {0} хв · експорт / імпорт налаштувань', draft.data.cacheMinutes)}>
+            <Row label={tr('Кеш записів')}><NumberField label={tr('Кеш')} value={draft.data.cacheMinutes} onChange={(n) => set('data', { cacheMinutes: n })} integer min={0} max={120} unit={tr('хв')} /></Row>
             <DataTools settings={settings} />
           </Acc>
         </div>
       </section>
 
-      <button type="button" onClick={openWizard} className="self-start text-[13px] text-accent hover:underline cursor-pointer">
-        Пройти початкове налаштування ще раз
-      </button>
+      <button type="button" onClick={openWizard} className="self-start text-[13px] text-accent hover:underline cursor-pointer">{tr('Пройти початкове налаштування ще раз')}</button>
 
       <div className="fixed inset-x-0 bottom-0 border-t border-line bg-bg/95 backdrop-blur">
         <div className="mx-auto flex max-w-[720px] items-center gap-3 px-6 py-3">
-          <span className="grow text-[13px] text-muted">{dirty ? 'Є незбережені зміни' : 'Усі зміни збережено'}</span>
-          {dirty && <Button variant="ghost" onClick={() => setDraft(settings)}>Скасувати</Button>}
-          <Button variant="primary" size="lg" disabled={!dirty || saving} onClick={() => void save()}>{saving && <Spinner size={14} />}Зберегти</Button>
+          <span className="grow text-[13px] text-muted">{dirty ? tr('Є незбережені зміни') : tr('Усі зміни збережено')}</span>
+          {dirty && <Button variant="ghost" onClick={() => setDraft(settings)}>{tr('Скасувати')}</Button>}
+          <Button variant="primary" size="lg" disabled={!dirty || saving} onClick={() => void save()}>{saving && <Spinner size={14} />}{tr('Зберегти')}</Button>
         </div>
       </div>
     </div>
@@ -266,7 +264,7 @@ function Connection({ settings, onSaved }: { settings: Settings; onSaved: (s: Se
       onSaved(saved);
       setEditing(false);
       setKey('');
-      toast({ text: `Підключено як ${r.name}`, duration: 3000 });
+      toast({ text: tr('Підключено як {0}', r.name), duration: 3000 });
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -286,23 +284,23 @@ function Connection({ settings, onSaved }: { settings: Settings; onSaved: (s: Se
       <div className="flex items-center gap-3">
         <span className={cx('h-2 w-2 rounded-full', settings.userName ? 'bg-good' : 'bg-bad')} />
         <div className="grow">
-          <div className="font-semibold">{settings.userName ? `Підключено як ${settings.userName}` : 'Не підключено'}</div>
-          <div className="text-[12px] text-muted">{host || 'адресу не вказано'}</div>
+          <div className="font-semibold">{settings.userName ? tr('Підключено як {0}', settings.userName) : tr('Не підключено')}</div>
+          <div className="text-[12px] text-muted">{host || tr('адресу не вказано')}</div>
         </div>
-        {!editing && <Button size="sm" onClick={() => setEditing(true)}>Змінити</Button>}
+        {!editing && <Button size="sm" onClick={() => setEditing(true)}>{tr('Змінити')}</Button>}
       </div>
       {editing && (
         <form className="mt-3 flex flex-col gap-2.5" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
-          <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://redmine.example.com" aria-label="Адреса Redmine"
+          <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://redmine.example.com" aria-label={tr('Адреса Redmine')}
             className="h-9 rounded-xl border-0 bg-input px-3 outline-none" />
-          <input type="password" value={key} onChange={(e) => setKey(e.target.value)} autoComplete="off" aria-label="API-ключ"
-            placeholder={settings.apiKey ? 'API-ключ (залиш порожнім, щоб не змінювати)' : 'API-ключ'}
+          <input type="password" value={key} onChange={(e) => setKey(e.target.value)} autoComplete="off" aria-label={tr('API-ключ')}
+            placeholder={settings.apiKey ? tr('API-ключ (залиш порожнім, щоб не змінювати)') : tr('API-ключ')}
             className="h-9 rounded-xl border-0 bg-input px-3 outline-none" />
-          <div className="text-[12px] text-muted">Ключ: Redmine → Мій обліковий запис → Ключ доступу до API. Адміністратор має увімкнути REST API.</div>
+          <div className="text-[12px] text-muted">{tr('Ключ: Redmine → Мій обліковий запис → Ключ доступу до API. Адміністратор має увімкнути REST API.')}</div>
           {error && <div role="alert" className="anim-expand rounded-xl bg-bad-bg px-3.5 py-2.5 text-[13px] text-bad">{error}</div>}
           <div className="flex justify-end gap-2">
-            <Button variant="ghost" onClick={() => { setEditing(false); setError(null); }}>Скасувати</Button>
-            <Button type="submit" variant="primary" disabled={busy}>{busy && <Spinner size={14} />}Перевірити і зберегти</Button>
+            <Button variant="ghost" onClick={() => { setEditing(false); setError(null); }}>{tr('Скасувати')}</Button>
+            <Button type="submit" variant="primary" disabled={busy}>{busy && <Spinner size={14} />}{tr('Перевірити і зберегти')}</Button>
           </div>
         </form>
       )}
@@ -332,9 +330,9 @@ function DataTools({ settings }: { settings: Settings }): ReactElement {
       const parsed: unknown = JSON.parse(await file.text());
       await importAll(parsed);
       await sendMessage({ type: 'settingsSaved' });
-      toast({ text: 'Налаштування імпортовано', duration: 3000 });
+      toast({ text: tr('Налаштування імпортовано'), duration: 3000 });
     } catch (e) {
-      toast({ text: `Помилка імпорту: ${errorMessage(e)}`, tone: 'error' });
+      toast({ text: tr('Помилка імпорту: {0}', errorMessage(e)), tone: 'error' });
     }
   };
 
@@ -342,7 +340,7 @@ function DataTools({ settings }: { settings: Settings }): ReactElement {
     setBusy(true);
     try {
       const [acts, trackers, versions] = await Promise.all([getActivities(settings, true), getTrackers(settings, true), getVersions(settings, true)]);
-      setInfo(`Активностей: ${acts.length} · трекерів: ${trackers.length} · версій: ${versions.length}`);
+      setInfo(tr('Активностей: {0} · трекерів: {1} · версій: {2}', acts.length, trackers.length, versions.length));
     } catch (e) {
       setInfo(errorMessage(e));
     } finally {
@@ -352,19 +350,19 @@ function DataTools({ settings }: { settings: Settings }): ReactElement {
 
   return (
     <>
-      <Row label="Очистити кеш" hint="Наступне відкриття завантажить дані з Redmine заново">
-        <Button size="sm" onClick={() => void cacheClear().then(() => toast({ text: 'Кеш очищено', duration: 2500 }))}>Очистити</Button>
+      <Row label={tr('Очистити кеш')} hint={tr('Наступне відкриття завантажить дані з Redmine заново')}>
+        <Button size="sm" onClick={() => void cacheClear().then(() => toast({ text: tr('Кеш очищено'), duration: 2500 }))}>{tr('Очистити')}</Button>
       </Row>
-      <Row label="Дані з Redmine" hint={info ?? 'Активності, трекери, версії — оновити зараз'}>
-        <Button size="sm" disabled={busy} onClick={() => void loadRedmine()}>{busy && <Spinner size={12} />}Оновити</Button>
+      <Row label={tr('Дані з Redmine')} hint={info ?? tr('Активності, трекери, версії — оновити зараз')}>
+        <Button size="sm" disabled={busy} onClick={() => void loadRedmine()}>{busy && <Spinner size={12} />}{tr('Оновити')}</Button>
       </Row>
-      <Row label="Експорт налаштувань у JSON" hint={<label className="inline-flex items-center gap-1.5"><input type="checkbox" checked={withKey} onChange={(e) => setWithKey(e.target.checked)} />разом з API-ключем</label>}>
-        <Button size="sm" onClick={() => void doExport()}>Експорт</Button>
+      <Row label={tr('Експорт налаштувань у JSON')} hint={<label className="inline-flex items-center gap-1.5"><input type="checkbox" checked={withKey} onChange={(e) => setWithKey(e.target.checked)} />{tr('разом з API-ключем')}</label>}>
+        <Button size="sm" onClick={() => void doExport()}>{tr('Експорт')}</Button>
       </Row>
-      <Row label="Імпорт налаштувань з JSON">
+      <Row label={tr('Імпорт налаштувань з JSON')}>
         <input ref={fileRef} type="file" accept="application/json,.json" className="hidden"
           onChange={(e) => { const file = e.target.files?.[0]; if (file) void doImport(file); e.target.value = ''; }} />
-        <Button size="sm" onClick={() => fileRef.current?.click()}>Імпорт</Button>
+        <Button size="sm" onClick={() => fileRef.current?.click()}>{tr('Імпорт')}</Button>
       </Row>
     </>
   );

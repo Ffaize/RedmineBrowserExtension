@@ -14,6 +14,8 @@ import { frequentHours, hoursByDay, inRange, issueHoursOnDay, recentIssueIds } f
 import { updateMeta } from '../../lib/storage';
 import { Footer, ScreenHeader } from './parts';
 import type { PopupCtx } from './types';
+import { tr } from '../../lib/i18n';
+import { trx } from '../../components/trx';
 
 /* ---------------- Крок 1: на що логуємо ---------------- */
 
@@ -70,7 +72,7 @@ export function LogPick({ ctx, date }: { ctx: PopupCtx; date?: string }): ReactE
 
   return (
     <>
-      <ScreenHeader title="На що логуємо?" sub={date && date !== today ? `на ${formatDayShort(date)}` : undefined} onBack={ctx.go.overview} />
+      <ScreenHeader title={tr('На що логуємо?')} sub={date && date !== today ? tr('на {0}', formatDayShort(date)) : undefined} onBack={ctx.go.overview} />
       <div className="px-4 pb-2">
         <label className="flex h-11 items-center gap-2 rounded-xl bg-input px-3.5 ring-accent/20 transition-shadow duration-200 focus-within:ring-4">
           <Search size={17} className="text-muted" />
@@ -78,8 +80,8 @@ export function LogPick({ ctx, date }: { ctx: PopupCtx; date?: string }): ReactE
             ref={inputRef}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Назва задачі або номер"
-            aria-label="Пошук задачі"
+            placeholder={tr('Назва задачі або номер')}
+            aria-label={tr('Пошук задачі')}
             className="h-full grow border-0 bg-transparent outline-none placeholder:text-muted/70"
           />
           {searching && <Spinner size={14} />}
@@ -87,31 +89,31 @@ export function LogPick({ ctx, date }: { ctx: PopupCtx; date?: string }): ReactE
       </div>
       <div className="scroll-thin flex grow flex-col gap-3 overflow-y-auto px-4 pb-4">
         {found !== null ? (
-          <Group title="Знайдено">
-            {found.length === 0 && !searching && <div className="px-3 py-3 text-[13px] text-muted">Нічого не знайдено</div>}
+          <Group title={tr('Знайдено')}>
+            {found.length === 0 && !searching && <div className="px-3 py-3 text-[13px] text-muted">{tr('Нічого не знайдено')}</div>}
             {found.map((i) => <IssueRow key={i.id} issue={i} hours={todayHours.get(i.id)} onClick={() => pick(i)} />)}
           </Group>
         ) : (
           <>
             {loggedToday.length > 0 && (
-              <Group title="Вже логував сьогодні">
+              <Group title={tr('Вже логував сьогодні')}>
                 {loggedToday.map((i) => <IssueRow key={i.id} issue={i} hours={todayHours.get(i.id)} onClick={() => pick(i)} />)}
               </Group>
             )}
             {updated === null ? (
               <div className="flex justify-center py-4"><Spinner /></div>
             ) : updatedList.length > 0 && (
-              <Group title="Оновлені сьогодні">
+              <Group title={tr('Оновлені сьогодні')}>
                 {updatedList.slice(0, 8).map((i) => <IssueRow key={i.id} issue={i} onClick={() => pick(i)} />)}
               </Group>
             )}
             {recentList.length > 0 && (
-              <Group title="Нещодавні">
+              <Group title={tr('Нещодавні')}>
                 {recentList.slice(0, 10).map((i) => <IssueRow key={i.id} issue={i} onClick={() => pick(i)} />)}
               </Group>
             )}
             {updated !== null && loggedToday.length + updatedList.length + recentList.length === 0 && (
-              <div className="py-6 text-center text-[13px] text-muted">Знайди задачу за назвою або номером</div>
+              <div className="py-6 text-center text-[13px] text-muted">{tr('Знайди задачу за назвою або номером')}</div>
             )}
           </>
         )}
@@ -136,7 +138,7 @@ function IssueRow({ issue, hours, onClick }: { issue: Issue; hours?: number; onC
         <div className="truncate text-[13px] font-medium">{issue.subject}</div>
         <div className="truncate text-[12px] text-muted">#{issue.id} · {issue.project.name}</div>
       </div>
-      {hours !== undefined && <span className="shrink-0 rounded-full bg-accent-bg px-2 py-0.5 text-[12px] font-semibold text-accent">{formatHours(hours)} год</span>}
+      {hours !== undefined && <span className="shrink-0 rounded-full bg-accent-bg px-2 py-0.5 text-[12px] font-semibold text-accent">{trx('{0} год', formatHours(hours))}</span>}
     </button>
   );
 }
@@ -186,7 +188,7 @@ export function LogDetails({ ctx, issue, date }: { ctx: PopupCtx; issue: Issue; 
   const parts = splitHours(hours, s.rules.maxPerEntry);
   const dayTotal = round2((hoursByDay(recent).get(day) ?? 0) + hours);
   const canSave = hours > 0 && open.includes(day) && !saving;
-  const dayLabel = (d: string): string => (d === today ? 'Сьогодні' : d === addDays(today, -1) ? 'Вчора' : formatDayShort(d));
+  const dayLabel = (d: string): string => (d === today ? tr('Сьогодні') : d === addDays(today, -1) ? tr('Вчора') : formatDayShort(d));
 
   const save = async (): Promise<void> => {
     if (!canSave) return;
@@ -201,7 +203,7 @@ export function LogDetails({ ctx, issue, date }: { ctx: PopupCtx; issue: Issue; 
       await ctx.reload(false);
       ctx.go.overview();
       toast({
-        text: `Залоговано ${formatHours(hours)} год на #${issue.id}`,
+        text: tr('Залоговано {0} год на #{1}', formatHours(hours), issue.id),
         duration: s.form.undoSeconds * 1000,
         undo: async () => {
           await deleteEntries(s, created.map((c) => c.id));
@@ -217,21 +219,21 @@ export function LogDetails({ ctx, issue, date }: { ctx: PopupCtx; issue: Issue; 
 
   return (
     <>
-      <ScreenHeader title="Скільки і що робив?" onBack={() => ctx.go.pick(date)} />
+      <ScreenHeader title={tr('Скільки і що робив?')} onBack={() => ctx.go.pick(date)} />
       <div className="scroll-thin flex grow flex-col gap-4 overflow-y-auto px-4 pb-4">
-        <button type="button" onClick={() => ctx.go.pick(date)} className="rounded-2xl bg-card px-3.5 py-3 text-left hover:bg-hover cursor-pointer" title="Змінити задачу">
+        <button type="button" onClick={() => ctx.go.pick(date)} className="rounded-2xl bg-card px-3.5 py-3 text-left hover:bg-hover cursor-pointer" title={tr('Змінити задачу')}>
           <div className="truncate text-[13px] font-semibold">{issue.subject}</div>
-          <div className="truncate text-[12px] text-muted">#{issue.id} · {issue.project.name} · змінити</div>
+          <div className="truncate text-[12px] text-muted">{trx('#{0} · {1} · змінити', issue.id, issue.project.name)}</div>
         </button>
 
         <div className="flex flex-col items-center gap-3">
           <div className="flex items-center gap-4">
-            <RoundBtn label="Менше" onClick={() => setH(hours - s.form.step)}><Minus size={20} /></RoundBtn>
+            <RoundBtn label={tr('Менше')} onClick={() => setH(hours - s.form.step)}><Minus size={20} /></RoundBtn>
             <div className="flex items-baseline gap-1">
               <input
                 value={hoursText}
                 inputMode="decimal"
-                aria-label="Години"
+                aria-label={tr('Години')}
                 onChange={(e) => {
                   setHoursText(e.target.value);
                   const n = Number(e.target.value.replace(',', '.'));
@@ -240,9 +242,9 @@ export function LogDetails({ ctx, issue, date }: { ctx: PopupCtx; issue: Issue; 
                 onBlur={() => setHoursText(formatHours(hours))}
                 className="w-[92px] border-0 bg-transparent text-center text-[44px] font-bold leading-none tabular-nums outline-none"
               />
-              <span className="text-[15px] text-muted">год</span>
+              <span className="text-[15px] text-muted">{tr('год')}</span>
             </div>
-            <RoundBtn label="Більше" onClick={() => setH(hours + s.form.step)}><Plus size={20} /></RoundBtn>
+            <RoundBtn label={tr('Більше')} onClick={() => setH(hours + s.form.step)}><Plus size={20} /></RoundBtn>
           </div>
           <div className="flex gap-1.5">
             {quick.map((h) => (
@@ -255,19 +257,17 @@ export function LogDetails({ ctx, issue, date }: { ctx: PopupCtx; issue: Issue; 
             ))}
           </div>
           {parts.length > 1 && (
-            <div className="anim-expand rounded-xl bg-warn-bg px-3 py-1.5 text-[12px] text-warn">
-              Максимум {formatHours(s.rules.maxPerEntry)} год за запис — збережу як {parts.map(formatHours).join(' + ')}
-            </div>
+            <div className="anim-expand rounded-xl bg-warn-bg px-3 py-1.5 text-[12px] text-warn">{trx('Максимум {0} год за запис — збережу як {1}', formatHours(s.rules.maxPerEntry), parts.map(formatHours).join(' + '))}</div>
           )}
         </div>
 
         <label className="flex flex-col gap-1.5">
-          <span className="text-[13px] font-semibold">Що робив?</span>
+          <span className="text-[13px] font-semibold">{tr('Що робив?')}</span>
           <textarea
             value={comment}
             onChange={(e) => setComment(e.target.value)}
             rows={3}
-            placeholder="Коротко про роботу"
+            placeholder={tr('Коротко про роботу')}
             className="resize-none rounded-2xl border-0 bg-card px-3.5 py-3 text-[13px] outline-none ring-1 ring-line transition-shadow duration-200 placeholder:text-muted/70 focus:ring-4 focus:ring-accent/20"
             onKeyDown={(e) => {
               if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) void save();
@@ -276,7 +276,7 @@ export function LogDetails({ ctx, issue, date }: { ctx: PopupCtx; issue: Issue; 
         </label>
 
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-[12px] text-muted">
-          <div className="flex gap-1" role="radiogroup" aria-label="Дата">
+          <div className="flex gap-1" role="radiogroup" aria-label={tr('Дата')}>
             {open.map((d) => (
               <button
                 key={d} type="button" role="radio" aria-checked={day === d} onClick={() => setDay(d)}
@@ -288,7 +288,7 @@ export function LogDetails({ ctx, issue, date }: { ctx: PopupCtx; issue: Issue; 
           </div>
           {activities.length > 0 && (
             <select
-              aria-label="Активність"
+              aria-label={tr('Активність')}
               value={String(activityId) /* список показується лише після вибору активності за замовчуванням */}
               onChange={(e) => setActivityId(Number(e.target.value))}
               className="h-7 max-w-[150px] rounded-full border-0 bg-transparent px-2 text-[12px] font-semibold text-muted hover:bg-hover cursor-pointer"
@@ -301,12 +301,10 @@ export function LogDetails({ ctx, issue, date }: { ctx: PopupCtx; issue: Issue; 
         {error && <div role="alert" className="anim-expand rounded-xl bg-bad-bg px-3.5 py-2.5 text-[13px] text-bad">{error}</div>}
       </div>
       <Footer>
-        <span className="grow text-[13px] text-muted">
-          {dayLabel(day)} стане <b className={cx(dayTotal > s.normHours ? 'text-warn' : 'text-fg')}>{formatHours(dayTotal)}</b> / {formatHours(s.normHours)}
+        <span className="grow text-[13px] text-muted">{trx('{0} стане', dayLabel(day))}{' '}<b className={cx(dayTotal > s.normHours ? 'text-warn' : 'text-fg')}>{formatHours(dayTotal)}</b> / {formatHours(s.normHours)}
         </span>
         <Button variant="primary" disabled={!canSave} onClick={() => void save()}>
-          {saving ? <Spinner size={14} /> : null}Зберегти
-        </Button>
+          {saving ? <Spinner size={14} /> : null}{tr('Зберегти')}</Button>
       </Footer>
     </>
   );

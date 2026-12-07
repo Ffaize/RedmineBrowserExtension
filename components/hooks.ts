@@ -1,11 +1,16 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { OkMarks, Settings } from '../lib/settings';
 import { loadOkMarks, loadSettings, onStorageChanged } from '../lib/storage';
+import { getLang } from '../lib/i18n';
 
 /** Налаштування з автооновленням при зміні storage. */
 export function useSettings(): { settings: Settings | null; reload: () => Promise<void> } {
   const [settings, setSettings] = useState<Settings | null>(null);
-  const reload = useCallback(async () => setSettings(await loadSettings()), []);
+  const reload = useCallback(async () => {
+    const s = await loadSettings();
+    document.documentElement.lang = getLang();
+    setSettings(s);
+  }, []);
   useEffect(() => {
     void reload();
     return onStorageChanged((keys) => {

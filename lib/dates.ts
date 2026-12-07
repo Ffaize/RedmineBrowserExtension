@@ -2,6 +2,7 @@
  * Робота з датами у форматі ISO `YYYY-MM-DD` у локальному часі.
  * Тиждень починається з понеділка. Індекс дня тижня: 0 = Пн … 6 = Нд.
  */
+import { getLang } from './i18n';
 
 export type ISODate = string;
 /** `YYYY-MM` */
@@ -146,21 +147,40 @@ export function endOfDay(iso: ISODate): Date {
   return parseISO(addDays(iso, 1));
 }
 
-const WD_SHORT = ['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'нд'] as const;
-const MONTHS = [
-  'Січень', 'Лютий', 'Березень', 'Квітень', 'Травень', 'Червень',
-  'Липень', 'Серпень', 'Вересень', 'Жовтень', 'Листопад', 'Грудень',
-] as const;
-const MONTHS_GEN = [
-  'січ.', 'лют.', 'бер.', 'квіт.', 'трав.', 'черв.',
-  'лип.', 'серп.', 'вер.', 'жовт.', 'лист.', 'груд.',
-] as const;
+const WD_SHORT = {
+  uk: ['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'нд'],
+  en: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
+} as const;
+const MONTHS = {
+  uk: [
+    'Січень', 'Лютий', 'Березень', 'Квітень', 'Травень', 'Червень',
+    'Липень', 'Серпень', 'Вересень', 'Жовтень', 'Листопад', 'Грудень',
+  ],
+  en: [
+    'January', 'February', 'March', 'April', 'May', 'June',
+    'July', 'August', 'September', 'October', 'November', 'December',
+  ],
+} as const;
+const MONTHS_GEN = {
+  uk: [
+    'січ.', 'лют.', 'бер.', 'квіт.', 'трав.', 'черв.',
+    'лип.', 'серп.', 'вер.', 'жовт.', 'лист.', 'груд.',
+  ],
+  en: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
+} as const;
+const WD_LABELS = {
+  uk: ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Нд'],
+  en: ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'],
+} as const;
 
 export function weekdayShort(iso: ISODate): string {
-  return WD_SHORT[weekdayIndex(iso)] ?? '';
+  return WD_SHORT[getLang()][weekdayIndex(iso)] ?? '';
 }
 
-export const WEEKDAY_LABELS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Нд'] as const;
+/** Короткі назви днів Пн..Нд поточною мовою. */
+export function weekdayLabels(): readonly string[] {
+  return WD_LABELS[getLang()];
+}
 
 /** `30.11` */
 export function formatDM(iso: ISODate): string {
@@ -180,11 +200,11 @@ export function formatDayShort(iso: ISODate): string {
 /** `чт, 3 груд.` */
 export function formatDayHuman(iso: ISODate): string {
   const m = Number(iso.slice(5, 7)) - 1;
-  return `${weekdayShort(iso)}, ${Number(iso.slice(8, 10))} ${MONTHS_GEN[m] ?? ''}`;
+  return `${weekdayShort(iso)}, ${Number(iso.slice(8, 10))} ${MONTHS_GEN[getLang()][m] ?? ''}`;
 }
 
 export function monthName(key: MonthKey): string {
-  return MONTHS[Number(key.slice(5, 7)) - 1] ?? '';
+  return MONTHS[getLang()][Number(key.slice(5, 7)) - 1] ?? '';
 }
 
 /** `Грудень 2026` */

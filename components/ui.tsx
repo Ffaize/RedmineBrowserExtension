@@ -1,4 +1,5 @@
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactElement, ReactNode } from 'react';
+import { tr } from '../lib/i18n';
 
 export function cx(...parts: (string | false | null | undefined)[]): string {
   return parts.filter(Boolean).join(' ');
@@ -78,7 +79,7 @@ export function Spinner({ size = 16 }: { size?: number }): ReactElement {
   return (
     <span
       role="status"
-      aria-label="Завантаження"
+      aria-label={tr('Завантаження')}
       className="inline-block animate-spin rounded-full border-2 border-current border-t-transparent opacity-70"
       style={{ width: size, height: size }}
     />

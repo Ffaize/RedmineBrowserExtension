@@ -9,6 +9,7 @@ import type {
   TimeEntryCreateResponse, Tracker, TrackersResponse, VersionsResponse,
 } from '../types/redmine';
 import type { ISODate } from './dates';
+import { tr } from './i18n';
 
 export type RedmineErrorKind =
   | 'notConfigured' | 'auth' | 'forbidden' | 'notFound' | 'network' | 'validation' | 'http';
@@ -29,44 +30,44 @@ export class RedmineError extends Error {
 
 export class NotConfiguredError extends RedmineError {
   constructor() {
-    super('notConfigured', 'Розширення не налаштовано: вкажіть адресу Redmine і API-ключ');
+    super('notConfigured', tr('Розширення не налаштовано: вкажіть адресу Redmine і API-ключ'));
   }
 }
 
 export class AuthError extends RedmineError {
   constructor() {
-    super('auth', 'Невірний API-ключ', 401);
+    super('auth', tr('Невірний API-ключ'), 401);
   }
 }
 
 export class ForbiddenError extends RedmineError {
   constructor() {
-    super('forbidden', 'Немає доступу або REST API вимкнено', 403);
+    super('forbidden', tr('Немає доступу або REST API вимкнено'), 403);
   }
 }
 
 export class NotFoundError extends RedmineError {
-  constructor(what = 'Ресурс') {
-    super('notFound', `${what} не знайдено (404)`, 404);
+  constructor(what = tr('Ресурс')) {
+    super('notFound', tr('{0} не знайдено (404)', what), 404);
   }
 }
 
 export class NetworkError extends RedmineError {
   constructor(cause?: string) {
-    super('network', `Немає з'єднання з Redmine${cause ? `: ${cause}` : ''}`);
+    super('network', tr('Немає з\'єднання з Redmine{0}', cause ? `: ${cause}` : ''));
   }
 }
 
 export class ValidationError extends RedmineError {
   constructor(details: string[]) {
-    super('validation', details.length ? details.join('; ') : 'Redmine відхилив запис', 422, details);
+    super('validation', details.length ? details.join('; ') : tr('Redmine відхилив запис'), 422, details);
   }
 }
 
 export function errorMessage(e: unknown): string {
   if (e instanceof RedmineError) return e.message;
   if (e instanceof Error) return e.message;
-  return 'Невідома помилка';
+  return tr('Невідома помилка');
 }
 
 export type FetchFn = (input: string, init?: RequestInit) => Promise<Response>;
@@ -132,14 +133,14 @@ export class RedmineClient {
       }
       throw new ValidationError(details);
     }
-    if (!res.ok) throw new RedmineError('http', `Помилка Redmine: HTTP ${res.status}`, res.status);
+    if (!res.ok) throw new RedmineError('http', tr('Помилка Redmine: HTTP {0}', res.status), res.status);
     if (res.status === 204) return undefined as T;
     const text = await res.text();
     if (text.trim() === '') return undefined as T;
     try {
       return JSON.parse(text) as T;
     } catch {
-      throw new RedmineError('http', 'Redmine повернув не JSON — перевірте адресу');
+      throw new RedmineError('http', tr('Redmine повернув не JSON — перевірте адресу'));
     }
   }
 
@@ -170,7 +171,7 @@ export class RedmineClient {
   }
 
   async deleteTimeEntry(id: number): Promise<void> {
-    await this.request<undefined>('DELETE', `/time_entries/${id}.json`, undefined, 'Запис');
+    await this.request<undefined>('DELETE', `/time_entries/${id}.json`, undefined, tr('Запис'));
   }
 
   async activities(): Promise<Activity[]> {
@@ -184,7 +185,7 @@ export class RedmineClient {
   }
 
   async issue(id: number): Promise<Issue> {
-    const r = await this.request<IssueResponse>('GET', `/issues/${id}.json`, undefined, `Задачу #${id}`);
+    const r = await this.request<IssueResponse>('GET', `/issues/${id}.json`, undefined, tr('Задачу #{0}', id));
     return r.issue;
   }
 
@@ -221,7 +222,7 @@ export class RedmineClient {
   }
 
   async updateIssue(id: number, update: IssueUpdate): Promise<void> {
-    await this.request<undefined>('PUT', `/issues/${id}.json`, { issue: update }, `Задачу #${id}`);
+    await this.request<undefined>('PUT', `/issues/${id}.json`, { issue: update }, tr('Задачу #{0}', id));
   }
 
   async issueStatuses(): Promise<IssueStatus[]> {
@@ -241,7 +242,7 @@ export class RedmineClient {
     for (;;) {
       const q = new URLSearchParams({ limit: String(PAGE), offset: String(offset) });
       const r = await this.request<MembershipsResponse>(
-        'GET', `/projects/${encodeURIComponent(String(projectId))}/memberships.json?${q}`, undefined, 'Проєкт',
+        'GET', `/projects/${encodeURIComponent(String(projectId))}/memberships.json?${q}`, undefined, tr('Проєкт'),
       );
       for (const m of r.memberships) if (m.user) out.push(m.user);
       offset += r.memberships.length;
@@ -252,7 +253,7 @@ export class RedmineClient {
 
   async projectVersions(projectId: string): Promise<RedmineVersion[]> {
     const r = await this.request<VersionsResponse>(
-      'GET', `/projects/${encodeURIComponent(projectId)}/versions.json`, undefined, 'Проєкт',
+      'GET', `/projects/${encodeURIComponent(projectId)}/versions.json`, undefined, tr('Проєкт'),
     );
     return r.versions;
   }

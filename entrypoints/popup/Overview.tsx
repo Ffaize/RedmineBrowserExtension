@@ -15,6 +15,8 @@ import { hoursByDay, monthWeeks, periodKpis, streak } from '../../lib/stats';
 import { setOkMark } from '../../lib/storage';
 import { TopTabs } from './parts';
 import type { PopupCtx } from './types';
+import { tr } from '../../lib/i18n';
+import { trx } from '../../components/trx';
 
 export default function Overview({ ctx }: { ctx: PopupCtx }): ReactElement {
   const { settings: s, okMarks, recent, monthEntries, month } = ctx;
@@ -61,7 +63,7 @@ export default function Overview({ ctx }: { ctx: PopupCtx }): ReactElement {
     for (const d of a.days) await setOkMark(d.date, reason);
     await sendMessage({ type: 'refreshBadge' });
     toast({
-      text: `Позначено «${reason}» · ${a.days.map((d) => formatDM(d.date)).join(', ')}`,
+      text: tr('Позначено «{0}» · {1}', reason, a.days.map((d) => formatDM(d.date)).join(', ')),
       undo: async () => {
         for (const d of a.days) await setOkMark(d.date, null);
         await sendMessage({ type: 'refreshBadge' });
@@ -78,16 +80,16 @@ export default function Overview({ ctx }: { ctx: PopupCtx }): ReactElement {
         {ctx.sprint && (
           <span
             className="rounded-full bg-chip px-2 py-0.5 text-[11px] font-semibold text-muted"
-            title={`Спринт ${ctx.sprint.sprint.number} · день ${ctx.sprint.workdayIndex} з ${ctx.sprint.workdayTotal}${ctx.sprint.release ? ` · реліз ${formatDM(ctx.sprint.release)}` : ''}`}
+            title={tr('Спринт {0} · день {1} з {2}{3}', ctx.sprint.sprint.number, ctx.sprint.workdayIndex, ctx.sprint.workdayTotal, ctx.sprint.release ? tr(' · реліз {0}', formatDM(ctx.sprint.release)) : '')}
           >
             S{ctx.sprint.sprint.number}{ctx.sprint.version ? ` · ${ctx.sprint.version.name}` : ''}
           </span>
         )}
-        {st > 0 && <span className="text-[12px] font-semibold" title={`Стрік: ${st} робочих днів з нормою`}>🔥{st}</span>}
+        {st > 0 && <span className="text-[12px] font-semibold" title={tr('Стрік: {0} робочих днів з нормою', st)}>🔥{st}</span>}
         <span className="grow" />
         {ctx.refreshing && <Refresh size={14} className="animate-spin text-muted" />}
         <AlertsBell alerts={alerts} reasons={s.alerts.okReasons} onAdd={(d) => ctx.go.pick(d)} onOk={markOk} />
-        <IconButton label="Дашборд" onClick={() => void browser.tabs.create({ url: browser.runtime.getURL('/dashboard.html') })}>
+        <IconButton label={tr('Дашборд')} onClick={() => void browser.tabs.create({ url: browser.runtime.getURL('/dashboard.html') })}>
           <Chart size={17} />
         </IconButton>
         <MoreMenu ctx={ctx} />
@@ -98,7 +100,7 @@ export default function Overview({ ctx }: { ctx: PopupCtx }): ReactElement {
         <div className="anim-rise rounded-2xl bg-card px-4 py-3.5">
           <div className="flex items-baseline gap-1.5">
             <span className="text-[34px] font-bold leading-none tracking-[-0.02em] tabular-nums">{formatHours(todayHours)}</span>
-            <span className="text-[15px] text-muted">/ {formatHours(workday ? s.normHours : 0)} год сьогодні</span>
+            <span className="text-[15px] text-muted">{trx('/ {0} год сьогодні', formatHours(workday ? s.normHours : 0))}</span>
           </div>
           {workday && (
             <>
@@ -110,8 +112,8 @@ export default function Overview({ ctx }: { ctx: PopupCtx }): ReactElement {
               </div>
               <div className="mt-2 text-[12px] text-muted">
                 {todayHours >= s.normHours
-                  ? <span className="text-good">Норму на сьогодні виконано ✓</span>
-                  : `Ще ${formatHours(s.normHours - todayHours)} год до норми`}
+                  ? <span className="text-good">{tr('Норму на сьогодні виконано ✓')}</span>
+                  : tr('Ще {0} год до норми', formatHours(s.normHours - todayHours))}
               </div>
             </>
           )}
@@ -119,23 +121,22 @@ export default function Overview({ ctx }: { ctx: PopupCtx }): ReactElement {
 
         {/* Місяць */}
         <div className="flex items-center gap-1">
-          <IconButton label="Попередній місяць" onClick={() => ctx.setMonth(addMonths(month, -1))}><ChevronLeft /></IconButton>
+          <IconButton label={tr('Попередній місяць')} onClick={() => ctx.setMonth(addMonths(month, -1))}><ChevronLeft /></IconButton>
           <span className="text-[14px] font-semibold">{monthTitle(month)}</span>
-          <IconButton label="Наступний місяць" disabled={isCurrentMonth} className="disabled:opacity-30" onClick={() => ctx.setMonth(addMonths(month, 1))}>
+          <IconButton label={tr('Наступний місяць')} disabled={isCurrentMonth} className="disabled:opacity-30" onClick={() => ctx.setMonth(addMonths(month, 1))}>
             <ChevronRight />
           </IconButton>
           <span className="grow" />
           {kpi && (
             <span className="text-[13px] text-muted">
-              <b className="text-fg">{formatHours(kpi.total)}</b> / {formatHours(kpi.norm)} год
-            </span>
+              <b className="text-fg">{formatHours(kpi.total)}</b>{' '}{trx('/ {0} год', formatHours(kpi.norm))}</span>
           )}
         </div>
 
         {!weeks ? (
           <div className="rounded-2xl bg-card p-4"><SkeletonRows rows={5} /></div>
         ) : weeks.length === 0 ? (
-          <div className="rounded-2xl bg-card p-6 text-center text-[13px] text-muted">Цей місяць ще не почався</div>
+          <div className="rounded-2xl bg-card p-6 text-center text-[13px] text-muted">{tr('Цей місяць ще не почався')}</div>
         ) : (
           weeks.map((w, i) => (
             <WeekCard
@@ -145,14 +146,14 @@ export default function Overview({ ctx }: { ctx: PopupCtx }): ReactElement {
           ))
         )}
         {weeks && monthEntries && monthEntries.length === 0 && !isCurrentMonth && (
-          <div className="text-center text-[12px] text-muted">За цей місяць записів немає</div>
+          <div className="text-center text-[12px] text-muted">{tr('За цей місяць записів немає')}</div>
         )}
       </div>
 
       {/* Дії */}
       <div className="flex shrink-0 gap-2 bg-gradient-to-t from-bg from-60% to-transparent px-4 pt-2 pb-3.5">
-        <Button size="lg" className="flex-1" onClick={ctx.go.meetings}><Users size={16} />Мітинги</Button>
-        <Button size="lg" variant="primary" className="flex-[1.4]" onClick={() => ctx.go.pick()}><Plus size={16} />Залогувати</Button>
+        <Button size="lg" className="flex-1" onClick={ctx.go.meetings}><Users size={16} />{tr('Мітинги')}</Button>
+        <Button size="lg" variant="primary" className="flex-[1.4]" onClick={() => ctx.go.pick()}><Plus size={16} />{tr('Залогувати')}</Button>
       </div>
     </>
   );
@@ -191,7 +192,7 @@ function AlertsBell({
   return (
     // Без relative: панель позиціонується від шапки й займає всю ширину popup
     <div ref={ref}>
-      <IconButton label="Сповіщення" aria-expanded={open} className="relative" onClick={() => setOpen(!open)}>
+      <IconButton label={tr('Сповіщення')} aria-expanded={open} className="relative" onClick={() => setOpen(!open)}>
         <Bell size={17} className={cx(top?.level === 'critical' && 'anim-ring')} />
         {top && (
           <span
@@ -204,16 +205,16 @@ function AlertsBell({
         )}
       </IconButton>
       {open && (
-        <div role="dialog" aria-label="Сповіщення" className="anim-pop absolute inset-x-3 top-12 z-40 overflow-hidden rounded-2xl bg-card shadow-xl ring-1 ring-line">
+        <div role="dialog" aria-label={tr('Сповіщення')} className="anim-pop absolute inset-x-3 top-12 z-40 overflow-hidden rounded-2xl bg-card shadow-xl ring-1 ring-line">
           <div className="flex items-center gap-2 border-b border-line px-3.5 py-2.5">
-            <span className="text-[14px] font-semibold">Сповіщення</span>
+            <span className="text-[14px] font-semibold">{tr('Сповіщення')}</span>
             {top && <span className="rounded-full bg-chip px-1.5 py-px text-[11px] font-semibold text-muted">{alerts.length}</span>}
           </div>
           {alerts.length === 0 ? (
             <div className="flex flex-col items-center gap-2 px-4 py-6 text-center">
               <span className="anim-pop flex h-10 w-10 items-center justify-center rounded-full bg-good-bg text-good"><Check size={20} /></span>
-              <div className="text-[14px] font-semibold">Усе залоговано</div>
-              <div className="text-[12px] text-muted">Нестач немає — дозалоговувати нічого не треба</div>
+              <div className="text-[14px] font-semibold">{tr('Усе залоговано')}</div>
+              <div className="text-[12px] text-muted">{tr('Нестач немає — дозалоговувати нічого не треба')}</div>
             </div>
           ) : (
             <div className="scroll-thin flex max-h-[360px] flex-col overflow-y-auto py-1">
@@ -237,10 +238,9 @@ function AlertsBell({
                     {isOpen && (
                       <div className="anim-expand flex flex-col gap-2 px-2.5 pb-2.5 pl-7">
                         <Button size="sm" variant="primary" className="self-start" onClick={() => { setOpen(false); onAdd((a.days[0] as DayGap).date); }}>
-                          <Plus size={14} />Дозалогувати
-                        </Button>
+                          <Plus size={14} />{tr('Дозалогувати')}</Button>
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="text-[12px] text-muted">Це норм:</span>
+                          <span className="text-[12px] text-muted">{tr('Це норм:')}</span>
                           {reasons.map((r) => (
                             <button
                               key={r} type="button"
@@ -269,18 +269,15 @@ function MoreMenu({ ctx }: { ctx: PopupCtx }): ReactElement {
   const item = 'flex w-full items-center gap-2.5 px-3 py-2 text-left text-[13px] hover:bg-hover cursor-pointer';
   return (
     <div ref={ref} className="relative">
-      <IconButton label="Ще" aria-expanded={open} onClick={() => setOpen(!open)}><Dots size={18} /></IconButton>
+      <IconButton label={tr('Ще')} aria-expanded={open} onClick={() => setOpen(!open)}><Dots size={18} /></IconButton>
       {open && (
         <div role="menu" className="anim-pop absolute right-0 top-9 z-40 w-[220px] overflow-hidden rounded-2xl bg-card py-1 shadow-xl ring-1 ring-line">
           <button type="button" role="menuitem" className={item} onClick={() => { setOpen(false); void ctx.reload(true).then(() => sendMessage({ type: 'refreshBadge' })); }}>
-            <Refresh size={15} />Оновити дані
-          </button>
+            <Refresh size={15} />{tr('Оновити дані')}</button>
           <button type="button" role="menuitem" className={item} onClick={() => { setOpen(false); ctx.go.copy(); }}>
-            <Copy size={15} />Скопіювати вчорашній день
-          </button>
+            <Copy size={15} />{tr('Скопіювати вчорашній день')}</button>
           <button type="button" role="menuitem" className={item} onClick={() => { setOpen(false); openOptions(); }}>
-            <Gear size={15} />Налаштування
-          </button>
+            <Gear size={15} />{tr('Налаштування')}</button>
         </div>
       )}
     </div>
