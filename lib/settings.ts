@@ -1,6 +1,6 @@
 /** Тип налаштувань і дефолти (чисті дані, без browser API). */
 import { DEFAULT_RULES, type LogRules } from './rules';
-import { DEFAULT_SCHEDULE, DEFAULT_VERSIONS, type SprintSchedule, type VersionDef } from './sprints';
+import { DEFAULT_SCHEDULE, DEFAULT_VERSION_RULE, ruleFromVersions, type SprintSchedule, type VersionDef, type VersionRule } from './sprints';
 import { DEFAULT_QUICK_TASKS, type QuickTask } from './quickTasks';
 import type { ISODate } from './dates';
 import { DEFAULT_ACTIONS, normalizeActions, type TaskAction } from './taskActions';
@@ -44,7 +44,8 @@ export interface Settings {
   sprints: {
     source: 'manual' | 'redmine';
     schedule: SprintSchedule;
-    versions: VersionDef[];
+    /** Правило версій (вручну); з Redmine — запасний варіант */
+    versionRule: VersionRule;
     /** Проєкт у Redmine для версій (id або identifier) */
     redmineProject: string;
   };
@@ -109,7 +110,7 @@ export const DEFAULT_SETTINGS: Settings = {
   sprints: {
     source: 'manual',
     schedule: DEFAULT_SCHEDULE,
-    versions: DEFAULT_VERSIONS,
+    versionRule: DEFAULT_VERSION_RULE,
     redmineProject: '',
   },
   quickTasks: DEFAULT_QUICK_TASKS,
@@ -184,5 +185,18 @@ export function migrateSettings(raw: unknown): Settings {
   merged.gitlab.url = normalizeUrl(merged.gitlab.url);
   if (!['created_by_me', 'assigned_to_me', 'all'].includes(merged.gitlab.scope)) merged.gitlab.scope = 'created_by_me';
   merged.tasks.actions = normalizeActions(merged.tasks.actions);
+  migrateVersions(merged, raw);
   return merged;
+}
+
+/** Колишній ручний список версій (`sprints.versions`) → правило; сам список прибирається. */
+function migrateVersions(merged: Settings, raw: unknown): void {
+  const sp = merged.sprints as Settings['sprints'] & { versions?: unknown };
+  const legacy = sp.versions;
+  delete sp.versions;
+  const rawSp = isPlain(raw) && isPlain(raw.sprints) ? raw.sprints : {};
+  if ('versionRule' in rawSp || !Array.isArray(legacy)) return;
+  const rule = ruleFromVersions(legacy.filter((v): v is VersionDef => isPlain(v) && typeof v.name === 'string'
+    && typeof v.firstSprint === 'number' && typeof v.lastSprint === 'number'));
+  if (rule) sp.versionRule = rule;
 }

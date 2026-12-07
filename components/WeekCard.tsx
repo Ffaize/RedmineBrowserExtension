@@ -86,51 +86,62 @@ function DayRow({
   onEntry?: (e: TimeEntry) => void; onCopy?: () => void;
 }): ReactElement {
   const zero = day.workday && day.hours === 0 && !day.ok;
+  // Вихідний без логів — не нестача: спокійна лінія з галочкою замість смуги
+  const rest = !day.workday && day.hours === 0;
   const normPct = day.norm > 0 ? Math.min(100, (day.norm / scale) * 100) : null;
   return (
     <div
       className={cx('group flex h-7 items-center gap-2.5 rounded-lg px-1.5 -mx-1.5 transition-colors duration-200', onClick && 'cursor-pointer hover:bg-hover')}
       onClick={onClick}
-      title={onClick ? 'Залогувати на цей день' : undefined}
+      title={onClick ? (rest ? 'Вихідний · можна залогувати' : 'Залогувати на цей день') : rest ? 'Вихідний' : undefined}
     >
       <span className={cx('w-[54px] shrink-0 text-[12px]', isToday ? 'font-semibold text-fg' : 'text-muted', !day.workday && 'opacity-70')}>
         {isToday ? 'сьогодні' : formatDayShort(day.date)}
       </span>
-      <span className={cx('w-8 shrink-0 text-right text-[13px] font-semibold tabular-nums', zero && !isToday ? 'text-bad' : 'text-fg')}>
-        {formatHours(day.hours)}
+      <span className={cx('w-8 shrink-0 text-right text-[13px] font-semibold tabular-nums', rest ? 'text-muted opacity-60' : zero && !isToday ? 'text-bad' : 'text-fg')}>
+        {rest ? '—' : formatHours(day.hours)}
       </span>
-      <div className="relative flex h-2 grow gap-[2px] overflow-visible rounded-full bg-track">
-        <div className="anim-bar flex h-full w-full gap-[2px]">
-          {day.entries.map((e, i) => (
-            <span
-              key={e.id}
-              className={cx(
-                'h-full origin-center transition-[width,filter,transform] duration-300 first:rounded-l-full last:rounded-r-full hover:scale-y-[1.35] hover:brightness-125',
-                onEntry && 'cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-accent',
-              )}
-              style={{
-                width: `${(e.hours / scale) * 100}%`,
-                background: i % 2 === 0 ? 'var(--c-accent)' : 'var(--c-accent-2)',
-              }}
-              {...(onEntry ? {
-                role: 'button',
-                tabIndex: 0,
-                'aria-label': `Змінити запис: ${formatHours(e.hours)} год${e.issue ? ` #${e.issue.id}` : ''}`,
-                onClick: (ev: MouseEvent) => { ev.stopPropagation(); onEntry(e); },
-                onKeyDown: (ev: KeyboardEvent) => { if (ev.key === 'Enter') { ev.stopPropagation(); onEntry(e); } },
-              } : {})}
-              onMouseEnter={(ev) => {
-                const r = ev.currentTarget.getBoundingClientRect();
-                onHover({ entry: e, x: r.left + r.width / 2, y: r.top, editable: Boolean(onEntry) });
-              }}
-              onMouseLeave={() => onHover(null)}
-            />
-          ))}
+      {rest ? (
+        <div className="relative flex h-2 grow items-center" data-testid="rest-day">
+          <span className="h-px w-full bg-line" aria-hidden="true" />
+          <span className="absolute left-1/2 flex h-4 w-4 -translate-x-1/2 items-center justify-center rounded-full bg-card text-muted ring-1 ring-line" aria-hidden="true">
+            <Check size={9} />
+          </span>
         </div>
-        {normPct !== null && normPct < 100 && (
-          <span className="absolute -top-0.5 h-3.5 w-px bg-muted/60" style={{ left: `${normPct}%` }} aria-hidden="true" />
-        )}
-      </div>
+      ) : (
+        <div className="relative flex h-2 grow gap-[2px] overflow-visible rounded-full bg-track">
+          <div className="anim-bar flex h-full w-full gap-[2px]">
+            {day.entries.map((e, i) => (
+              <span
+                key={e.id}
+                className={cx(
+                  'h-full origin-center transition-[width,filter,transform] duration-300 first:rounded-l-full last:rounded-r-full hover:scale-y-[1.35] hover:brightness-125',
+                  onEntry && 'cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-accent',
+                )}
+                style={{
+                  width: `${(e.hours / scale) * 100}%`,
+                  background: i % 2 === 0 ? 'var(--c-accent)' : 'var(--c-accent-2)',
+                }}
+                {...(onEntry ? {
+                  role: 'button',
+                  tabIndex: 0,
+                  'aria-label': `Змінити запис: ${formatHours(e.hours)} год${e.issue ? ` #${e.issue.id}` : ''}`,
+                  onClick: (ev: MouseEvent) => { ev.stopPropagation(); onEntry(e); },
+                  onKeyDown: (ev: KeyboardEvent) => { if (ev.key === 'Enter') { ev.stopPropagation(); onEntry(e); } },
+                } : {})}
+                onMouseEnter={(ev) => {
+                  const r = ev.currentTarget.getBoundingClientRect();
+                  onHover({ entry: e, x: r.left + r.width / 2, y: r.top, editable: Boolean(onEntry) });
+                }}
+                onMouseLeave={() => onHover(null)}
+              />
+            ))}
+          </div>
+          {normPct !== null && normPct < 100 && (
+            <span className="absolute -top-0.5 h-3.5 w-px bg-muted/60" style={{ left: `${normPct}%` }} aria-hidden="true" />
+          )}
+        </div>
+      )}
       {onCopy && (
         <span className="flex w-5 shrink-0 justify-center">
           {day.entries.length > 0 && (

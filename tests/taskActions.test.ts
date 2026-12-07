@@ -198,11 +198,19 @@ describe('buildUpdate — поля і значення', () => {
     expect(p.update).toEqual({ assigned_to_id: 7, status_id: 5 });
   });
 
+  it('кастомне поле: часткова назва («Reviewer» → «Code Reviewer»), кілька кандидатів — не вгадує', () => {
+    const issue = { ...ISSUE, custom_fields: [{ id: 21, name: 'Code Reviewer', value: '' }, { id: 22, name: 'Server version', value: '' }, { id: 23, name: 'Locker version', value: '' }] };
+    const p = buildUpdate(issue, act([{ field: { kind: 'custom', name: 'Reviewer' }, value: { kind: 'me' } }]), ctx());
+    expect(p.update.custom_fields).toEqual([{ id: 21, value: '5' }]);
+    expect(() => buildUpdate(issue, act([{ field: { kind: 'custom', name: 'version' }, value: { kind: 'me' } }]), ctx())).toThrow('Поля задачі: Code Reviewer, Server version, Locker version');
+    expect(() => buildUpdate(issue, act([{ field: { kind: 'custom', name: '!!' }, value: { kind: 'me' } }]), ctx())).toThrow('немає поля');
+  });
+
   it('помилки: немає статусу / користувача / поля / % поза межами / MR у стандартне поле', () => {
     const run = (a: TaskAction): unknown => buildUpdate(ISSUE, a, ctx());
     expect(() => run(act([{ field: { kind: 'std', field: 'status' }, value: { kind: 'value', value: 'Done' } }]))).toThrow('Статус «Done» не знайдено');
     expect(() => run(act([{ field: { kind: 'custom', name: 'Reviewer' }, value: { kind: 'user', name: 'Хтось' } }]))).toThrow('Користувача «Хтось» немає серед учасників проєкту');
-    expect(() => run(act([{ field: { kind: 'custom', name: 'QA' }, value: { kind: 'me' } }], { name: 'Тест' }))).toThrow('У задачі #58666 немає поля «QA» — перевір екшен «Тест» у налаштуваннях');
+    expect(() => run(act([{ field: { kind: 'custom', name: 'QA' }, value: { kind: 'me' } }], { name: 'Тест' }))).toThrow('У задачі #58666 немає поля «QA» — перевір екшен «Тест» у налаштуваннях. Поля задачі: Reviewer, Developer, PR||MR');
     expect(() => run(act([{ field: { kind: 'std', field: 'doneRatio' }, value: { kind: 'value', value: '120' } }]))).toThrow('% виконання — число від 0 до 100');
     expect(() => run(act([{ field: { kind: 'std', field: 'notes' }, value: { kind: 'mrLinks' } }]))).toThrow(ActionError);
     expect(() => buildUpdate({ ...ISSUE, custom_fields: undefined }, act([{ field: { kind: 'custom', name: 'Reviewer' }, value: { kind: 'me' } }]), ctx())).toThrow('немає поля');

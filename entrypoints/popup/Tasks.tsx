@@ -2,8 +2,8 @@ import { useCallback, useEffect, useMemo, useState, type ReactElement } from 're
 import { browser } from 'wxt/browser';
 import type { Issue, IssueStatus } from '../../types/redmine';
 import { ACTION_ICON } from '../../components/actionIcons';
-import { Chat, Check, Search } from '../../components/icons';
-import { CenterState, SkeletonRows } from '../../components/States';
+import { Alert, Chat, Check, Search } from '../../components/icons';
+import { CenterState, EmptyState, SkeletonRows } from '../../components/States';
 import { usePinned, usePinnedIssues } from '../../components/hooks';
 import { PinButton } from '../../components/PinButton';
 import { StatusBadge } from '../../components/StatusBadge';
@@ -165,7 +165,9 @@ export default function Tasks({ ctx }: { ctx: PopupCtx }): ReactElement {
       <div className="scroll-thin flex grow flex-col gap-3 overflow-x-hidden overflow-y-auto px-4 pb-4">
         {!issues && !error && <div className="rounded-2xl bg-card p-4"><SkeletonRows rows={5} /></div>}
         {error !== null && !issues && (
-          <CenterState title={errorMessage(error)} text="Не вдалося завантажити таски"
+          <CenterState
+            icon={<span className="anim-pop flex h-12 w-12 items-center justify-center rounded-full bg-bad-bg text-bad"><Alert size={22} /></span>}
+            title={errorMessage(error)} text="Не вдалося завантажити таски"
             action={<Button variant="primary" onClick={() => void load(true)}>Повторити</Button>} />
         )}
         {issues && mineTotal === 0 && (
@@ -184,7 +186,7 @@ export default function Tasks({ ctx }: { ctx: PopupCtx }): ReactElement {
           </section>
         )}
 
-        {mineTotal > 0 && groups.length + pinnedList.length === 0 && <div className="py-6 text-center text-[13px] text-muted">Нічого не знайдено</div>}
+        {mineTotal > 0 && groups.length + pinnedList.length === 0 && <EmptyState icon={<Search size={18} />} title="Нічого не знайдено" text="Зміни запит або очисти пошук." />}
 
         {renderGroups(groups, true)}
 

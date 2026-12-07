@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactElement } from 'react';
-import { ChevronLeft, ChevronRight, Plus, Users } from '../../components/icons';
-import { SkeletonRows } from '../../components/States';
+import { Calendar, ChevronLeft, ChevronRight, Inbox, Plus, Users } from '../../components/icons';
+import { EmptyState, SkeletonRows } from '../../components/States';
 import { WeekCard } from '../../components/WeekCard';
 import { Button, IconButton, cx } from '../../components/ui';
 import { getIssuesByIds } from '../../lib/data';
@@ -94,7 +94,7 @@ export default function Overview({ ctx }: { ctx: PopupCtx }): ReactElement {
         {!weeks ? (
           <div className="rounded-2xl bg-card p-4"><SkeletonRows rows={5} /></div>
         ) : weeks.length === 0 ? (
-          <div className="rounded-2xl bg-card p-6 text-center text-[13px] text-muted">Цей місяць ще не почався</div>
+          <div className="rounded-2xl bg-card"><EmptyState icon={<Calendar size={20} />} title="Цей місяць ще не почався" text="Перший робочий день ще попереду — повернись трохи згодом." /></div>
         ) : (
           weeks.map((w, i) => (
             <WeekCard
@@ -105,7 +105,7 @@ export default function Overview({ ctx }: { ctx: PopupCtx }): ReactElement {
           ))
         )}
         {weeks && monthEntries && monthEntries.length === 0 && !isCurrentMonth && (
-          <div className="text-center text-[12px] text-muted">За цей місяць записів немає</div>
+          <EmptyState icon={<Inbox size={20} />} title="За цей місяць записів немає" text="Тут нічого не залоговано." className="py-3" />
         )}
       </div>
 

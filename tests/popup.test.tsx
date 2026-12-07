@@ -137,7 +137,8 @@ describe('popup — огляд (головне)', () => {
     const { user, f } = await openPopup();
     await cacheSet('activities', []);
     const before = f.calls.length;
-    await user.click(screen.getByRole('button', { name: 'Перезавантажити всі дані' }));
+    await user.click(screen.getByRole('button', { name: 'Ще' }));
+    await user.click(screen.getByRole('menuitem', { name: /Перезавантажити всі дані/ }));
     expect(await screen.findByText('Дані перезавантажено')).toBeTruthy();
     expect(f.calls.length).toBeGreaterThan(before);
     expect(await cacheGet('activities', 1e9)).toBeUndefined();
@@ -147,9 +148,13 @@ describe('popup — огляд (головне)', () => {
     expect(fakeBrowser.runtime.openOptionsPage).toHaveBeenCalled();
   });
 
-  it('іконка дашборду відкриває вкладку дашборду', async () => {
+  it('шапка: праворуч лише дзвіночок і ⋯; «Загальна статистика» з меню відкриває дашборд', async () => {
     const { user } = await openPopup();
-    await user.click(screen.getByRole('button', { name: 'Дашборд' }));
+    expect(screen.queryByRole('button', { name: 'Дашборд' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Перезавантажити всі дані' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Ще' }));
+    await user.click(screen.getByRole('menuitem', { name: /Загальна статистика/ }));
+    expect(screen.queryByRole('menu')).toBeNull();
     expect(fakeBrowser.tabs.create).toHaveBeenCalledWith({ url: 'chrome-extension://test/dashboard.html' });
   });
 });

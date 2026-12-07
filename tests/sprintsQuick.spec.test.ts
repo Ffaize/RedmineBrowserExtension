@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_SCHEDULE as S, DEFAULT_VERSIONS as V, sprintByNumber, sprintContext, sprintFor, stageFor, versionFor } from '../lib/sprints';
+import { DEFAULT_SCHEDULE as S, DEFAULT_VERSION_RULE, releaseDate, ruleVersions, sprintByNumber, sprintContext, sprintFor, stageFor, versionFor } from '../lib/sprints';
+import { addDays } from '../lib/dates';
 import {
   DEFAULT_QUICK_TASKS, describeTask, isVisible, missingFields, newQuickTaskId, rangeHours, renderSubject, type QuickTask,
 } from '../lib/quickTasks';
 import { WORKDAYS } from './helpers';
+
+const V = ruleVersions(DEFAULT_VERSION_RULE);
 
 describe('спринти — документ «Version Releases»', () => {
   it('межі спринтів 100–107 (вт–пн, 14 днів), S106–S107 у 2027', () => {
@@ -21,7 +24,7 @@ describe('спринти — документ «Version Releases»', () => {
 
   it('реліз — наступний день після останнього спринту версії', () => {
     for (const v of V) {
-      expect(sprintByNumber(v.lastSprint, S).end < (v.release ?? '')).toBe(true);
+      expect(releaseDate(v, S)).toBe(addDays(sprintByNumber(v.lastSprint, S).end, 1));
     }
     expect(sprintContext('2026-12-21', S, V, WORKDAYS).release).toBe('2026-12-22');
   });
@@ -30,8 +33,10 @@ describe('спринти — документ «Version Releases»', () => {
     expect(stageFor('2026-12-15', S, V)).toBe('stabilization');
     expect(stageFor('2027-01-25', S, V)).toBe('stabilization');
     expect(stageFor('2026-12-23', S, V)).toBe('development');
-    expect(versionFor(108, V)).toBeUndefined();
-    expect(stageFor('2027-02-10', S, V)).toBeUndefined();
+    // за правилом версії йдуть далі самі: S108 — 3.9.98
+    expect(versionFor(108, V)?.name).toBe('3.9.98');
+    expect(stageFor('2027-02-10', S, V)).toBe('development');
+    expect(stageFor('2027-02-10', S, [])).toBeUndefined();
   });
 
   it('день спринту: перший робочий день — 1; вихідні — номер попереднього робочого', () => {

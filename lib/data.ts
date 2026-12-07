@@ -6,7 +6,7 @@ import { isConfigured, type Settings } from './settings';
 import { addDays, addMonths, minDate, monthKey, monthStart, todayISO, type ISODate } from './dates';
 import { matchIssueBySubject } from './quickTasks';
 import { splitHours } from './rules';
-import { versionsFromRedmine, type VersionDef } from './sprints';
+import { ruleVersions, versionsFromRedmine, type VersionDef } from './sprints';
 import { GitLabClient, isGitLabConfigured, workedIssueIds } from './gitlab';
 import { mrsForIssue, summarize, type MrComments } from './mrComments';
 import { buildUpdate, needsMr, type ResolveContext, type TaskAction, type UpdatePlan } from './taskActions';
@@ -78,15 +78,16 @@ export async function getTrackers(s: Settings, force: Force = false): Promise<Tr
 
 /** Версії: з ручного розкладу або з Redmine (кеш на день, при помилці — ручні). */
 export async function getVersions(s: Settings, force: Force = false): Promise<VersionDef[]> {
-  if (s.sprints.source !== 'redmine' || !s.sprints.redmineProject) return s.sprints.versions;
+  const byRule = ruleVersions(s.sprints.versionRule);
+  if (s.sprints.source !== 'redmine' || !s.sprints.redmineProject) return byRule;
   try {
     const client = await getClient(s);
     const list = await cached(`versions:${s.sprints.redmineProject}`, DAY, force, () =>
       client.projectVersions(s.sprints.redmineProject));
     const v = versionsFromRedmine(list, s.sprints.schedule);
-    return v.length ? v : s.sprints.versions;
+    return v.length ? v : byRule;
   } catch {
-    return s.sprints.versions;
+    return byRule;
   }
 }
 

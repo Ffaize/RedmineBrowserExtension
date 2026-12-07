@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState, type ReactElement } from 'react';
 import { useToast } from '../../components/Toast';
 import { Button, Spinner, cx } from '../../components/ui';
-import { Check } from '../../components/icons';
+import { Check, Copy } from '../../components/icons';
+import { EmptyState } from '../../components/States';
 import { createEntries, deleteEntries, getIssuesByIds } from '../../lib/data';
 import { formatDayShort, todayISO } from '../../lib/dates';
 import { formatHours, parseHours, round2 } from '../../lib/format';
@@ -86,7 +87,7 @@ export default function CopyDay({ ctx }: { ctx: PopupCtx }): ReactElement {
       <ScreenHeader title="Копіювати день" sub={source ? `з ${formatDayShort(source)}` : undefined} onBack={ctx.go.overview} />
       <div className="scroll-thin flex grow flex-col gap-3 overflow-x-hidden overflow-y-auto px-4 pb-4">
         {!source ? (
-          <div className="py-8 text-center text-[13px] text-muted">Немає записів за останні дні</div>
+          <EmptyState icon={<Copy size={20} />} title="Немає записів за останні дні" text="Копіювати поки нічого — спершу залогуй хоча б один день." />
         ) : (
           <>
             <div className="overflow-hidden rounded-2xl bg-card">

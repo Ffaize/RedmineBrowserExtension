@@ -9,13 +9,15 @@ import Overview from '../entrypoints/popup/Overview';
 import type { MonthKey } from '../lib/dates';
 import { DEFAULT_QUICK_TASKS, type QuickTask } from '../lib/quickTasks';
 import type { Settings } from '../lib/settings';
-import { DEFAULT_SCHEDULE, DEFAULT_VERSIONS, sprintContext } from '../lib/sprints';
+import { DEFAULT_SCHEDULE, DEFAULT_VERSION_RULE, ruleVersions, sprintContext } from '../lib/sprints';
 import { loadMeta, loadOkMarks } from '../lib/storage';
 import { fakeBrowser } from './fakeBrowser';
 import { entry, WORKDAYS } from './helpers';
 import { issue, json, redmineServer, type Handler } from './fakeRedmine';
 import { CONFIGURED, freezeNow, posts, renderWithToast, withServer } from './dom';
 import { makeCtx } from './popupCtx';
+
+const DEFAULT_VERSIONS = ruleVersions(DEFAULT_VERSION_RULE);
 
 async function server(now: Date, extra: Record<string, Handler> = {}, settings: Settings = CONFIGURED, issues = [issue(100, 'Сторінка звітів')]) {
   freezeNow(now);

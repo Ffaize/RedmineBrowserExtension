@@ -25,8 +25,11 @@ describe('WeekCard', () => {
     const w = monthWeeks([], '2026-11', '2026-12-02', cfg, {}, at('2026-12-02'))[1]!;
     render(<WeekCard week={w} today="2026-12-02" />);
     const dayHours = screen.getAllByText('0').filter((el) => el.tagName === 'SPAN');
-    // вихідні без логів не показуються (lib/stats.ts:93) — лишаються пн–пт, усі червоні
+    // пн–пт без логів — червоні; вихідні без логів — «—» і лінія з галочкою, не червоні
     expect(dayHours.map((el) => el.className.includes('text-bad'))).toEqual([true, true, true, true, true]);
+    expect(screen.getAllByText('—').map((el) => el.className.includes('text-bad'))).toEqual([false, false]);
+    expect(screen.getAllByTestId('rest-day')).toHaveLength(2);
+    expect(screen.getAllByTitle('Вихідний')).toHaveLength(2);
     expect(screen.getAllByTitle(/День закрито · не вистачає 8 год/).length).toBeGreaterThan(0);
   });
 
@@ -145,6 +148,16 @@ describe('Toast', () => {
     await user.click(screen.getByRole('button', { name: 'Скасувати' }));
     expect(undo).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(screen.queryByText('Готово')).toBeNull());
+  });
+
+  it('хрестик закриває тост одразу, undo не викликається', async () => {
+    const undo = vi.fn(async () => undefined);
+    const user = userEvent.setup();
+    renderWithToast(<ToastButton undo={undo} duration={60_000} />);
+    await user.click(screen.getByText('show'));
+    await user.click(screen.getByRole('button', { name: 'Закрити' }));
+    expect(screen.queryByText('Готово')).toBeNull();
+    expect(undo).not.toHaveBeenCalled();
   });
 
   it('помилка в undo показується, а не ковтається', async () => {

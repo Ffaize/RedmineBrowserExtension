@@ -5,11 +5,13 @@ import { openOptions } from '../../components/States';
 import { useToast } from '../../components/Toast';
 import { Button, IconButton, cx } from '../../components/ui';
 import { computeAlerts, type Alert, type DayGap } from '../../lib/alerts';
+import { getMe, getMyTasks } from '../../lib/data';
 import { formatDM, todayISO } from '../../lib/dates';
 import { sendMessage } from '../../lib/messages';
 import { statsConfig } from '../../lib/notifications';
 import { hoursByDay, streak } from '../../lib/stats';
 import { cacheClear, setOkMark } from '../../lib/storage';
+import { splitByAssignee } from '../../lib/taskActions';
 import { TopTabs } from './parts';
 import type { PopupCtx } from './types';
 
@@ -62,28 +64,34 @@ export function PopupHeader({
     }
   };
 
+  // Лічильник тасок на вкладці видно завжди: на «Часі» — свій запит (з кешу тасок), на «Тасках» його дає сама вкладка
+  const [ownCount, setOwnCount] = useState<number | undefined>(undefined);
+  useEffect(() => {
+    if (tab === 'tasks') return;
+    Promise.all([getMyTasks(s), getMe(s)])
+      .then(([list, me]) => setOwnCount(splitByAssignee(list, me.id).mine.length))
+      .catch(() => undefined);
+  }, [tab, s, recent]); // recent змінюється після перезавантаження — підхоплюємо свіжий кеш
+
   const spinning = reloading || ctx.refreshing || busy;
   return (
-    <div className="relative mb-3 flex shrink-0 items-center gap-2 border-b border-line px-4 pt-3 pb-2.5">
-      <TopTabs tab={tab} ctx={ctx} tasksCount={tasksCount} />
+    // Праворуч лише дзвіночок і ⋯ — щоб чип спринту з версією влазив повністю
+    <div className="relative mb-3 flex shrink-0 items-center gap-1.5 border-b border-line px-4 pt-3 pb-2.5">
+      <TopTabs tab={tab} ctx={ctx} tasksCount={tab === 'tasks' ? tasksCount : ownCount} />
       {ctx.sprint && (
         <span
-          className="truncate rounded-full bg-chip px-2 py-0.5 text-[11px] font-semibold text-muted"
-          title={`Спринт ${ctx.sprint.sprint.number} · день ${ctx.sprint.workdayIndex} з ${ctx.sprint.workdayTotal}${ctx.sprint.release ? ` · реліз ${formatDM(ctx.sprint.release)}` : ''}`}
+          className="min-w-0 truncate whitespace-nowrap rounded-full bg-chip px-2 py-0.5 text-[11px] font-semibold text-muted"
+          title={`Спринт ${ctx.sprint.sprint.number}${ctx.sprint.version ? ` · версія ${ctx.sprint.version.name}` : ''} · день ${ctx.sprint.workdayIndex} з ${ctx.sprint.workdayTotal}${ctx.sprint.release ? ` · реліз ${formatDM(ctx.sprint.release)}` : ''}`}
         >
           S{ctx.sprint.sprint.number}{ctx.sprint.version ? ` · ${ctx.sprint.version.name}` : ''}
         </span>
       )}
-      {st > 0 && <span className="shrink-0 text-[12px] font-semibold" title={`Стрік: ${st} робочих днів з нормою`}>🔥{st}</span>}
       <span className="grow" />
-      <IconButton label="Перезавантажити всі дані" disabled={reloading} onClick={() => void reloadAll()}>
-        <Refresh size={16} className={cx(spinning && 'animate-spin')} />
-      </IconButton>
+      {/* Стрік — праворуч, біля дзвіночка */}
+      {st > 0 && <span className="shrink-0 text-[12px] font-semibold" title={`Стрік: ${st} робочих днів з нормою`}>🔥{st}</span>}
+      {spinning && <Refresh size={14} aria-label="Завантаження" className="shrink-0 animate-spin text-muted" />}
       <AlertsBell alerts={alerts} reasons={s.alerts.okReasons} onAdd={(d) => ctx.go.pick(d)} onOk={markOk} />
-      <IconButton label="Дашборд" onClick={() => void browser.tabs.create({ url: browser.runtime.getURL('/dashboard.html') })}>
-        <Chart size={17} />
-      </IconButton>
-      <MoreMenu ctx={ctx} tab={tab} />
+      <MoreMenu ctx={ctx} tab={tab} reloading={reloading} onReloadAll={() => void reloadAll()} />
     </div>
   );
 }
@@ -194,7 +202,9 @@ function AlertsBell({
   );
 }
 
-function MoreMenu({ ctx, tab }: { ctx: PopupCtx; tab: 'time' | 'tasks' }): ReactElement {
+function MoreMenu({ ctx, tab, reloading, onReloadAll }: {
+  ctx: PopupCtx; tab: 'time' | 'tasks'; reloading: boolean; onReloadAll: () => void;
+}): ReactElement {
   const { open, setOpen, ref } = usePopover();
   const item = 'flex w-full items-center gap-2.5 px-3 py-2 text-left text-[13px] hover:bg-hover cursor-pointer';
   return (
@@ -202,6 +212,12 @@ function MoreMenu({ ctx, tab }: { ctx: PopupCtx; tab: 'time' | 'tasks' }): React
       <IconButton label="Ще" aria-expanded={open} onClick={() => setOpen(!open)}><Dots size={18} /></IconButton>
       {open && (
         <div role="menu" className="anim-pop absolute right-0 top-9 z-40 w-[220px] overflow-hidden rounded-2xl bg-card py-1 shadow-xl ring-1 ring-line">
+          <button type="button" role="menuitem" className={cx(item, 'disabled:cursor-not-allowed disabled:opacity-50')} disabled={reloading} onClick={() => { setOpen(false); onReloadAll(); }}>
+            <Refresh size={15} />Перезавантажити всі дані
+          </button>
+          <button type="button" role="menuitem" className={item} onClick={() => { setOpen(false); void browser.tabs.create({ url: browser.runtime.getURL('/dashboard.html') }); }}>
+            <Chart size={15} />Загальна статистика
+          </button>
           <button type="button" role="menuitem" className={item} onClick={() => { setOpen(false); ctx.go.copy(); }}>
             <Copy size={15} />Скопіювати вчорашній день
           </button>

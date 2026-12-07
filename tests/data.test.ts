@@ -4,6 +4,7 @@ import {
   recentRange, resolveQuickIssue, searchIssues, updateEntry,
 } from '../lib/data';
 import { DEFAULT_SETTINGS, type Settings } from '../lib/settings';
+import { ruleVersions } from '../lib/sprints';
 import { NotConfiguredError, ValidationError } from '../lib/redmine';
 import { entry } from './helpers';
 import { fakeFetch, issue, json, redmineServer, type Handler } from './fakeRedmine';
@@ -188,7 +189,7 @@ describe('data: задачі', () => {
 
 describe('data: версії', () => {
   it('ручне джерело — версії з налаштувань', async () => {
-    expect(await getVersions(S)).toEqual(S.sprints.versions);
+    expect(await getVersions(S)).toEqual(ruleVersions(S.sprints.versionRule));
   });
 
   it('з Redmine — за due_date; помилка → ручні', async () => {
@@ -199,6 +200,6 @@ describe('data: версії', () => {
     ] }) });
     expect((await getVersions(s)).map((v) => [v.name, v.firstSprint, v.lastSprint])).toEqual([['3.9.96', 104, 104], ['3.9.97', 105, 107]]);
     setup({});
-    expect(await getVersions(s, true)).toEqual(S.sprints.versions);
+    expect(await getVersions(s, true)).toEqual(ruleVersions(S.sprints.versionRule));
   });
 });

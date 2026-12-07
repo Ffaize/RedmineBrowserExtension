@@ -56,16 +56,25 @@ describe('stats', () => {
     expect(streak(by, '2026-12-02', cfg, { '2026-11-30': { date: '2026-11-30', reason: 'Інше' } })).toBe(5);
   });
 
-  it('тижні місяця: новіші зверху, без майбутніх днів, вихідні лише з логами', () => {
+  it('тижні місяця: новіші зверху (і тижні, і дні), без майбутніх днів, вихідні завжди', () => {
     const list = [...entries, entry('2026-12-05', 1)];
-    const w = monthWeeks(list, '2026-12', '2026-12-05', cfg, {}, at('2026-12-05'));
-    expect(w).toHaveLength(1);
-    expect(w[0]!.days.map((d) => d.date)).toEqual([
-      '2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05',
+    const w = monthWeeks(list, '2026-12', '2026-12-07', cfg, {}, at('2026-12-07'));
+    expect(w.map((x) => x.from)).toEqual(['2026-12-07', '2026-12-01']);
+    expect(w[1]!.days.map((d) => d.date)).toEqual([
+      '2026-12-06', '2026-12-05', '2026-12-04', '2026-12-03', '2026-12-02', '2026-12-01',
     ]);
-    expect(w[0]!.total).toBe(9.5);
-    expect(w[0]!.days[0]!.closed).toBe(true);
-    expect(w[0]!.days[4]!.closed).toBe(false);
+    expect(w[1]!.total).toBe(9.5);
+    // вихідний без логів — без нестачі й норми
+    expect(w[1]!.days[0]).toMatchObject({ workday: false, hours: 0, norm: 0, missing: 0 });
+    expect(w[1]!.days[5]!.closed).toBe(true);
+    expect(w[0]!.days[0]!.closed).toBe(false);
+  });
+
+  it('тиждень лише з вихідними без логів пропускається', () => {
+    // 01.11.2026 — неділя: перший «тиждень» місяця з одного вихідного
+    const w = monthWeeks([], '2026-11', '2026-11-30', cfg, {}, at('2026-11-30'));
+    expect(w.map((x) => x.from)).not.toContain('2026-11-01');
+    expect(monthWeeks([entry('2026-11-01', 2)], '2026-11', '2026-11-30', cfg, {}, at('2026-11-30')).at(-1)!.from).toBe('2026-11-01');
   });
 
   it('найчастіші години', () => {

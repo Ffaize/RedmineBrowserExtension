@@ -4,6 +4,7 @@ import type { Settings } from '../../lib/settings';
 import { useDebounced, usePinned, usePinnedIssues } from '../../components/hooks';
 import { PinButton } from '../../components/PinButton';
 import { Minus, Plus, Search } from '../../components/icons';
+import { EmptyState } from '../../components/States';
 import { StatusBadge } from '../../components/StatusBadge';
 import { useToast } from '../../components/Toast';
 import { Button, Spinner, cx } from '../../components/ui';
@@ -118,7 +119,7 @@ export function LogPick({ ctx, date }: { ctx: PopupCtx; date?: string }): ReactE
       <div className="scroll-thin flex grow flex-col gap-3 overflow-x-hidden overflow-y-auto px-4 pb-4">
         {found !== null ? (
           <Group title="Знайдено">
-            {found.length === 0 && !searching && <div className="px-3 py-3 text-[13px] text-muted">Нічого не знайдено</div>}
+            {found.length === 0 && !searching && <EmptyState icon={<Search size={18} />} title="Нічого не знайдено" text="Спробуй номер задачі або інше слово з назви." className="py-4" />}
             {found.map((i) => row(i, todayHours.get(i.id)))}
           </Group>
         ) : (

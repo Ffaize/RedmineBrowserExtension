@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState, type ReactElement, type ReactNode } from 'react';
 import type { IssueStatus } from '../../types/redmine';
 import { ACTION_ICON } from '../../components/actionIcons';
-import { ChevronDown, ChevronLeft, Plus, Trash, X } from '../../components/icons';
+import { ChevronDown, ChevronLeft, ListTodo, Plus, Trash, X } from '../../components/icons';
+import { EmptyState } from '../../components/States';
 import { useToast } from '../../components/Toast';
 import { Button, IconButton, SectionLabel, Segmented, Spinner, Switch, cx } from '../../components/ui';
 import { getMyTasks, getStatuses } from '../../lib/data';
@@ -122,7 +123,7 @@ export default function TasksSettings({ settings, onBack }: { settings: Settings
         </div>
 
         <div className="overflow-hidden rounded-2xl bg-card">
-          {actions.length === 0 && <div className="px-4 py-3 text-[13px] text-muted">Екшенів немає</div>}
+          {actions.length === 0 && <EmptyState icon={<ListTodo size={20} />} title="Екшенів немає" text="Додай екшен або поверни стандартні — і біля тасок у popup з’являться кнопки." />}
           {actions.map((a) => {
             const Icon = ACTION_ICON[a.icon];
             return (

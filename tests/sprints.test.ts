@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
-  DEFAULT_SCHEDULE, DEFAULT_VERSIONS, releaseDate, sprintContext, sprintFor, stageFor, versionFor,
+  DEFAULT_SCHEDULE, DEFAULT_VERSION_RULE, ruleVersions, releaseDate, sprintContext, sprintFor, stageFor, versionFor,
   versionsFromRedmine, workdayIndexInSprint, type VersionDef,
 } from '../lib/sprints';
 import { WORKDAYS } from './helpers';
+
+const DEFAULT_VERSIONS = ruleVersions(DEFAULT_VERSION_RULE);
 
 const S = DEFAULT_SCHEDULE;
 
@@ -20,7 +22,7 @@ describe('sprints', () => {
     expect(versionFor(103, DEFAULT_VERSIONS)?.name).toBe('3.9.96');
     expect(stageFor('2026-12-02', S, DEFAULT_VERSIONS)).toBe('development');
     expect(stageFor('2026-12-10', S, DEFAULT_VERSIONS)).toBe('stabilization'); // S104
-    const v97 = DEFAULT_VERSIONS[2]!;
+    const v97 = DEFAULT_VERSIONS.find((v) => v.name === '3.9.97')!;
     expect(releaseDate({ ...v97, release: undefined }, S)).toBe('2027-02-02');
   });
 

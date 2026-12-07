@@ -157,7 +157,7 @@ describe('сторінка налаштувань — поля і дані', () 
     const { user } = await open();
     await user.click(screen.getByText('Дані'));
     await user.click(screen.getByRole('button', { name: 'Оновити' }));
-    expect(await screen.findByText(/^Активностей: \d+ · трекерів: 3 · версій: 3$/)).toBeTruthy();
+    expect(await screen.findByText(/^Активностей: \d+ · трекерів: 3 · версій: \d+$/)).toBeTruthy();
   });
 
   it('«Очистити кеш» — тост', async () => {

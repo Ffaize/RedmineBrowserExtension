@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState, type ReactElement } from 'react';
 import type { Issue } from '../../types/redmine';
 import { useToast } from '../../components/Toast';
-import { Check, Copy } from '../../components/icons';
+import { Check, Copy, ListTodo } from '../../components/icons';
+import { EmptyState } from '../../components/States';
 import { Button, Spinner, cx } from '../../components/ui';
 import { buildDaily, dailyItems, isInProgress, issueTitle, type DailyItem } from '../../lib/asyncDaily';
 import { getEntries, getIssuesByIds, getMe, getMyTasks } from '../../lib/data';
@@ -70,7 +71,7 @@ export default function AsyncDaily({ ctx, date }: { ctx: PopupCtx; date: string 
         ) : items === null ? (
           <div className="flex justify-center py-6"><Spinner /></div>
         ) : items.length === 0 ? (
-          <div className="py-6 text-center text-[13px] text-muted">За цей день немає записів на задачі</div>
+          <EmptyState icon={<ListTodo size={20} />} title="За цей день немає записів на задачі" text="AsyncDaily збирається із записів часу на задачі — залогуй час, і тут з’явиться список." />
         ) : (
           // shrink-0: інакше flex стискає картку до висоти екрана й обрізає рядки замість прокрутки
           <div className="anim-rise shrink-0 overflow-hidden rounded-2xl bg-card">

@@ -161,13 +161,13 @@ describe('popup — таски', () => {
     expect(screen.getByText('Нічого не знайдено')).toBeTruthy();
   });
 
-  it('порожньо — «Відкритих тасок немає»; хедер як на «Час»: перезавантаження, дзвіночок, дашборд, налаштування екшенів у меню', async () => {
+  it('порожньо — «Відкритих тасок немає»; хедер як на «Час»: дзвіночок, у меню — перезавантаження і налаштування екшенів', async () => {
     const { user, f } = await open({ issues: [] });
     expect(await screen.findByText('Відкритих тасок немає')).toBeTruthy();
     const before = f.calls.length;
     expect(screen.getByRole('button', { name: 'Сповіщення' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Дашборд' })).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Перезавантажити всі дані' }));
+    await user.click(screen.getByRole('button', { name: 'Ще' }));
+    await user.click(screen.getByRole('menuitem', { name: /Перезавантажити всі дані/ }));
     await waitFor(() => expect(f.calls.slice(before).some((c) => c.url.pathname === '/issues.json')).toBe(true));
     await user.click(screen.getByRole('button', { name: 'Ще' }));
     await user.click(screen.getByRole('menuitem', { name: /Налаштувати екшени/ }));
@@ -245,6 +245,25 @@ describe('popup — таски на команду', () => {
 });
 
 describe('popup — вкладки Час / Таски', () => {
+  it('лічильник моїх тасок видно й на вкладці «Час» (командні не рахуються)', async () => {
+    freezeNow(new Date(2026, 11, 2, 11, 0));
+    const issues = [...ISSUES.map((i) => structuredClone(i)), myIssue(58800, 'Командна', 1, [1, 'PortX'], '2026-12-01T10:00:00Z', TEAM)];
+    await withServer(S, { ...redmineServer().routes, ...tasksServer({ issues }).routes });
+    renderWithToast(<App />);
+    const tab = await screen.findByRole('tab', { name: /Таски/ });
+    expect(screen.getByRole('tab', { name: /Час/ }).getAttribute('aria-selected')).toBe('true');
+    await waitFor(() => expect(tab.textContent).toBe('Таски4'));
+  });
+
+  it('збій завантаження тасок на «Часі» — вкладка без лічильника', async () => {
+    freezeNow(new Date(2026, 11, 2, 11, 0));
+    await withServer(S, { ...redmineServer().routes, 'GET /users/current.json': () => new Response('', { status: 500 }) });
+    renderWithToast(<App />);
+    await screen.findByText('Грудень 2026');
+    await new Promise((r) => setTimeout(r, 30));
+    expect(screen.getByRole('tab', { name: /Таски/ }).textContent).toBe('Таски');
+  });
+
   it('перемикання запам’ятовується; наступне відкриття — на тасках', async () => {
     freezeNow(new Date(2026, 11, 2, 11, 0));
     await withServer(S, { ...redmineServer().routes, ...tasksServer({ issues: ISSUES.map((i) => structuredClone(i)) }).routes });

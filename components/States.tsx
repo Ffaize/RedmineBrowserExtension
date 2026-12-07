@@ -2,7 +2,12 @@ import type { ReactElement, ReactNode } from 'react';
 import { browser } from 'wxt/browser';
 import { RedmineError, errorMessage } from '../lib/redmine';
 import { Button } from './ui';
-import { Alert } from './icons';
+import { Alert, Clock } from './icons';
+
+/** Іконка порожнього/центрального стану в кружечку */
+function StateIcon({ className, children }: { className: string; children: ReactNode }): ReactElement {
+  return <span className={`anim-pop flex h-12 w-12 items-center justify-center rounded-full ${className}`} aria-hidden="true">{children}</span>;
+}
 
 export function openOptions(hash = ''): void {
   if (hash) void browser.tabs.create({ url: browser.runtime.getURL(`/options.html#${hash}`) });
@@ -12,7 +17,7 @@ export function openOptions(hash = ''): void {
 export function NotConfigured(): ReactElement {
   return (
     <CenterState
-      icon={<span className="text-3xl">⏱️</span>}
+      icon={<StateIcon className="bg-accent-bg text-accent"><Clock size={22} /></StateIcon>}
       title="Підключи Redmine"
       text="Вкажи адресу Redmine і свій API-ключ — і тут з’явиться статистика."
       action={<Button variant="primary" onClick={() => openOptions()}>Налаштувати</Button>}
@@ -31,7 +36,7 @@ export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () =>
   const settingsFirst = kind === 'auth' || kind === 'notConfigured';
   return (
     <CenterState
-      icon={<Alert size={28} className="text-bad" />}
+      icon={<StateIcon className="bg-bad-bg text-bad"><Alert size={22} /></StateIcon>}
       title={errorMessage(error)}
       text={hint}
       action={
@@ -65,6 +70,26 @@ export function SkeletonRows({ rows = 4 }: { rows?: number }): ReactElement {
           <div className="skeleton h-3 grow" />
         </div>
       ))}
+    </div>
+  );
+}
+
+const EMPTY_TONE = {
+  muted: 'bg-chip text-muted',
+  good: 'bg-good-bg text-good',
+  accent: 'bg-accent-bg text-accent',
+} as const;
+
+/** Порожній стан у стилі панелі сповіщень: іконка в кружечку, заголовок, підказка, дія. */
+export function EmptyState({ icon, title, text, action, tone = 'muted', className }: {
+  icon: ReactNode; title: string; text?: ReactNode; action?: ReactNode; tone?: keyof typeof EMPTY_TONE; className?: string;
+}): ReactElement {
+  return (
+    <div className={`flex flex-col items-center gap-2 px-4 py-6 text-center ${className ?? ''}`}>
+      <span className={`anim-pop flex h-10 w-10 items-center justify-center rounded-full ${EMPTY_TONE[tone]}`} aria-hidden="true">{icon}</span>
+      <div className="text-[14px] font-semibold">{title}</div>
+      {text && <div className="max-w-[300px] text-[12px] leading-relaxed text-muted">{text}</div>}
+      {action && <div className="mt-1">{action}</div>}
     </div>
   );
 }

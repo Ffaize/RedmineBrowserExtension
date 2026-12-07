@@ -7,7 +7,7 @@ import { OPEN_FRESH_MS, getEntries, getIssuesByIds, getRecentEntries, getVersion
 import { takeIntent, type PopupIntent } from '../../lib/intent';
 import { addDays, minDate, monthEnd, monthKey, monthStart, previousWorkday, todayISO, type MonthKey } from '../../lib/dates';
 import { isConfigured } from '../../lib/settings';
-import { sprintContext, type SprintContext, type VersionDef } from '../../lib/sprints';
+import { ruleVersions, sprintContext, type SprintContext, type VersionDef } from '../../lib/sprints';
 import { loadMeta, loadPopupTab, savePopupTab, type Meta } from '../../lib/storage';
 import Overview from './Overview';
 import { LogDetails, LogPick } from './LogFlow';
@@ -106,7 +106,7 @@ export default function App(): ReactElement {
   }, [load, settings, freshOnce]);
 
   const sprint: SprintContext | null = useMemo(
-    () => (settings ? sprintContext(todayISO(), settings.sprints.schedule, versions ?? settings.sprints.versions, settings.workdays) : null),
+    () => (settings ? sprintContext(todayISO(), settings.sprints.schedule, versions ?? ruleVersions(settings.sprints.versionRule), settings.workdays) : null),
     [settings, versions],
   );
 

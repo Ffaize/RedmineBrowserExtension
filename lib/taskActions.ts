@@ -237,6 +237,18 @@ function textValue(v: Exclude<ValueSpec, { kind: 'mrLinks' }>, i: number, ctx: R
   }
 }
 
+/**
+ * Кастомне поле за назвою: точний збіг, інакше єдине поле, що містить назву
+ * («Reviewer» → «Code Reviewer»). Кілька кандидатів — не вгадуємо.
+ */
+export function findCustomField(fields: readonly CustomFieldValue[], name: string): CustomFieldValue | undefined {
+  const exact = fields.find((f) => sameName(f.name, name));
+  if (exact) return exact;
+  const n = normName(name);
+  const partial = n ? fields.filter((f) => normName(f.name).includes(n)) : [];
+  return partial.length === 1 ? partial[0] : undefined;
+}
+
 function customValue(field: CustomFieldValue): string {
   const v = field.value;
   return Array.isArray(v) ? v.join('\n') : (v ?? '');
@@ -252,8 +264,14 @@ export function buildUpdate(issue: Issue, action: TaskAction, ctx: ResolveContex
     const label = fieldLabel(c.field);
     if (c.field.kind === 'custom') {
       const name = c.field.name;
-      const field = (issue.custom_fields ?? []).find((f) => sameName(f.name, name));
-      if (!field) throw new ActionError(`У задачі #${issue.id} немає поля «${name}» — перевір екшен «${action.name}» у налаштуваннях`);
+      const all = issue.custom_fields ?? [];
+      const field = findCustomField(all, name);
+      if (!field) {
+        throw new ActionError(
+          `У задачі #${issue.id} немає поля «${name}» — перевір екшен «${action.name}» у налаштуваннях`
+          + (all.length ? `. Поля задачі: ${all.map((f) => f.name).join(', ')}` : ''),
+        );
+      }
       const cv = c.value;
       if (cv.kind === 'mrLinks') {
         if (ctx.mrLinks.length === 0) {
