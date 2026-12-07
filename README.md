@@ -111,6 +111,17 @@ UI-тести вмикають jsdom коментарем `// @vitest-environmen
 
 GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) запускається на push у `main`, на pull request і вручну. Кроки: `npm ci` → перевірка типів → тести з покриттям → збірка. Звіт покриття (`coverage`) і зібране розширення (`chrome-mv3`) зберігаються як артефакти запуску на 14 днів.
 
+### Реліз
+
+```bash
+git tag v1.2.3
+git push origin v1.2.3
+```
+
+Workflow [`.github/workflows/release.yml`](.github/workflows/release.yml) бере версію з тегу (лише формат `vX.Y.Z`, бо Chrome приймає тільки цифри з крапками), підставляє її в `package.json` → `manifest.json` під час збірки (у репозиторій не комітиться), проганяє тип-чек і тести, збирає `npm run zip` і створює GitHub Release з ZIP та автоматичними нотатками.
+
+Публікація в Chrome Web Store (job `chrome-web-store`, API v2 через [`scripts/cws-publish.sh`](scripts/cws-publish.sh)) необов'язкова: вона пропускається, доки не задано секрети `CWS_PUBLISHER_ID`, `CWS_EXTENSION_ID`, `CWS_CLIENT_ID`, `CWS_CLIENT_SECRET`, `CWS_REFRESH_TOKEN` (у середовищі `chrome-web-store` або в репозиторії). Першу версію треба завантажити в Developer Dashboard вручну — API не створює нові елементи. Змінна репозиторію `CWS_UPLOAD_ONLY=true` лише завантажує чернетку без подання на рев'ю; ручне підтвердження можна увімкнути в Settings → Environments → `chrome-web-store`.
+
 ## Структура
 
 ```

@@ -30,8 +30,10 @@ describe('спринти — документ «Version Releases»', () => {
     expect(stageFor('2026-12-15', S, V)).toBe('stabilization');
     expect(stageFor('2027-01-25', S, V)).toBe('stabilization');
     expect(stageFor('2026-12-23', S, V)).toBe('development');
-    expect(versionFor(108, V)).toBeUndefined();
-    expect(stageFor('2027-02-10', S, V)).toBeUndefined();
+    // після 3.9.97 версії продовжуються автоматично: 3.9.98 = S108–S110, S110 — стабілізація
+    expect(versionFor(108, V)).toEqual({ name: '3.9.98', firstSprint: 108, lastSprint: 110 });
+    expect(stageFor('2027-02-10', S, V)).toBe('development');
+    expect(stageFor('2027-03-10', S, V)).toBe('stabilization');
   });
 
   it('день спринту: перший робочий день — 1; вихідні — номер попереднього робочого', () => {
