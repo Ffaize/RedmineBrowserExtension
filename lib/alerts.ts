@@ -13,6 +13,7 @@ import { formatHours, plural, round2 } from './format';
 import { canLog, closeMoment, deadline } from './rules';
 import type { StatsConfig } from './stats';
 import type { OkMarks } from './settings';
+import { tr } from './i18n';
 
 export type AlertLevel = 'critical' | 'urgent' | 'warning';
 export type AlertKind = 'monthClose' | 'lastDay' | 'yesterday';
@@ -55,9 +56,9 @@ function gapFor(date: ISODate, byDay: Map<ISODate, number>, cfg: StatsConfig, ok
 function whenText(d: Date, now: Date): string {
   const day = toISO(d);
   const today = todayISO(now);
-  if (day === today) return `сьогодні о ${formatTime(d)}`;
-  if (day === addDays(today, 1)) return `завтра о ${formatTime(d)}`;
-  return `${formatDayHuman(day)} о ${formatTime(d)}`;
+  if (day === today) return tr('сьогодні о {0}', formatTime(d));
+  if (day === addDays(today, 1)) return tr('завтра о {0}', formatTime(d));
+  return tr('{0} о {1}', formatDayHuman(day), formatTime(d));
 }
 
 /**
@@ -90,8 +91,8 @@ export function computeAlerts(
         days,
         missing,
         deadline: close,
-        strong: `${monthName(key)} закривається ${whenText(close, now)}`,
-        text: `не вистачає ${formatHours(missing)} год у ${days.length} ${plural(days.length, 'дні', 'днях', 'днях')}`,
+        strong: tr('{0} закривається {1}', monthName(key), whenText(close, now)),
+        text: tr('не вистачає {0} год у {1} {2}', formatHours(missing), days.length, plural(days.length, 'дні', 'днях', 'днях')),
       });
     }
   }
@@ -112,8 +113,8 @@ export function computeAlerts(
         days: [g],
         missing: g.missing,
         deadline: dl,
-        strong: `Останній день для ${formatDayShort(d)}`,
-        text: `не вистачає ${formatHours(g.missing)} год`,
+        strong: tr('Останній день для {0}', formatDayShort(d)),
+        text: tr('не вистачає {0} год', formatHours(g.missing)),
       });
     }
   }
@@ -126,15 +127,15 @@ export function computeAlerts(
       if (g) {
         const dl = deadline(prev, cfg.rules, cfg.workdays);
         const lastDay = toISO(new Date(dl.getTime() - 1));
-        const label = prev === addDays(today, -1) ? 'Вчора' : formatDayShort(prev);
+        const label = prev === addDays(today, -1) ? tr('Вчора') : formatDayShort(prev);
         alerts.push({
           level: 'warning',
           kind: 'yesterday',
           days: [g],
           missing: g.missing,
           deadline: dl,
-          strong: `${label}: ${formatHours(g.hours)} з ${formatHours(cfg.normHours)} год`,
-          text: `можна до ${formatDayHuman(lastDay)}`,
+          strong: tr('{0}: {1} з {2} год', label, formatHours(g.hours), formatHours(cfg.normHours)),
+          text: tr('можна до {0}', formatDayHuman(lastDay)),
         });
       }
     }

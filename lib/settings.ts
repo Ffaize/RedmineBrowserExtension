@@ -5,6 +5,7 @@ import { DEFAULT_QUICK_TASKS, type QuickTask } from './quickTasks';
 import type { ISODate } from './dates';
 import { DEFAULT_ACTIONS, normalizeActions, type TaskAction } from './taskActions';
 import type { GitLabSettings } from './gitlab';
+import { LANG_SETTINGS, type LangSetting } from './i18n';
 
 export const SETTINGS_VERSION = 1;
 
@@ -64,6 +65,8 @@ export interface Settings {
     theme: 'system' | 'light' | 'dark';
     badge: 'logged' | 'remaining' | 'off';
     refreshMinutes: number;
+    /** Мова інтерфейсу */
+    language: LangSetting;
   };
 
   data: {
@@ -125,6 +128,7 @@ export const DEFAULT_SETTINGS: Settings = {
     theme: 'system',
     badge: 'logged',
     refreshMinutes: 15,
+    language: 'uk',
   },
   data: {
     cacheMinutes: 5,
@@ -183,6 +187,7 @@ export function migrateSettings(raw: unknown): Settings {
   merged.url = normalizeUrl(merged.url);
   merged.gitlab.url = normalizeUrl(merged.gitlab.url);
   if (!['created_by_me', 'assigned_to_me', 'all'].includes(merged.gitlab.scope)) merged.gitlab.scope = 'created_by_me';
+  if (!LANG_SETTINGS.includes(merged.view.language)) merged.view.language = 'uk';
   merged.tasks.actions = normalizeActions(merged.tasks.actions);
   return merged;
 }

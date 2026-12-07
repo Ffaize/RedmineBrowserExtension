@@ -2,6 +2,7 @@ import { browser } from 'wxt/browser';
 import { GitLabClient } from '../../lib/gitlab';
 import { errorMessage, RedmineClient } from '../../lib/redmine';
 import { normalizeUrl } from '../../lib/settings';
+import { tr } from '../../lib/i18n';
 
 export type ConnectResult = { ok: true; url: string; name: string } | { ok: false; error: string };
 
@@ -20,17 +21,17 @@ async function grant(origin: string): Promise<string | null> {
   try {
     if (await browser.permissions.request({ origins: [`${origin}/*`] })) return null;
   } catch (e) {
-    return `Не вдалося запитати дозвіл: ${errorMessage(e)}`;
+    return tr('Не вдалося запитати дозвіл: {0}', errorMessage(e));
   }
-  return 'Без дозволу на доступ до сайту розширення не зможе читати дані. Налаштування не збережено.';
+  return tr('Без дозволу на доступ до сайту розширення не зможе читати дані. Налаштування не збережено.');
 }
 
 /** Перевіряє URL, просить дозвіл на сайт і пробує /users/current.json. */
 export async function connectRedmine(rawUrl: string, apiKey: string): Promise<ConnectResult> {
   const url = normalizeUrl(rawUrl);
   const origin = originOf(url);
-  if (!origin) return { ok: false, error: 'Невірна адреса. Приклад: https://redmine.example.com' };
-  if (apiKey.trim() === '') return { ok: false, error: 'Вкажіть API-ключ' };
+  if (!origin) return { ok: false, error: tr('Невірна адреса. Приклад: https://redmine.example.com') };
+  if (apiKey.trim() === '') return { ok: false, error: tr('Вкажіть API-ключ') };
   const denied = await grant(origin);
   if (denied) return { ok: false, error: denied };
   try {
@@ -45,8 +46,8 @@ export async function connectRedmine(rawUrl: string, apiKey: string): Promise<Co
 export async function connectGitLab(rawUrl: string, token: string): Promise<ConnectResult> {
   const url = normalizeUrl(rawUrl);
   const origin = originOf(url);
-  if (!origin) return { ok: false, error: 'Невірна адреса. Приклад: https://gitlab.example.com' };
-  if (token.trim() === '') return { ok: false, error: 'Вкажіть токен GitLab (scope read_api)' };
+  if (!origin) return { ok: false, error: tr('Невірна адреса. Приклад: https://gitlab.example.com') };
+  if (token.trim() === '') return { ok: false, error: tr('Вкажіть токен GitLab (scope read_api)') };
   const denied = await grant(origin);
   if (denied) return { ok: false, error: denied };
   try {

@@ -8,6 +8,7 @@ import { daysWord, formatHours } from './format';
 import { canLog } from './rules';
 import type { OkMarks, Settings } from './settings';
 import { streak, type StatsConfig } from './stats';
+import { tr } from './i18n';
 
 export interface DueNotification {
   /** Унікальний ключ — надсилається один раз */
@@ -39,8 +40,8 @@ export function dueNotifications(
       const stage = closeDay && passed('09:00') ? 'day' : 'early';
       out.push({
         key: `close:${key}:${stage}`,
-        title: `${monthName(key)} закривається`,
-        message: `${a.strong.replace(`${monthName(key)} закривається `, '')} · ${a.text}`,
+        title: tr('{0} закривається', monthName(key)),
+        message: `${a.strong.replace(tr('{0} закривається ', monthName(key)), '')} · ${a.text}`,
       });
     }
   }
@@ -53,8 +54,8 @@ export function dueNotifications(
       if (h < s.normHours) {
         out.push({
           key: `morning:${today}`,
-          title: 'Не забудь дозалогувати',
-          message: `${formatDayShort(prev)}: ${formatHours(h)} з ${formatHours(s.normHours)} год`,
+          title: tr('Не забудь дозалогувати'),
+          message: tr('{0}: {1} з {2} год', formatDayShort(prev), formatHours(h), formatHours(s.normHours)),
         });
       }
     }
@@ -66,8 +67,8 @@ export function dueNotifications(
     if (h < s.normHours) {
       out.push({
         key: `evening:${today}`,
-        title: 'Сьогодні менше норми',
-        message: `Залоговано ${formatHours(h)} з ${formatHours(s.normHours)} год`,
+        title: tr('Сьогодні менше норми'),
+        message: tr('Залоговано {0} з {1} год', formatHours(h), formatHours(s.normHours)),
       });
     }
   }
@@ -79,16 +80,16 @@ export function dueNotifications(
       const st = streak(byDay, today, cfg, ok);
       out.push({
         key: `goal:${today}`,
-        title: 'Норму на сьогодні виконано 🎉',
-        message: st > 1 ? `Стрік: ${st} ${daysWord(st)} поспіль` : `${formatHours(h)} год залоговано`,
+        title: tr('Норму на сьогодні виконано 🎉'),
+        message: st > 1 ? tr('Стрік: {0} {1} поспіль', st, daysWord(st)) : tr('{0} год залоговано', formatHours(h)),
       });
       if (st >= 3 && st > bestStreak) {
-        out.push({ key: `record:${st}`, title: 'Новий рекорд стріку 🔥', message: `${st} ${daysWord(st)} поспіль із нормою` });
+        out.push({ key: `record:${st}`, title: tr('Новий рекорд стріку 🔥'), message: tr('{0} {1} поспіль із нормою', st, daysWord(st)) });
       }
       const week = eachDay(startOfWeek(today), minDate(endOfWeek(today), today)).filter((d) => isWorkday(d, s.workdays));
       const lastWorkday = eachDay(startOfWeek(today), endOfWeek(today)).filter((d) => isWorkday(d, s.workdays)).pop();
       if (lastWorkday === today && week.every((d) => ok[d] || (byDay.get(d) ?? 0) >= s.normHours)) {
-        out.push({ key: `week:${startOfWeek(today)}`, title: 'Тиждень закрито ✅', message: 'Норму виконано за всі робочі дні тижня' });
+        out.push({ key: `week:${startOfWeek(today)}`, title: tr('Тиждень закрито ✅'), message: tr('Норму виконано за всі робочі дні тижня') });
       }
     }
   }

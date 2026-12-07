@@ -25,7 +25,7 @@ describe('settings', () => {
     expect(s.form.recentDays).toBe(7);
     expect(s.alerts.monthCloseHours).toBe(24);
     expect(s.alerts.okReasons).toEqual(['Неповний день', 'Відгул', 'Лікарняний', 'Інше']);
-    expect(s.view).toEqual({ theme: 'system', badge: 'logged', refreshMinutes: 15 });
+    expect(s.view).toEqual({ theme: 'system', badge: 'logged', refreshMinutes: 15, language: 'uk' });
     expect(s.data.cacheMinutes).toBe(5);
     expect(s.sprints.source).toBe('manual');
     expect(s.quickTasks).toHaveLength(6);

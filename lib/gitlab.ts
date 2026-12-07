@@ -3,6 +3,7 @@
  * fetch передається ззовні (для тестів).
  */
 import { RedmineError, type FetchFn } from './redmine';
+import { tr } from './i18n';
 
 export type GitLabScope = 'created_by_me' | 'assigned_to_me' | 'all';
 
@@ -32,7 +33,7 @@ export class GitLabClient {
   private readonly base: string;
 
   constructor(url: string, private readonly token: string, private readonly fetchFn: FetchFn = (i, init) => fetch(i, init)) {
-    if (!url || !token) throw new GitLabError('notConfigured', 'GitLab не налаштовано: вкажіть адресу і токен у налаштуваннях тасок');
+    if (!url || !token) throw new GitLabError('notConfigured', tr('GitLab не налаштовано: вкажіть адресу і токен у налаштуваннях тасок'));
     this.base = url.replace(/\/+$/, '');
   }
 
@@ -46,15 +47,15 @@ export class GitLabClient {
         cache: 'no-store',
       });
     } catch (e) {
-      throw new GitLabError('network', `Немає з'єднання з GitLab${e instanceof Error ? `: ${e.message}` : ''}`);
+      throw new GitLabError('network', tr('Немає з\'єднання з GitLab{0}', e instanceof Error ? `: ${e.message}` : ''));
     }
-    if (res.status === 401) throw new GitLabError('auth', 'GitLab: невірний токен', 401);
-    if (res.status === 403) throw new GitLabError('forbidden', 'GitLab: токену бракує прав (потрібен read_api)', 403);
-    if (!res.ok) throw new GitLabError('http', `Помилка GitLab: HTTP ${res.status}`, res.status);
+    if (res.status === 401) throw new GitLabError('auth', tr('GitLab: невірний токен'), 401);
+    if (res.status === 403) throw new GitLabError('forbidden', tr('GitLab: токену бракує прав (потрібен read_api)'), 403);
+    if (!res.ok) throw new GitLabError('http', tr('Помилка GitLab: HTTP {0}', res.status), res.status);
     try {
       return (await res.json()) as T;
     } catch {
-      throw new GitLabError('http', 'GitLab повернув не JSON — перевірте адресу');
+      throw new GitLabError('http', tr('GitLab повернув не JSON — перевірте адресу'));
     }
   }
 

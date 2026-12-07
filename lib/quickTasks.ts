@@ -4,6 +4,7 @@
  */
 import { parseTime, weekdayIndex, type ISODate } from './dates';
 import { round2 } from './format';
+import { tr } from './i18n';
 
 export type QuickVisibility =
   | { kind: 'always' }
@@ -127,13 +128,13 @@ export function matchIssueBySubject<T extends { subject: string; updated_on?: st
 export function describeTask(t: QuickTask): string {
   const missing = missingFields(t);
   // нічого не бракує ⇒ години задані (інакше було б 'hours' або 'range')
-  if (missing.length === 0) return `${t.hours} год · «${t.comment}»`;
+  if (missing.length === 0) return tr('{0} год · «{1}»', t.hours as number, t.comment);
   const parts: string[] = [];
-  if (missing.includes('range')) parts.push('спитає з–до');
-  if (missing.includes('hours')) parts.push('спитає години');
-  if (missing.includes('comment')) parts.push('спитає коментар');
+  if (missing.includes('range')) parts.push(tr('спитає з–до'));
+  if (missing.includes('hours')) parts.push(tr('спитає години'));
+  if (missing.includes('comment')) parts.push(tr('спитає коментар'));
   const known: string[] = [];
-  if (t.mode !== 'range' && t.hours) known.push(`${t.hours} год`);
+  if (t.mode !== 'range' && t.hours) known.push(tr('{0} год', t.hours));
   if (t.comment) known.push(`«${t.comment}»`);
   return [...known, ...parts].join(' · ');
 }

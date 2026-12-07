@@ -13,6 +13,7 @@ import {
 } from '../../lib/taskActions';
 import { TopTabs } from './parts';
 import type { PopupCtx } from './types';
+import { tr } from '../../lib/i18n';
 
 export default function Tasks({ ctx }: { ctx: PopupCtx }): ReactElement {
   const s = ctx.settings;
@@ -58,8 +59,8 @@ export default function Tasks({ ctx }: { ctx: PopupCtx }): ReactElement {
       const plan = await runAction(s, issue.id, action, asked, tpl);
       setForm(null);
       const done = plan.changes.length
-        ? `#${issue.id} · ${action.name}: ${plan.changes.map((c) => `${c.label} → ${c.to.split('\n').length > 1 ? `${c.to.split('\n').length} посилання` : c.to}`).join(', ')}`
-        : `#${issue.id} · ${action.name}: змінювати нічого`;
+        ? `#${issue.id} · ${action.name}: ${plan.changes.map((c) => `${c.label} → ${c.to.split('\n').length > 1 ? tr('{0} посилання', c.to.split('\n').length) : c.to}`).join(', ')}`
+        : tr('#{0} · {1}: змінювати нічого', issue.id, action.name);
       toast({ text: [done, ...plan.warnings].join(' · '), duration: plan.warnings.length ? 6000 : 3500 });
       await load(true);
     } catch (e) {
@@ -78,15 +79,15 @@ export default function Tasks({ ctx }: { ctx: PopupCtx }): ReactElement {
         <TopTabs tab="tasks" ctx={ctx} tasksCount={issues ? total : undefined} />
         <span className="grow" />
         {loading && issues && <Refresh size={14} className="animate-spin text-muted" />}
-        <IconButton label="Оновити таски" onClick={() => void load(true)}><Refresh size={16} /></IconButton>
-        <IconButton label="Налаштувати екшени" onClick={() => openOptions('tasks')}><Gear size={17} /></IconButton>
+        <IconButton label={tr('Оновити таски')} onClick={() => void load(true)}><Refresh size={16} /></IconButton>
+        <IconButton label={tr('Налаштувати екшени')} onClick={() => openOptions('tasks')}><Gear size={17} /></IconButton>
       </div>
 
       {total > 6 && (
         <div className="shrink-0 px-4 pt-1 pb-2">
           <label className="flex h-9 items-center gap-2 rounded-xl bg-input px-3 focus-within:shadow-[0_0_0_3px_color-mix(in_srgb,var(--c-accent)_30%,transparent)]">
             <Search size={14} className="text-muted" />
-            <input aria-label="Пошук тасок" placeholder="Номер, назва або проєкт" value={query} onChange={(e) => setQuery(e.target.value)}
+            <input aria-label={tr('Пошук тасок')} placeholder={tr('Номер, назва або проєкт')} value={query} onChange={(e) => setQuery(e.target.value)}
               className="min-w-0 grow border-0 bg-transparent text-[13px] outline-none placeholder:text-muted/70" />
           </label>
         </div>
@@ -95,16 +96,16 @@ export default function Tasks({ ctx }: { ctx: PopupCtx }): ReactElement {
       <div className="scroll-thin flex grow flex-col gap-3 overflow-y-auto px-4 pt-1 pb-4">
         {!issues && !error && <div className="rounded-2xl bg-card p-4"><SkeletonRows rows={5} /></div>}
         {error !== null && !issues && (
-          <CenterState title={errorMessage(error)} text="Не вдалося завантажити таски"
-            action={<Button variant="primary" onClick={() => void load(true)}>Повторити</Button>} />
+          <CenterState title={errorMessage(error)} text={tr('Не вдалося завантажити таски')}
+            action={<Button variant="primary" onClick={() => void load(true)}>{tr('Повторити')}</Button>} />
         )}
         {issues && total === 0 && (
           <CenterState
             icon={<span className="anim-pop flex h-12 w-12 items-center justify-center rounded-full bg-good-bg text-good"><Check size={22} /></span>}
-            title="Відкритих тасок немає" text="На тобі зараз нічого не висить"
+            title={tr('Відкритих тасок немає')} text={tr('На тобі зараз нічого не висить')}
           />
         )}
-        {issues && total > 0 && groups.length === 0 && <div className="py-6 text-center text-[13px] text-muted">Нічого не знайдено</div>}
+        {issues && total > 0 && groups.length === 0 && <div className="py-6 text-center text-[13px] text-muted">{tr('Нічого не знайдено')}</div>}
 
         {groups.map((g, gi) => (
           <section key={g.project.id} className="anim-rise flex flex-col gap-1.5" style={{ animationDelay: `${gi * 40}ms` }}>
@@ -159,7 +160,7 @@ function TaskRow({
     <div className={cx('border-t border-line first:border-t-0 transition-colors', form && 'bg-hover')}>
       <div className="flex items-start gap-2.5 px-3.5 py-2.5">
         <button
-          type="button" title="Відкрити в Redmine"
+          type="button" title={tr('Відкрити в Redmine')}
           onClick={() => void browser.tabs.create({ url })}
           className="min-w-0 grow text-left cursor-pointer group"
         >
@@ -234,8 +235,8 @@ function ActionForm({ action, tpl, busy, onCancel, onApply }: {
         )))}
       </div>
       <div className="flex justify-end gap-2">
-        <Button size="sm" variant="ghost" onClick={onCancel}>Скасувати</Button>
-        <Button size="sm" variant="primary" type="submit" disabled={busy}>{busy && <Spinner size={12} />}Застосувати</Button>
+        <Button size="sm" variant="ghost" onClick={onCancel}>{tr('Скасувати')}</Button>
+        <Button size="sm" variant="primary" type="submit" disabled={busy}>{busy && <Spinner size={12} />}{tr('Застосувати')}</Button>
       </div>
     </form>
   );

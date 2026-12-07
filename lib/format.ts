@@ -1,3 +1,5 @@
+import { getLang, tr } from './i18n';
+
 /** Округлення до 2 знаків без похибок float. */
 export function round2(n: number): number {
   return Math.round((n + Number.EPSILON) * 100) / 100;
@@ -24,8 +26,12 @@ export function badgeText(h: number): string {
   return s.length > 4 ? String(Math.round(r)) : s;
 }
 
-/** Українська множина: 1 день, 2 дні, 5 днів. */
+/**
+ * Множина: 1 день, 2 дні, 5 днів. Форми — українські ключі перекладу;
+ * англійською лише однина/множина (`few` і `many` мають однаковий переклад).
+ */
 export function plural(n: number, one: string, few: string, many: string): string {
+  if (getLang() === 'en') return tr(Math.abs(n) === 1 ? one : many);
   const abs = Math.abs(n) % 100;
   const last = abs % 10;
   if (abs > 10 && abs < 20) return many;

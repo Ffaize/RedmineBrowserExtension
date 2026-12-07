@@ -8,8 +8,9 @@ export default defineConfig({
     plugins: [tailwindcss()],
   }),
   manifest: {
-    name: 'Redmine Time Stats',
-    description: 'Статистика і швидке логування часу в Redmine',
+    name: '__MSG_extName__',
+    description: '__MSG_extDescription__',
+    default_locale: 'uk',
     permissions: ['storage', 'alarms', 'notifications'],
     optional_host_permissions: ['https://*/*', 'http://*/*'],
     action: {

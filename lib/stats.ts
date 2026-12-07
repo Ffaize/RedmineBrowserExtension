@@ -7,6 +7,7 @@ import {
   type ISODate, type MonthKey, type Workdays,
 } from './dates';
 import { round2 } from './format';
+import { tr } from './i18n';
 import { canLog, type LogRules } from './rules';
 import type { OkMarks } from './settings';
 
@@ -169,7 +170,7 @@ export function byIssue(entries: readonly TimeEntry[]): GroupRow[] {
   return groupBy(
     entries,
     (e) => (e.issue ? String(e.issue.id) : NO_ISSUE_KEY),
-    (e) => (e.issue ? `#${e.issue.id}` : NO_ISSUE_LABEL),
+    (e) => (e.issue ? `#${e.issue.id}` : tr(NO_ISSUE_LABEL)),
   );
 }
 

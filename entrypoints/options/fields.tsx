@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
-import { WEEKDAY_LABELS } from '../../lib/dates';
+import { weekdayLabels } from '../../lib/dates';
 import { formatHours, parseHours } from '../../lib/format';
 import { cx } from '../../components/ui';
+import { tr, type LangSetting } from '../../lib/i18n';
 
 export function Row({ label, hint, children }: { label: ReactNode; hint?: ReactNode; children: ReactNode }): ReactElement {
   return (
@@ -115,10 +116,18 @@ export function SelectField<T extends string>({ value, options, onChange, label 
   );
 }
 
+/** Вибір мови: назви мов — рідною мовою, «як у браузері» — поточною. */
+export function LanguageField({ value, onChange }: { value: LangSetting; onChange: (v: LangSetting) => void }): ReactElement {
+  return (
+    <SelectField label={tr('Мова')} value={value} onChange={onChange}
+      options={[{ value: 'uk', label: 'Українська' }, { value: 'en', label: 'English' }, { value: 'auto', label: tr('Як у браузері') }]} />
+  );
+}
+
 export function WeekdayPicker({ value, onChange, size = 'md' }: { value: boolean[]; onChange: (v: boolean[]) => void; size?: 'md' | 'lg' }): ReactElement {
   return (
-    <div role="group" aria-label="Робочі дні" className={cx('flex gap-1', size === 'lg' && 'w-full gap-1.5')}>
-      {WEEKDAY_LABELS.map((l, i) => (
+    <div role="group" aria-label={tr('Робочі дні')} className={cx('flex gap-1', size === 'lg' && 'w-full gap-1.5')}>
+      {weekdayLabels().map((l, i) => (
         <button
           key={l} type="button" aria-pressed={value[i] === true}
           onClick={() => onChange(value.map((v, j) => (j === i ? !v : v)))}

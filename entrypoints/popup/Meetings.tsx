@@ -14,6 +14,8 @@ import { issueHoursOnDay } from '../../lib/stats';
 import { updateMeta } from '../../lib/storage';
 import { ScreenHeader } from './parts';
 import type { PopupCtx } from './types';
+import { tr } from '../../lib/i18n';
+import { trx } from '../../components/trx';
 
 type Resolved = Issue | null | 'loading' | { error: string };
 
@@ -59,7 +61,7 @@ export default function Meetings({ ctx }: { ctx: PopupCtx }): ReactElement {
       await ctx.reload(false);
       setExpanded(null);
       toast({
-        text: `${t.name}: ${formatHours(hours)} год залоговано`,
+        text: tr('{0}: {1} год залоговано', t.name, formatHours(hours)),
         duration: s.form.undoSeconds * 1000,
         undo: async () => {
           await deleteEntries(s, created.map((c) => c.id));
@@ -87,15 +89,13 @@ export default function Meetings({ ctx }: { ctx: PopupCtx }): ReactElement {
   return (
     <>
       <ScreenHeader
-        title="Мітинги"
-        sub={sp ? `Спринт ${sp.sprint.number} · день ${sp.workdayIndex} з ${sp.workdayTotal} · логується на сьогодні` : undefined}
+        title={tr('Мітинги')}
+        sub={sp ? tr('Спринт {0} · день {1} з {2} · логується на сьогодні', sp.sprint.number, sp.workdayIndex, sp.workdayTotal) : undefined}
         onBack={ctx.go.overview}
       />
       <div className="scroll-thin flex grow flex-col gap-3 overflow-y-auto px-4 pb-4">
         {tasks.length === 0 && (
-          <div className="py-8 text-center text-[13px] text-muted">
-            Немає шаблонів для сьогодні.{' '}
-            <button type="button" className="font-semibold text-accent cursor-pointer" onClick={() => openOptions('meetings')}>Налаштувати</button>
+          <div className="py-8 text-center text-[13px] text-muted">{tr('Немає шаблонів для сьогодні.')}{' '}<button type="button" className="font-semibold text-accent cursor-pointer" onClick={() => openOptions('meetings')}>{tr('Налаштувати')}</button>
           </div>
         )}
         {available.length > 0 && (
@@ -128,9 +128,7 @@ export default function Meetings({ ctx }: { ctx: PopupCtx }): ReactElement {
           </div>
         ))}
         {missing.length > 0 && (
-          <div className="text-[12px] leading-relaxed text-muted">
-            Ще немає задач: {missing.map(({ task, subject }) => `${task.name} (${subject})`).join(', ')}.{' '}
-            <button type="button" className="font-semibold text-accent cursor-pointer" onClick={() => openOptions('meetings')}>Шаблони</button>
+          <div className="text-[12px] leading-relaxed text-muted">{trx('Ще немає задач: {0}.', missing.map(({ task, subject }) => `${task.name} (${subject})`).join(', '))}{' '}<button type="button" className="font-semibold text-accent cursor-pointer" onClick={() => openOptions('meetings')}>{tr('Шаблони')}</button>
           </div>
         )}
       </div>
@@ -176,7 +174,7 @@ function TaskRow({
         </div>
         <Button size="sm" variant={oneClick ? 'primary' : 'secondary'} disabled={disabled || loading || busy || !issue} onClick={click}>
           {busy || loading ? <Spinner size={12} /> : null}
-          {oneClick ? 'Залогувати' : expanded ? 'Сховати' : 'Залогувати…'}
+          {oneClick ? tr('Залогувати') : expanded ? tr('Сховати') : tr('Залогувати…')}
         </Button>
       </div>
       {expanded && !oneClick && (
@@ -191,22 +189,18 @@ function TaskRow({
                   {formatHours(h)}
                 </button>
               ))}
-              <TextInput className="h-7 w-16 text-[12px]" value={hoursText} onChange={(e) => setHoursText(e.target.value)} placeholder="год" aria-label="Години" />
+              <TextInput className="h-7 w-16 text-[12px]" value={hoursText} onChange={(e) => setHoursText(e.target.value)} placeholder={tr('год')} aria-label={tr('Години')} />
             </div>
           )}
           {missing.includes('range') && (
-            <div className="flex items-center gap-2 text-[12px] text-muted">
-              з <TextInput type="time" className="h-8 w-[96px]" value={from} onChange={(e) => setFrom(e.target.value)} aria-label="З" />
-              до <TextInput type="time" className="h-8 w-[96px]" value={to} onChange={(e) => setTo(e.target.value)} aria-label="До" />
-              {hours !== null && <b className="text-fg">= {formatHours(hours)} год</b>}
+            <div className="flex items-center gap-2 text-[12px] text-muted">{tr('з')}{' '}<TextInput type="time" className="h-8 w-[96px]" value={from} onChange={(e) => setFrom(e.target.value)} aria-label={tr('З')} />{tr('до')}{' '}<TextInput type="time" className="h-8 w-[96px]" value={to} onChange={(e) => setTo(e.target.value)} aria-label={tr('До')} />
+              {hours !== null && <b className="text-fg">{trx('= {0} год', formatHours(hours))}</b>}
             </div>
           )}
           {missing.includes('comment') && (
-            <TextInput value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Коментар" aria-label="Коментар" autoFocus />
+            <TextInput value={comment} onChange={(e) => setComment(e.target.value)} placeholder={tr('Коментар')} aria-label={tr('Коментар')} autoFocus />
           )}
-          <Button size="sm" variant="primary" className="self-end" disabled={!ready || busy} onClick={() => hours && void onLog(hours, comment.trim())}>
-            Залогувати {hours ? `${formatHours(hours)} год` : ''}
-          </Button>
+          <Button size="sm" variant="primary" className="self-end" disabled={!ready || busy} onClick={() => hours && void onLog(hours, comment.trim())}>{trx('Залогувати {0}', hours ? tr('{0} год', formatHours(hours)) : '')}</Button>
         </div>
       )}
     </div>
