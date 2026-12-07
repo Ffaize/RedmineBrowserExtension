@@ -13,7 +13,7 @@ import {
 } from '../../lib/quickTasks';
 import { errorMessage } from '../../lib/redmine';
 import type { Settings } from '../../lib/settings';
-import { sprintContext, type VersionDef } from '../../lib/sprints';
+import { nextVersionName, sprintContext, SPRINTS_PER_VERSION, type VersionDef } from '../../lib/sprints';
 import { cacheClear, saveSettings } from '../../lib/storage';
 import { NumberField, Row, SelectField, TextField } from './fields';
 
@@ -207,9 +207,10 @@ function VersionsEditor({ versions, onChange }: { versions: VersionDef[]; onChan
       <Button size="sm" className="self-start" onClick={() => {
         const last = versions[versions.length - 1];
         const first = last ? last.lastSprint + 1 : 1;
-        onChange([...versions, { name: '', firstSprint: first, lastSprint: first + 2 }]);
+        const name = (last && nextVersionName(last.name)) ?? '';
+        onChange([...versions, { name, firstSprint: first, lastSprint: first + SPRINTS_PER_VERSION - 1 }]);
       }}><Plus size={14} />Версія</Button>
-      <div className="text-[12px] text-muted">Без дати релізу — наступний день після останнього спринту. Останній спринт версії — стабілізація.</div>
+      <div className="text-[12px] text-muted">Без дати релізу — наступний день після останнього спринту. Останній спринт версії — стабілізація. Після останньої версії наступні рахуються автоматично: по 3 спринти, номер +1.</div>
     </div>
   );
 }

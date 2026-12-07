@@ -66,6 +66,8 @@ describe('спринти', () => {
     await user.click(screen.getByRole('button', { name: /Версія$/ }));
     const firsts = screen.getAllByLabelText('Перший спринт') as HTMLInputElement[];
     const lasts = screen.getAllByLabelText('Останній спринт') as HTMLInputElement[];
+    const names = screen.getAllByLabelText('Назва версії') as HTMLInputElement[];
+    expect(names.at(-1)?.value).toBe('3.9.98');
     expect(firsts.at(-1)?.value).toBe('108');
     expect(lasts.at(-1)?.value).toBe('110');
     expect(screen.getByRole('button', { name: /Версії \(4\)/ })).toBeTruthy();
