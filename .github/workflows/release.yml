@@ -1,0 +1,125 @@
+name: Release
+
+# Реліз за тегом: git tag v1.2.3 && git push origin v1.2.3
+# Версія береться з тегу і підставляється в package.json → manifest.json під час збірки
+# (у репозиторій зміна не комітиться). Chrome приймає лише цифри з крапками, тож
+# допускаються теги виду vX.Y.Z (без -beta тощо).
+
+on:
+  push:
+    tags: ['v*']
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    outputs:
+      zip: ${{ steps.zip.outputs.name }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Версія з тегу
+        id: version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          if [[ ! "$TAG" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+            echo "::error::Тег '$TAG' не відповідає формату vX.Y.Z"
+            exit 1
+          fi
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Встановлення залежностей
+        run: npm ci
+
+      - name: Підняття версії
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: npm version "$VERSION" --no-git-tag-version --allow-same-version
+
+      - name: Перевірка типів
+        run: npm run compile
+
+      - name: Тести з покриттям
+        run: npx vitest run --coverage --coverage.reporter=text-summary
+
+      - name: Збірка ZIP
+        id: zip
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          npm run zip
+          file="$(ls .output/*-"${VERSION}"-chrome.zip)"
+          unzip -p "$file" manifest.json | jq -e --arg v "$VERSION" '.version == $v' > /dev/null \
+            || { echo "::error::Версія в manifest.json не збігається з $VERSION"; exit 1; }
+          echo "name=$(basename "$file")" >> "$GITHUB_OUTPUT"
+
+      - name: GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          ZIP: .output/${{ steps.zip.outputs.name }}
+        run: |
+          gh release create "$TAG" "$ZIP" \
+            --verify-tag \
+            --title "Redmine Time Stats $TAG" \
+            --generate-notes
+
+  # Необов'язково: публікація в Chrome Web Store. Пропускається, доки не задано секрети
+  # CWS_PUBLISHER_ID, CWS_EXTENSION_ID, CWS_CLIENT_ID, CWS_CLIENT_SECRET, CWS_REFRESH_TOKEN
+  # (у середовищі chrome-web-store або на рівні репозиторію). Змінна репозиторію
+  # CWS_UPLOAD_ONLY=true — лише завантажити чернетку без подання на рев'ю.
+  # У Settings → Environments → chrome-web-store можна увімкнути ручне підтвердження.
+  chrome-web-store:
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: chrome-web-store
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Перевірка секретів
+        id: check
+        env:
+          CWS_REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
+        run: |
+          if [[ -z "$CWS_REFRESH_TOKEN" ]]; then
+            echo "::notice::Секрети Chrome Web Store не задано — публікацію пропущено."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Завантаження ZIP з релізу
+        if: steps.check.outputs.enabled == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          ZIP: ${{ needs.release.outputs.zip }}
+        run: gh release download "$TAG" --pattern "$ZIP" --dir dist
+
+      - name: Публікація в Chrome Web Store
+        if: steps.check.outputs.enabled == 'true'
+        env:
+          CWS_PUBLISHER_ID: ${{ secrets.CWS_PUBLISHER_ID }}
+          CWS_EXTENSION_ID: ${{ secrets.CWS_EXTENSION_ID }}
+          CWS_CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
+          CWS_CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
+          CWS_REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
+          CWS_UPLOAD_ONLY: ${{ vars.CWS_UPLOAD_ONLY }}
+          ZIP: dist/${{ needs.release.outputs.zip }}
+        run: bash scripts/cws-publish.sh "$ZIP"
