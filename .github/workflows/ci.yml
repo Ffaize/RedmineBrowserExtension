@@ -34,8 +34,14 @@ jobs:
       - name: Тести з покриттям
         run: npx vitest run --coverage --coverage.reporter=text-summary --coverage.reporter=html
 
-      - name: Збірка
+      - name: Збірка (Chrome)
         run: npm run build
+
+      - name: Збірка (Firefox)
+        run: npm run build:firefox
+
+      - name: Перевірка Firefox-збірки (web-ext lint)
+        run: npx --yes web-ext@8 lint --source-dir .output/firefox-mv3
 
       - name: Звіт покриття
         if: always()
@@ -50,4 +56,11 @@ jobs:
         with:
           name: chrome-mv3
           path: .output/chrome-mv3/
+          retention-days: 14
+
+      - name: Збірка розширення (Firefox)
+        uses: actions/upload-artifact@v7
+        with:
+          name: firefox-mv3
+          path: .output/firefox-mv3/
           retention-days: 14

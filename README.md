@@ -1,6 +1,6 @@
 # Redmine Time Stats
 
-Розширення для Chrome: скільки часу залоговано в Redmine, нагадування і швидке логування (зокрема мітингів одним кліком).
+Розширення для Chrome і Firefox: скільки часу залоговано в Redmine, нагадування і швидке логування (зокрема мітингів одним кліком).
 
 ## Можливості
 
@@ -36,6 +36,19 @@ npm run build
 2. Увімкни «Режим розробника».
 3. «Завантажити розпаковане розширення» → обери папку `.output/chrome-mv3`.
 
+### Firefox
+
+Потрібен Firefox 140 або новіший.
+
+```powershell
+npm run dev:firefox      # розробка з hot reload у Firefox
+npm run build:firefox    # збірка в .output/firefox-mv3
+```
+
+Тимчасове встановлення: `about:debugging#/runtime/this-firefox` → «Тимчасово завантажити додаток» → обери `.output/firefox-mv3/manifest.json` (додаток зникне після перезапуску Firefox). Для постійного встановлення архів треба підписати через [addons.mozilla.org](https://addons.mozilla.org/developers/) (можна як unlisted).
+
+Дозвіл на сайт Redmine/GitLab Firefox теж запитує під час підключення в налаштуваннях. Якщо його відкликати в `about:addons` → «Дозволи», підключи сайт ще раз.
+
 Після встановлення відкриється майстер: адреса Redmine → API-ключ → графік → нагадування. Браузер попросить дозвіл на доступ саме до сайту твого Redmine. Без цього дозволу налаштування не збережуться.
 
 ## Де взяти API-ключ
@@ -63,6 +76,9 @@ Redmine → **My account** (Мій обліковий запис) → право
 | `npm run dev` | Розробка з hot reload |
 | `npm run build` | Збірка в `.output/chrome-mv3` |
 | `npm run zip` | Архів для публікації |
+| `npm run dev:firefox` | Розробка в Firefox |
+| `npm run build:firefox` | Збірка в `.output/firefox-mv3` |
+| `npm run zip:firefox` | Архів для AMO + архів вихідного коду (`*-sources.zip`) |
 | `npm test` | Усі тести Vitest |
 | `npm run test:watch` | Тести в режимі спостереження |
 | `npm run test:coverage` | Тести з покриттям (звіт у `coverage/index.html`) |
@@ -109,7 +125,7 @@ UI-тести вмикають jsdom коментарем `// @vitest-environmen
 
 ### CI
 
-GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) запускається на push у `main`, на pull request і вручну. Кроки: `npm ci` → перевірка типів → тести з покриттям → збірка. Звіт покриття (`coverage`) і зібране розширення (`chrome-mv3`) зберігаються як артефакти запуску на 14 днів.
+GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) запускається на push у `main`, на pull request і вручну. Кроки: `npm ci` → перевірка типів → тести з покриттям → збірка для Chrome і Firefox → `web-ext lint` для Firefox-збірки. Звіт покриття (`coverage`) і зібрані розширення (`chrome-mv3`, `firefox-mv3`) зберігаються як артефакти запуску на 14 днів.
 
 ### Реліз
 
@@ -118,7 +134,7 @@ git tag v1.2.3
 git push origin v1.2.3
 ```
 
-Workflow [`.github/workflows/release.yml`](.github/workflows/release.yml) бере версію з тегу (лише формат `vX.Y.Z`, бо Chrome приймає тільки цифри з крапками), підставляє її в `package.json` → `manifest.json` під час збірки (у репозиторій не комітиться), проганяє тип-чек і тести, збирає `npm run zip` і створює GitHub Release з ZIP та автоматичними нотатками.
+Workflow [`.github/workflows/release.yml`](.github/workflows/release.yml) бере версію з тегу (лише формат `vX.Y.Z`, бо Chrome приймає тільки цифри з крапками), підставляє її в `package.json` → `manifest.json` під час збірки (у репозиторій не комітиться), проганяє тип-чек і тести, збирає `npm run zip` і `npm run zip:firefox` і створює GitHub Release з трьома архівами (Chrome, Firefox, вихідний код для рев'ю AMO) та автоматичними нотатками. Публікація в AMO поки ручна: завантаж `*-firefox.zip` і `*-sources.zip` у Developer Hub. ID додатка (`redmine-time-stats@ffaize.github.io` у `wxt.config.ts`) після першої публікації змінювати не можна.
 
 Публікація в Chrome Web Store (job `chrome-web-store`, API v2 через [`scripts/cws-publish.sh`](scripts/cws-publish.sh)) необов'язкова: вона пропускається, доки не задано секрети `CWS_PUBLISHER_ID`, `CWS_EXTENSION_ID`, `CWS_CLIENT_ID`, `CWS_CLIENT_SECRET`, `CWS_REFRESH_TOKEN` (у середовищі `chrome-web-store` або в репозиторії). Першу версію треба завантажити в Developer Dashboard вручну — API не створює нові елементи. Змінна репозиторію `CWS_UPLOAD_ONLY=true` лише завантажує чернетку без подання на рев'ю; ручне підтвердження можна увімкнути в Settings → Environments → `chrome-web-store`.
 
@@ -142,6 +158,6 @@ tests/               Vitest
 
 ## Дані і приватність
 
-- Усе зберігається лише в `chrome.storage.local` цього браузера (не синхронізується).
+- Усе зберігається лише в `storage.local` цього браузера (не синхронізується).
 - Запити йдуть тільки на адресу твого Redmine із заголовком `X-Redmine-API-Key`.
 - Експорт налаштувань за замовчуванням не містить API-ключа.

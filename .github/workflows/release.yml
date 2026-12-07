@@ -24,6 +24,8 @@ jobs:
       contents: write
     outputs:
       zip: ${{ steps.zip.outputs.name }}
+      firefox: ${{ steps.zip-firefox.outputs.name }}
+      sources: ${{ steps.zip-firefox.outputs.sources }}
     steps:
       - uses: actions/checkout@v7
 
@@ -68,13 +70,30 @@ jobs:
             || { echo "::error::Версія в manifest.json не збігається з $VERSION"; exit 1; }
           echo "name=$(basename "$file")" >> "$GITHUB_OUTPUT"
 
+      # Firefox: окремий ZIP + архів вихідного коду (AMO вимагає його для зібраного/мінімізованого коду)
+      - name: Збірка ZIP (Firefox)
+        id: zip-firefox
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          npm run zip:firefox
+          file="$(ls .output/*-"${VERSION}"-firefox.zip)"
+          sources="$(ls .output/*-"${VERSION}"-sources.zip)"
+          unzip -p "$file" manifest.json | jq -e --arg v "$VERSION" '.version == $v' > /dev/null \
+            || { echo "::error::Версія в Firefox manifest.json не збігається з $VERSION"; exit 1; }
+          npx --yes web-ext@8 lint --source-dir .output/firefox-mv3
+          echo "name=$(basename "$file")" >> "$GITHUB_OUTPUT"
+          echo "sources=$(basename "$sources")" >> "$GITHUB_OUTPUT"
+
       - name: GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
           ZIP: .output/${{ steps.zip.outputs.name }}
+          FIREFOX_ZIP: .output/${{ steps.zip-firefox.outputs.name }}
+          SOURCES_ZIP: .output/${{ steps.zip-firefox.outputs.sources }}
         run: |
-          gh release create "$TAG" "$ZIP" \
+          gh release create "$TAG" "$ZIP" "$FIREFOX_ZIP" "$SOURCES_ZIP" \
             --verify-tag \
             --title "Redmine Time Stats $TAG" \
             --generate-notes
