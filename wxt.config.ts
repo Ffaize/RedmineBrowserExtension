@@ -4,10 +4,13 @@ import tailwindcss from '@tailwindcss/vite';
 export default defineConfig({
   modules: ['@wxt-dev/module-react'],
   imports: false,
+  // MV3 і для Firefox (WXT за замовчуванням збирає Firefox як MV2):
+  // optional_host_permissions + permissions.request працюють однаково в обох браузерах.
+  manifestVersion: 3,
   vite: () => ({
     plugins: [tailwindcss()],
   }),
-  manifest: {
+  manifest: ({ browser }) => ({
     name: '__MSG_extName__',
     description: '__MSG_extDescription__',
     default_locale: 'uk',
@@ -16,5 +19,18 @@ export default defineConfig({
     action: {
       default_title: 'Redmine Time Stats',
     },
-  },
+    ...(browser === 'firefox' && {
+      browser_specific_settings: {
+        gecko: {
+          // Постійний ID для AMO: після першої публікації не змінювати.
+          id: 'redmine-time-stats@ffaize.github.io',
+          // 140 — перша версія з вбудованою згодою на збір даних (data_collection_permissions).
+          strict_min_version: '140.0',
+          // Розширення нічого не надсилає розробнику: дані йдуть лише на Redmine/GitLab,
+          // адресу яких вказує сам користувач.
+          data_collection_permissions: { required: ['none'] },
+        },
+      },
+    }),
+  }),
 });
