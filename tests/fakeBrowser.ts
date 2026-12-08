@@ -73,6 +73,21 @@ function createFake() {
       setBadgeText: vi.fn(async (_d: { text: string }) => undefined),
       setBadgeBackgroundColor: vi.fn(async (_d: { color: string }) => undefined),
       setTitle: vi.fn(async (_d: { title: string }) => undefined),
+      openPopup: vi.fn(async () => undefined),
+    },
+    commands: {
+      onCommand: event<[string]>(),
+    },
+    windows: {
+      create: vi.fn(async (_o: unknown) => ({ id: 2 })),
+    },
+    scripting: {
+      registered: [] as { id: string; matches: string[]; js: string[] }[],
+      getRegisteredContentScripts: vi.fn(async (f?: { ids: string[] }) => fake.scripting.registered.filter((s) => !f || f.ids.includes(s.id))),
+      registerContentScripts: vi.fn(async (list: { id: string; matches: string[]; js: string[] }[]) => { fake.scripting.registered.push(...list); }),
+      unregisterContentScripts: vi.fn(async (f: { ids: string[] }) => {
+        fake.scripting.registered = fake.scripting.registered.filter((s) => !f.ids.includes(s.id));
+      }),
     },
     notifications: {
       create: vi.fn(async (id: string, _o: unknown) => id),
@@ -105,6 +120,9 @@ export function resetFakeBrowser(): void {
   fakeBrowser.runtime.onStartup.listeners.clear();
   fakeBrowser.alarms.onAlarm.listeners.clear();
   fakeBrowser.notifications.onClicked.listeners.clear();
+  fakeBrowser.commands.onCommand.listeners.clear();
+  fakeBrowser.scripting.registered = [];
+  fakeBrowser.action.openPopup.mockImplementation(async () => undefined);
   fakeBrowser.permissions.request.mockImplementation(async () => true);
   fakeBrowser.runtime.sendMessage.mockImplementation(async () => undefined);
 }

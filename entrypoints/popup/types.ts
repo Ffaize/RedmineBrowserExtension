@@ -18,10 +18,17 @@ export interface PopupCtx {
   refreshing: boolean;
   error: unknown;
   reload: (force: boolean) => Promise<void>;
+  /** true лише вперше за відкриття popup для цього ключа: тоді тягнемо свіже, далі — кеш */
+  freshOnce: (key: string) => boolean;
   go: {
     overview: () => void;
     pick: (date?: string) => void;
-    details: (issue: Issue, date?: string) => void;
+    /** from — куди повертатись після логування (за замовчуванням — до вибору задачі / огляду) */
+    details: (issue: Issue, date?: string, from?: 'tasks') => void;
+    /** Змінити / видалити запис */
+    edit: (entry: TimeEntry) => void;
+    /** Скопіювати логи дня у форматі AsyncDaily */
+    daily: (date: string) => void;
     meetings: () => void;
     copy: () => void;
     tasks: () => void;

@@ -1,4 +1,8 @@
 {
   "extName": { "message": "Redmine Time Stats" },
-  "extDescription": { "message": "Статистика і швидке логування часу в Redmine" }
+  "extDescription": { "message": "Статистика і швидке логування часу в Redmine" },
+  "cmdOpen": { "message": "Відкрити Redmine Time Stats" },
+  "cmdLogTime": { "message": "Залогувати час" },
+  "cmdMeetings": { "message": "Мітинги" },
+  "cmdAsyncDaily": { "message": "AsyncDaily за попередній робочий день" }
 }

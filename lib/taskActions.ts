@@ -30,13 +30,15 @@ export interface FieldChange {
   value: ValueSpec;
 }
 
-export const ACTION_ICONS = ['play', 'review', 'test', 'check', 'pause', 'send', 'flag', 'undo'] as const;
+export const ACTION_ICONS = ['play', 'review', 'test', 'log', 'check', 'pause', 'send', 'flag', 'undo'] as const;
 export type ActionIcon = (typeof ACTION_ICONS)[number];
 
 export interface TaskAction {
   id: string;
   name: string;
   icon: ActionIcon;
+  /** update — змінює поля задачі; log — відкриває форму логування часу на задачу */
+  type: 'update' | 'log';
   /** Назви статусів, з яких доступний екшен; порожньо — з будь-якого */
   fromStatuses: string[];
   changes: FieldChange[];
@@ -59,7 +61,7 @@ const cf = (name: string): FieldRef => ({ kind: 'custom', name });
 
 export const DEFAULT_ACTIONS: TaskAction[] = [
   {
-    id: 'start', name: 'Взяти в роботу', icon: 'play', fromStatuses: ['New', 'To Do'], confirm: false, enabled: true,
+    id: 'start', name: 'Взяти в роботу', icon: 'play', type: 'update', fromStatuses: ['New', 'To Do'], confirm: false, enabled: true,
     changes: [
       { field: std('assignee'), value: { kind: 'me' } },
       { field: cf('Reviewer'), value: { kind: 'user', name: 'Vlad Gorshkov' } },
@@ -68,20 +70,21 @@ export const DEFAULT_ACTIONS: TaskAction[] = [
     ],
   },
   {
-    id: 'review', name: 'На код-рев’ю', icon: 'review', fromStatuses: ['In Progress'], confirm: false, enabled: true,
+    id: 'review', name: 'На код-рев’ю', icon: 'review', type: 'update', fromStatuses: ['In Progress'], confirm: false, enabled: true,
     changes: [
       { field: std('status'), value: { kind: 'value', value: 'Code Review' } },
       { field: cf('PR||MR'), value: { kind: 'mrLinks' } },
     ],
   },
   {
-    id: 'testing', name: 'Ready for testing', icon: 'test', fromStatuses: ['Code Review'], confirm: true, enabled: true,
+    id: 'testing', name: 'Ready for testing', icon: 'test', type: 'update', fromStatuses: ['Code Review'], confirm: true, enabled: true,
     changes: [
       { field: std('status'), value: { kind: 'value', value: 'Ready for testing' } },
       { field: cf('Server version'), value: { kind: 'ask', default: '{version}.' } },
       { field: cf('Parcel locker version'), value: { kind: 'ask', default: '{version}.' } },
     ],
   },
+  { id: 'log', name: 'Залогувати час', icon: 'log', type: 'log', fromStatuses: [], changes: [], confirm: false, enabled: true },
 ];
 
 /** «In Progress» = «InProgress» = «in-progress». */
@@ -111,6 +114,7 @@ export function askedChanges(a: TaskAction): number[] {
 }
 
 export function needsForm(a: TaskAction): boolean {
+  if (a.type === 'log') return false;
   return a.confirm || askedChanges(a).length > 0;
 }
 
@@ -130,6 +134,7 @@ export function describeValue(v: ValueSpec): string {
 }
 
 export function describeAction(a: TaskAction): string {
+  if (a.type === 'log') return tr('відкриває форму логування часу');
   return a.changes.map((c) => `${fieldLabel(c.field)} → ${describeValue(c.value)}`).join(' · ');
 }
 
@@ -153,6 +158,15 @@ export function groupIssues(issues: Issue[], statuses: IssueStatus[]): ProjectGr
   const out = [...groups.values()].sort((a, b) => a.project.name.localeCompare(b.project.name));
   for (const g of out) g.issues.sort((a, b) => rank(a) - rank(b) || b.updated_on.localeCompare(a.updated_on));
   return out;
+}
+
+/**
+ * Redmine з assigned_to_id=me віддає і задачі на мої групи (команду).
+ * mine — призначені саме на мене, team — решта.
+ */
+export function splitByAssignee(issues: Issue[], meId: number): { mine: Issue[]; team: Issue[] } {
+  const mine = issues.filter((i) => i.assigned_to?.id === meId);
+  return { mine, team: issues.filter((i) => i.assigned_to?.id !== meId) };
 }
 
 // ── Побудова оновлення ──────────────────────────────────────
@@ -224,6 +238,18 @@ function textValue(v: Exclude<ValueSpec, { kind: 'mrLinks' }>, i: number, ctx: R
   }
 }
 
+/**
+ * Кастомне поле за назвою: точний збіг, інакше єдине поле, що містить назву
+ * («Reviewer» → «Code Reviewer»). Кілька кандидатів — не вгадуємо.
+ */
+export function findCustomField(fields: readonly CustomFieldValue[], name: string): CustomFieldValue | undefined {
+  const exact = fields.find((f) => sameName(f.name, name));
+  if (exact) return exact;
+  const n = normName(name);
+  const partial = n ? fields.filter((f) => normName(f.name).includes(n)) : [];
+  return partial.length === 1 ? partial[0] : undefined;
+}
+
 function customValue(field: CustomFieldValue): string {
   const v = field.value;
   return Array.isArray(v) ? v.join('\n') : (v ?? '');
@@ -239,8 +265,14 @@ export function buildUpdate(issue: Issue, action: TaskAction, ctx: ResolveContex
     const label = fieldLabel(c.field);
     if (c.field.kind === 'custom') {
       const name = c.field.name;
-      const field = (issue.custom_fields ?? []).find((f) => sameName(f.name, name));
-      if (!field) throw new ActionError(tr('У задачі #{0} немає поля «{1}» — перевір екшен «{2}» у налаштуваннях', issue.id, name, action.name));
+      const all = issue.custom_fields ?? [];
+      const field = findCustomField(all, name);
+      if (!field) {
+        throw new ActionError(
+          tr('У задачі #{0} немає поля «{1}» — перевір екшен «{2}» у налаштуваннях', issue.id, name, action.name)
+          + (all.length ? tr('. Поля задачі: {0}', all.map((f) => f.name).join(', ')) : ''),
+        );
+      }
       const cv = c.value;
       if (cv.kind === 'mrLinks') {
         if (ctx.mrLinks.length === 0) {
@@ -372,6 +404,7 @@ export function normalizeActions(raw: unknown): TaskAction[] {
       id: str(a.id),
       name: str(a.name),
       icon: ACTION_ICONS.includes(a.icon as ActionIcon) ? (a.icon as ActionIcon) : 'play',
+      type: a.type === 'log' ? 'log' : 'update',
       fromStatuses: Array.isArray(a.fromStatuses) ? a.fromStatuses.filter((s): s is string => typeof s === 'string') : [],
       changes,
       confirm: a.confirm === true,

@@ -47,6 +47,9 @@ export interface TimeEntryCreate {
   comments: string;
 }
 
+/** Тіло PUT /time_entries/:id.json — лише змінені поля */
+export type TimeEntryUpdate = Partial<Pick<TimeEntryCreate, 'spent_on' | 'hours' | 'activity_id' | 'comments'>>;
+
 export interface TimeEntryCreateResponse {
   time_entry: TimeEntry;
 }

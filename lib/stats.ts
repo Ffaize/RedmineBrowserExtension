@@ -90,8 +90,8 @@ export interface WeekSummary {
 }
 
 /**
- * Тижні місяця для огляду: з понеділка, обрізані межами місяця, новіші зверху,
- * без майбутніх днів, вихідні — лише з логами. Тижні повністю в майбутньому пропускаються.
+ * Тижні місяця для огляду: з понеділка, обрізані межами місяця, новіші зверху (і тижні, і дні),
+ * без майбутніх днів, вихідні — завжди. Тижні повністю в майбутньому або лише з порожніми вихідними пропускаються.
  */
 export function monthWeeks(
   entries: readonly TimeEntry[], key: MonthKey, today: ISODate, cfg: StatsConfig, ok: OkMarks, now: Date,
@@ -119,11 +119,12 @@ function buildWeeks(
   const weeks: WeekSummary[] = [];
   for (const w of ranges) {
     if (w.from > today) continue;
+    // Новіші дні зверху; вихідні показуються завжди (без логів — спокійним рядком, не як нестача)
     const days = eachDay(w.from, minDate(w.to, today))
       .map((d) => summarizeDay(d, byDay, cfg, ok, now))
-      .filter((d) => d.workday || d.hours > 0);
+      .reverse();
     // Тиждень лише з вихідними без логів — порожня картка не потрібна
-    if (days.length === 0) continue;
+    if (!days.some((d) => d.workday || d.hours > 0)) continue;
     const total = round2(days.reduce((s, d) => s + d.hours, 0));
     const norm = round2(days.reduce((s, d) => s + dayNorm(d.date, d.hours, cfg, ok), 0));
     const scale = Math.max(cfg.normHours, ...days.map((d) => d.hours), 0.01);

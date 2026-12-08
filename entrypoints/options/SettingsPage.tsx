@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
-import { ChevronRight, X } from '../../components/icons';
+import { Check, ChevronRight, X } from '../../components/icons';
+import { EmptyState } from '../../components/States';
 import { useOkMarks } from '../../components/hooks';
 import { useToast } from '../../components/Toast';
 import { Button, SectionLabel, Spinner, Switch, cx } from '../../components/ui';
@@ -193,7 +194,7 @@ export default function SettingsPage({ settings, openMeetings, openTasks, openWi
           </Acc>
 
           <Acc id="ok" open={open} setOpen={setOpen} title={tr('Позначки «Це норм»')} sum={marks.length ? tr('{0} дн.', marks.length) : tr('немає')}>
-            {marks.length === 0 && <div className="px-3 py-2 text-[13px] text-muted">{tr('Позначок немає. Їх можна поставити з popup — «Це норм» у підказці.')}</div>}
+            {marks.length === 0 && <EmptyState icon={<Check size={20} />} title={tr('Позначок немає')} text={tr('Їх можна поставити з popup — «Це норм» у підказці.')} className="py-4" />}
             {marks.map((m) => (
               <Row key={m.date} label={`${formatDMY(m.date)} — ${m.reason}`}>
                 <Button size="sm" variant="ghost" onClick={() => void setOkMark(m.date, null).then(() => sendMessage({ type: 'refreshBadge' }))}>

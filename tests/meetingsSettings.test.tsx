@@ -26,7 +26,7 @@ describe('спринти', () => {
   it('«Зараз»: S103 · 24.11 – 07.12 · версія 3.9.96, реліз 22.12', async () => {
     await open();
     expect(now()).toBe('Зараз: Спринт 103 · 24.11 – 07.12 · версія 3.9.96');
-    expect(screen.getByText('реліз 22.12')).toBeTruthy();
+    expect(screen.getAllByText('реліз 22.12').length).toBeGreaterThan(0);
   });
 
   it('зміна дати початку перераховує поточний спринт', async () => {
@@ -60,24 +60,42 @@ describe('спринти', () => {
     expect(input.value).toBe('10.11.2026');
   });
 
-  it('версії: додавання продовжує нумерацію спринтів', async () => {
-    const { user } = await open();
-    await user.click(screen.getByRole('button', { name: /Версії \(3\)/ }));
-    await user.click(screen.getByRole('button', { name: /Версія$/ }));
-    const firsts = screen.getAllByLabelText('Перший спринт') as HTMLInputElement[];
-    const lasts = screen.getAllByLabelText('Останній спринт') as HTMLInputElement[];
-    const names = screen.getAllByLabelText('Назва версії') as HTMLInputElement[];
-    expect(names.at(-1)?.value).toBe('3.9.98');
-    expect(firsts.at(-1)?.value).toBe('108');
-    expect(lasts.at(-1)?.value).toBe('110');
-    expect(screen.getByRole('button', { name: /Версії \(4\)/ })).toBeTruthy();
+  it('правило версій: превʼю поточної і двох наступних', async () => {
+    await open();
+    const list = within(screen.getByLabelText('Наступні версії'));
+    expect(list.getByText('3.9.96')).toBeTruthy();
+    expect(list.getByText('S102–S104')).toBeTruthy();
+    expect(list.getByText('3.9.97')).toBeTruthy();
+    expect(list.getByText('S105–S107')).toBeTruthy();
+    expect(list.getByText('реліз 02.02')).toBeTruthy();
+    expect(list.getByText('3.9.98')).toBeTruthy();
   });
 
-  it('версії: видалення поточної версії прибирає її із «Зараз»', async () => {
+  it('правило версій: назва, перший спринт і кількість спринтів перераховують «Зараз»', async () => {
     const { user } = await open();
-    await user.click(screen.getByRole('button', { name: /Версії \(3\)/ }));
-    await user.click(screen.getAllByRole('button', { name: 'Видалити версію' })[1]!);
-    expect(now()).toBe('Зараз: Спринт 103 · 24.11 – 07.12');
+    const name = screen.getByLabelText('Назва версії');
+    await user.clear(name);
+    await user.type(name, '4.0.1');
+    expect(now()).toContain('версія 4.0.1');
+    const per = screen.getByLabelText('Спринтів у версії');
+    await user.clear(per);
+    await user.type(per, '1');
+    // по 1 спринту: S102 — 4.0.1, сьогодні S103 — 4.0.2
+    expect(now()).toBe('Зараз: Спринт 103 · 24.11 – 07.12 · версія 4.0.2');
+    const first = screen.getByLabelText('Перший спринт версії');
+    await user.clear(first);
+    await user.type(first, '103');
+    expect(now()).toContain('версія 4.0.1');
+    expect(screen.getByText('Є незбережені зміни')).toBeTruthy();
+  });
+
+  it('правило версій: назва без числа — лише одна версія', async () => {
+    const { user } = await open();
+    const name = screen.getByLabelText('Назва версії');
+    await user.clear(name);
+    await user.type(name, 'Next');
+    expect(now()).toContain('версія Next');
+    expect(within(screen.getByLabelText('Наступні версії')).getAllByText(/^S\d/)).toHaveLength(1);
   });
 });
 
@@ -226,7 +244,7 @@ describe('спринти — решта полів', () => {
     expect(now()).toBe('Зараз: Спринт 104 · 02.12 – 15.12 · версія 3.9.96 · стабілізація');
   });
 
-  it('джерело «з Redmine»: проєкт без пробілів; без версій у Redmine — ручні', async () => {
+  it('джерело «з Redmine»: проєкт без пробілів; без версій у Redmine — за правилом', async () => {
     const { user } = await open(CONFIGURED, { 'GET /projects/*': () => json({ versions: [] }) });
     await user.selectOptions(screen.getByLabelText('Джерело версій'), 'redmine');
     const project = screen.getAllByLabelText('Проєкт')[0] as HTMLInputElement;
@@ -235,57 +253,6 @@ describe('спринти — решта полів', () => {
     await waitFor(() => expect(now()).toContain('версія 3.9.96'));
   });
 
-  it('версії: перейменування поточної видно в «Зараз»', async () => {
-    const { user } = await open();
-    await user.click(screen.getByRole('button', { name: /Версії \(3\)/ }));
-    const name = screen.getAllByLabelText('Назва версії')[1] as HTMLInputElement;
-    await user.clear(name);
-    await user.type(name, '4.0');
-    expect(now()).toContain('версія 4.0');
-  });
-
-  it('версії: видалити всі → нова починається зі спринту 1', async () => {
-    const { user } = await open();
-    await user.click(screen.getByRole('button', { name: /Версії \(3\)/ }));
-    for (let i = 0; i < 3; i++) await user.click(screen.getAllByRole('button', { name: 'Видалити версію' })[0]!);
-    await user.click(screen.getByRole('button', { name: /Версія$/ }));
-    expect((screen.getByLabelText('Перший спринт') as HTMLInputElement).value).toBe('1');
-    expect((screen.getByLabelText('Останній спринт') as HTMLInputElement).value).toBe('3');
-  });
-
-  it('версії: зміна номерів спринтів версії', async () => {
-    const { user } = await open();
-    await user.click(screen.getByRole('button', { name: /Версії \(3\)/ }));
-    const last = screen.getAllByLabelText('Останній спринт')[1] as HTMLInputElement;
-    await user.clear(last);
-    await user.type(last, '103');
-    expect(now()).toContain('стабілізація');
-    const first = screen.getAllByLabelText('Перший спринт')[2] as HTMLInputElement;
-    await user.clear(first);
-    await user.type(first, '104');
-    expect(screen.getByText('Є незбережені зміни')).toBeTruthy();
-  });
-
-  it('дата релізу: валідна застосовується, неповна ігнорується, порожня — розрахункова', async () => {
-    const { user } = await open();
-    await user.click(screen.getByRole('button', { name: /Версії \(3\)/ }));
-    const rel = screen.getAllByLabelText('Дата релізу')[1] as HTMLInputElement;
-    expect(rel.value).toBe('22.12.2026');
-    await user.clear(rel);
-    expect(screen.getByText('реліз 22.12')).toBeTruthy(); // без дати — наступний день після S104
-    await user.type(rel, '05.01');
-    expect(screen.getByText('реліз 22.12')).toBeTruthy();
-    await user.type(rel, '.2027');
-    expect(screen.getByText('реліз 05.01')).toBeTruthy();
-  });
-
-  it('«Версії — сховати» згортає редактор', async () => {
-    const { user } = await open();
-    await user.click(screen.getByRole('button', { name: /змінити/ }));
-    expect(screen.getAllByLabelText('Назва версії')).toHaveLength(3);
-    await user.click(screen.getByRole('button', { name: /сховати/ }));
-    expect(screen.queryByLabelText('Назва версії')).toBeNull();
-  });
 });
 
 describe('шаблони — решта полів', () => {

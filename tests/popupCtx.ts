@@ -9,7 +9,8 @@ export function makeCtx(over: Partial<PopupCtx> = {}): PopupCtx {
     settings: CONFIGURED, okMarks: {}, recent: [], monthEntries: [], month: '2026-12' as MonthKey, setMonth: vi.fn(),
     sprint: null, meta: { lastActivityId: null, bestStreak: 0 }, refreshing: false, error: null,
     reload: vi.fn(async () => undefined),
-    go: { overview: vi.fn(), pick: vi.fn(), details: vi.fn(), meetings: vi.fn(), copy: vi.fn(), tasks: vi.fn() },
+    freshOnce: () => true,
+    go: { overview: vi.fn(), pick: vi.fn(), details: vi.fn(), edit: vi.fn(), daily: vi.fn(), meetings: vi.fn(), copy: vi.fn(), tasks: vi.fn() },
     ...over,
   };
 }

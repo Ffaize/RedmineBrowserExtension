@@ -42,7 +42,7 @@ const ctx = (over: Partial<ResolveContext> = {}): ResolveContext => ({
 
 const ISSUE = task(58666, [1, 'PortX'], 2, undefined, { custom_fields: CF });
 const act = (changes: TaskAction['changes'], over: Partial<TaskAction> = {}): TaskAction => ({
-  id: 'x', name: 'X', icon: 'flag', fromStatuses: [], confirm: false, enabled: true, changes, ...over,
+  id: 'x', name: 'X', icon: 'flag', type: 'update', fromStatuses: [], confirm: false, enabled: true, changes, ...over,
 });
 
 describe('groupIssues', () => {
@@ -79,6 +79,11 @@ describe('доступність і опис', () => {
     expect(askedChanges(testing)).toEqual([1, 2]);
     expect(needsMr(review)).toBe(true);
     expect(needsMr(start)).toBe(false);
+    const log = DEFAULT_ACTIONS[3] as TaskAction;
+    expect(log.type).toBe('log');
+    expect(needsForm({ ...log, confirm: true })).toBe(false);
+    expect(describeAction(log)).toBe('відкриває форму логування часу');
+    expect(isActionAvailable(log, 'Будь-який')).toBe(true);
   });
 
   it('describeAction/Value — людською мовою', () => {
@@ -193,11 +198,19 @@ describe('buildUpdate — поля і значення', () => {
     expect(p.update).toEqual({ assigned_to_id: 7, status_id: 5 });
   });
 
+  it('кастомне поле: часткова назва («Reviewer» → «Code Reviewer»), кілька кандидатів — не вгадує', () => {
+    const issue = { ...ISSUE, custom_fields: [{ id: 21, name: 'Code Reviewer', value: '' }, { id: 22, name: 'Server version', value: '' }, { id: 23, name: 'Locker version', value: '' }] };
+    const p = buildUpdate(issue, act([{ field: { kind: 'custom', name: 'Reviewer' }, value: { kind: 'me' } }]), ctx());
+    expect(p.update.custom_fields).toEqual([{ id: 21, value: '5' }]);
+    expect(() => buildUpdate(issue, act([{ field: { kind: 'custom', name: 'version' }, value: { kind: 'me' } }]), ctx())).toThrow('Поля задачі: Code Reviewer, Server version, Locker version');
+    expect(() => buildUpdate(issue, act([{ field: { kind: 'custom', name: '!!' }, value: { kind: 'me' } }]), ctx())).toThrow('немає поля');
+  });
+
   it('помилки: немає статусу / користувача / поля / % поза межами / MR у стандартне поле', () => {
     const run = (a: TaskAction): unknown => buildUpdate(ISSUE, a, ctx());
     expect(() => run(act([{ field: { kind: 'std', field: 'status' }, value: { kind: 'value', value: 'Done' } }]))).toThrow('Статус «Done» не знайдено');
     expect(() => run(act([{ field: { kind: 'custom', name: 'Reviewer' }, value: { kind: 'user', name: 'Хтось' } }]))).toThrow('Користувача «Хтось» немає серед учасників проєкту');
-    expect(() => run(act([{ field: { kind: 'custom', name: 'QA' }, value: { kind: 'me' } }], { name: 'Тест' }))).toThrow('У задачі #58666 немає поля «QA» — перевір екшен «Тест» у налаштуваннях');
+    expect(() => run(act([{ field: { kind: 'custom', name: 'QA' }, value: { kind: 'me' } }], { name: 'Тест' }))).toThrow('У задачі #58666 немає поля «QA» — перевір екшен «Тест» у налаштуваннях. Поля задачі: Reviewer, Developer, PR||MR');
     expect(() => run(act([{ field: { kind: 'std', field: 'doneRatio' }, value: { kind: 'value', value: '120' } }]))).toThrow('% виконання — число від 0 до 100');
     expect(() => run(act([{ field: { kind: 'std', field: 'notes' }, value: { kind: 'mrLinks' } }]))).toThrow(ActionError);
     expect(() => buildUpdate({ ...ISSUE, custom_fields: undefined }, act([{ field: { kind: 'custom', name: 'Reviewer' }, value: { kind: 'me' } }]), ctx())).toThrow('немає поля');
@@ -238,11 +251,11 @@ describe('normalizeActions', () => {
           { field: { kind: 'custom', name: 'R' }, value: 'x' },
         ],
       },
-      { id: 'b', name: 'B', icon: 'test', fromStatuses: 'New', changes: 'x', confirm: true },
+      { id: 'b', name: 'B', icon: 'test', type: 'log', fromStatuses: 'New', changes: 'x', confirm: true },
     ]);
     expect(out).toEqual([
       {
-        id: 'a', name: '', icon: 'play', fromStatuses: ['New'], confirm: false, enabled: false,
+        id: 'a', name: '', icon: 'play', type: 'update', fromStatuses: ['New'], confirm: false, enabled: false,
         changes: [
           { field: { kind: 'std', field: 'status' }, value: { kind: 'value', value: 'Done' } },
           { field: { kind: 'custom', name: 'R' }, value: { kind: 'user', name: 'V' } },
@@ -252,7 +265,7 @@ describe('normalizeActions', () => {
           { field: { kind: 'custom', name: 'R' }, value: { kind: 'clear' } },
         ],
       },
-      { id: 'b', name: 'B', icon: 'test', fromStatuses: [], changes: [], confirm: true, enabled: true },
+      { id: 'b', name: 'B', icon: 'test', type: 'log', fromStatuses: [], changes: [], confirm: true, enabled: true },
     ]);
   });
 });

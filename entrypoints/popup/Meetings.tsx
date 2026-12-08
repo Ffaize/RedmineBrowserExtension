@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState, type ReactElement } from 'react';
 import type { Activity, Issue } from '../../types/redmine';
-import { openOptions } from '../../components/States';
+import { EmptyState, openOptions } from '../../components/States';
 import { useToast } from '../../components/Toast';
 import { Button, Spinner, TextInput, cx } from '../../components/ui';
-import { Check } from '../../components/icons';
+import { Check, Users } from '../../components/icons';
 import { createEntries, deleteEntries, getActivities, resolveQuickIssue } from '../../lib/data';
 import { todayISO } from '../../lib/dates';
 import { formatHours, parseHours } from '../../lib/format';
@@ -93,10 +93,12 @@ export default function Meetings({ ctx }: { ctx: PopupCtx }): ReactElement {
         sub={sp ? tr('Спринт {0} · день {1} з {2} · логується на сьогодні', sp.sprint.number, sp.workdayIndex, sp.workdayTotal) : undefined}
         onBack={ctx.go.overview}
       />
-      <div className="scroll-thin flex grow flex-col gap-3 overflow-y-auto px-4 pb-4">
+      <div className="scroll-thin flex grow flex-col gap-3 overflow-x-hidden overflow-y-auto px-4 pb-4">
         {tasks.length === 0 && (
-          <div className="py-8 text-center text-[13px] text-muted">{tr('Немає шаблонів для сьогодні.')}{' '}<button type="button" className="font-semibold text-accent cursor-pointer" onClick={() => openOptions('meetings')}>{tr('Налаштувати')}</button>
-          </div>
+          <EmptyState
+            icon={<Users size={20} />} title={tr('Немає шаблонів для сьогодні')} text={tr('Додай шаблони мітингів або зміни, у які дні вони показуються.')}
+            action={<Button size="sm" onClick={() => openOptions('meetings')}>{tr('Налаштувати')}</Button>}
+          />
         )}
         {available.length > 0 && (
           <div className="overflow-hidden rounded-2xl bg-card">

@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState, type ReactElement, type ReactNode } from 'react';
 import type { IssueStatus } from '../../types/redmine';
 import { ACTION_ICON } from '../../components/actionIcons';
-import { ChevronDown, ChevronLeft, Plus, Trash, X } from '../../components/icons';
+import { ChevronDown, ChevronLeft, ListTodo, Plus, Trash, X } from '../../components/icons';
+import { EmptyState } from '../../components/States';
 import { useToast } from '../../components/Toast';
-import { Button, IconButton, SectionLabel, Spinner, Switch, cx } from '../../components/ui';
+import { Button, IconButton, SectionLabel, Segmented, Spinner, Switch, cx } from '../../components/ui';
 import { getMyTasks, getStatuses } from '../../lib/data';
 import { sendMessage } from '../../lib/messages';
 import { errorMessage } from '../../lib/redmine';
@@ -16,9 +17,10 @@ import {
 import { connectGitLab } from './connect';
 import { Row, SelectField } from './fields';
 import { tr } from '../../lib/i18n';
+import { trx } from '../../components/trx';
 
 export const ICON_LABELS: Record<TaskAction['icon'], string> = {
-  play: 'Старт', review: 'Рев’ю', test: 'Тест', check: 'Готово', pause: 'Пауза', send: 'Надіслати', flag: 'Прапорець', undo: 'Повернути',
+  play: 'Старт', review: 'Рев’ю', test: 'Тест', log: 'Час', check: 'Готово', pause: 'Пауза', send: 'Надіслати', flag: 'Прапорець', undo: 'Повернути',
 };
 
 type Mode = ValueSpec['kind'];
@@ -110,7 +112,7 @@ export default function TasksSettings({ settings, onBack }: { settings: Settings
           <Button size="sm" variant="ghost" onClick={() => { setActions(DEFAULT_ACTIONS); setSel((DEFAULT_ACTIONS[0] as TaskAction).id); }}>{tr('Стандартні')}</Button>
           <Button size="sm" variant="primary" onClick={() => {
             const a: TaskAction = {
-              id: newActionId(), name: tr('Новий екшен'), icon: 'flag', fromStatuses: [], confirm: false, enabled: true,
+              id: newActionId(), name: tr('Новий екшен'), icon: 'flag', type: 'update', fromStatuses: [], confirm: false, enabled: true,
               changes: [{ field: { kind: 'std', field: 'status' }, value: { kind: 'value', value: '' } }],
             };
             setActions([...actions, a]);
@@ -120,7 +122,7 @@ export default function TasksSettings({ settings, onBack }: { settings: Settings
         <div className="text-[13px] leading-relaxed text-muted">{tr('Екшен — іконка біля таски в popup. Показується лише для вибраних статусів і за один клік змінює поля задачі. Значення задаються назвами (статус, користувач, поле) — id знайду сам.')}</div>
 
         <div className="overflow-hidden rounded-2xl bg-card">
-          {actions.length === 0 && <div className="px-4 py-3 text-[13px] text-muted">{tr('Екшенів немає')}</div>}
+          {actions.length === 0 && <EmptyState icon={<ListTodo size={20} />} title={tr('Екшенів немає')} text={tr('Додай екшен або поверни стандартні — і біля тасок у popup з’являться кнопки.')} />}
           {actions.map((a) => {
             const Icon = ACTION_ICON[a.icon];
             return (
@@ -233,6 +235,14 @@ function ActionEditor({ action, statuses, customNames, onChange, onDelete, onMov
         <input aria-label={tr('Назва екшену')} value={action.name} onChange={(e) => onChange({ name: e.target.value })} className="h-[38px] rounded-xl border-0 bg-input px-3 outline-none" />
       </Field>
 
+      <Field label={tr('Що робить')}>
+        <Segmented
+          value={action.type}
+          onChange={(type) => onChange({ type })}
+          options={[{ value: 'update', label: tr('Змінює поля') }, { value: 'log', label: tr('Залогувати час') }]}
+        />
+      </Field>
+
       <Field label={tr('Іконка')}>
         <div role="radiogroup" aria-label={tr('Іконка')} className="flex flex-wrap gap-1.5">
           {ACTION_ICONS.map((k) => {
@@ -268,21 +278,33 @@ function ActionEditor({ action, statuses, customNames, onChange, onDelete, onMov
         </div>
       </Field>
 
-      <Field label={tr('Що змінити')}>
-        <div className="flex flex-col gap-1.5">
-          {action.changes.map((c, i) => (
-            <ChangeRow key={i} change={c} statuses={statuses} customNames={customNames}
-              onChange={(nc) => setChange(i, nc)} onDelete={() => onChange({ changes: action.changes.filter((_, j) => j !== i) })} />
-          ))}
-          <Button size="sm" className="self-start" onClick={() => onChange({ changes: [...action.changes, { field: { kind: 'std', field: 'status' }, value: { kind: 'value', value: '' } }] })}>
-            <Plus size={14} />{tr('Поле')}</Button>
-          <div className="text-[12px] text-muted">{tr('У значеннях:')}{' '}<Code>{'{version}'}</Code> <Code>{'{sprint}'}</Code>{' '}{tr('— поточна версія і спринт. «Посилання на MR» дописує відкриті MR з GitLab з нового рядка.')}</div>
+      {action.type === 'log' ? (
+        <div className="rounded-xl bg-bg/60 px-3 py-2.5 text-[13px] text-muted">
+          {tr('Відкриває форму логування часу з цією задачею: години, дата, активність, коментар. Після збереження повертає на вкладку «Таски».')}
         </div>
-      </Field>
+      ) : (
+        <>
+          <Field label={tr('Що змінити')}>
+            <div className="flex flex-col gap-1.5">
+              {action.changes.map((c, i) => (
+                <ChangeRow key={i} change={c} statuses={statuses} customNames={customNames}
+                  onChange={(nc) => setChange(i, nc)} onDelete={() => onChange({ changes: action.changes.filter((_, j) => j !== i) })} />
+              ))}
+              <Button size="sm" className="self-start" onClick={() => onChange({ changes: [...action.changes, { field: { kind: 'std', field: 'status' }, value: { kind: 'value', value: '' } }] })}>
+                <Plus size={14} />{tr('Поле')}
+              </Button>
+              <div className="text-[12px] text-muted">
+                {trx('У значеннях: {0} {1} — поточна версія і спринт.', <Code key="v">{'{version}'}</Code>, <Code key="s">{'{sprint}'}</Code>)}{' '}
+                {tr('«Посилання на MR» дописує відкриті MR з GitLab з нового рядка.')}
+              </div>
+            </div>
+          </Field>
 
-      <Row label={tr('Перед запуском показати форму')} hint={tr('Що зміниться + поля «спитати». Якщо є «спитати», форма буде завжди')}>
-        <Switch label={tr('Підтвердження')} checked={action.confirm} onChange={(confirm) => onChange({ confirm })} />
-      </Row>
+          <Row label={tr('Перед запуском показати форму')} hint={tr('Що зміниться + поля «спитати». Якщо є «спитати», форма буде завжди')}>
+            <Switch label={tr('Підтвердження')} checked={action.confirm} onChange={(confirm) => onChange({ confirm })} />
+          </Row>
+        </>
+      )}
 
       <div className="flex">
         <Button variant="danger" onClick={onDelete}><Trash size={14} />{tr('Видалити')}</Button>

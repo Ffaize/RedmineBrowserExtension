@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { periodFor, shiftAnchor } from '../entrypoints/dashboard/period';
-import { DEFAULT_SCHEDULE as S, DEFAULT_VERSIONS as V } from '../lib/sprints';
+import { DEFAULT_SCHEDULE as S, DEFAULT_VERSION_RULE, ruleVersions, } from '../lib/sprints';
+
+const V = ruleVersions(DEFAULT_VERSION_RULE);
 
 const custom = { from: '2026-11-01', to: '2026-11-15' };
 

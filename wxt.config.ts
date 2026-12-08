@@ -14,10 +14,17 @@ export default defineConfig({
     name: '__MSG_extName__',
     description: '__MSG_extDescription__',
     default_locale: 'uk',
-    permissions: ['storage', 'alarms', 'notifications'],
+    permissions: ['storage', 'alarms', 'notifications', 'scripting'],
     optional_host_permissions: ['https://*/*', 'http://*/*'],
     action: {
       default_title: 'Redmine Time Stats',
+    },
+    // Комбінації змінюються в chrome://extensions/shortcuts
+    commands: {
+      _execute_action: { suggested_key: { default: 'Alt+Shift+R' }, description: '__MSG_cmdOpen__' },
+      'log-time': { suggested_key: { default: 'Alt+Shift+L' }, description: '__MSG_cmdLogTime__' },
+      meetings: { suggested_key: { default: 'Alt+Shift+M' }, description: '__MSG_cmdMeetings__' },
+      'async-daily': { suggested_key: { default: 'Alt+Shift+D' }, description: '__MSG_cmdAsyncDaily__' },
     },
     ...(browser === 'firefox' && {
       browser_specific_settings: {

@@ -1,6 +1,7 @@
 /**
  * Спринти і версії за розкладом: опорний спринт + тривалість.
  * Версія = кілька спринтів, останній — стабілізація; реліз — наступний день після останнього спринту.
+ * Вручну задається правило (назва першої версії, її перший спринт, спринтів у версії) — решта версій рахується.
  */
 import { addDays, diffDays, workdaysBetween, type ISODate, type Workdays } from './dates';
 
@@ -33,11 +34,45 @@ export const DEFAULT_SCHEDULE: SprintSchedule = {
   lengthDays: 14,
 };
 
-export const DEFAULT_VERSIONS: VersionDef[] = [
-  { name: '3.9.95', firstSprint: 100, lastSprint: 101, release: '2026-11-10' },
-  { name: '3.9.96', firstSprint: 102, lastSprint: 104, release: '2026-12-22' },
-  { name: '3.9.97', firstSprint: 105, lastSprint: 107, release: '2027-02-02' },
-];
+/** Правило версій: від версії `name` зі спринту `firstSprint` кожна наступна — через `sprintsPerVersion` спринтів, останнє число назви +1. */
+export interface VersionRule {
+  name: string;
+  firstSprint: number;
+  sprintsPerVersion: number;
+}
+
+export const DEFAULT_VERSION_RULE: VersionRule = { name: '3.9.96', firstSprint: 102, sprintsPerVersion: 3 };
+
+/** Скільки версій рахувати назад і вперед від опорної */
+const RULE_BACK = 50;
+const RULE_AHEAD = 100;
+
+/**
+ * Версії за правилом: 3.9.96 (S102–104) → 3.9.97 (S105–107) → … → 3.9.100; назад — до 3.9.0 або спринту 1.
+ * Назва без числа в кінці — лише сама опорна версія.
+ */
+export function ruleVersions(rule: VersionRule): VersionDef[] {
+  const per = Math.max(1, Math.floor(rule.sprintsPerVersion));
+  const m = /^(.*?)(\d+)$/.exec(rule.name.trim());
+  const at = (k: number): VersionDef => {
+    const firstSprint = rule.firstSprint + k * per;
+    return { name: m ? `${m[1]}${Number(m[2]) + k}` : rule.name.trim(), firstSprint, lastSprint: firstSprint + per - 1 };
+  };
+  if (!m) return [at(0)];
+  const out: VersionDef[] = [];
+  for (let k = -Math.min(RULE_BACK, Number(m[2])); k <= RULE_AHEAD; k++) {
+    const v = at(k);
+    if (v.firstSprint >= 1) out.push(v);
+  }
+  return out;
+}
+
+/** Правило з колишнього ручного списку: остання версія списку стає опорною. */
+export function ruleFromVersions(list: readonly VersionDef[]): VersionRule | null {
+  const last = list[list.length - 1];
+  if (!last || !last.name.trim()) return null;
+  return { name: last.name.trim(), firstSprint: last.firstSprint, sprintsPerVersion: Math.max(1, last.lastSprint - last.firstSprint + 1) };
+}
 
 export function sprintByNumber(n: number, s: SprintSchedule): Sprint {
   const len = Math.max(1, Math.floor(s.lengthDays));

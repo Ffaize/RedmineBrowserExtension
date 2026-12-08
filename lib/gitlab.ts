@@ -21,6 +21,19 @@ export interface MergeRequest {
   title: string;
   source_branch: string;
   web_url: string;
+  project_id: number;
+  /** Кількість коментарів людей (без системних) */
+  user_notes_count: number;
+}
+
+/** Коментар у MR (`/projects/:id/merge_requests/:iid/notes`). */
+export interface MrNote {
+  id: number;
+  created_at: string;
+  system: boolean;
+  author: { username: string };
+  resolvable?: boolean;
+  resolved?: boolean;
 }
 
 export class GitLabError extends RedmineError {}
@@ -63,13 +76,35 @@ export class GitLabClient {
     return this.get('/user');
   }
 
+  /** Останні відкриті MR у межах scope (до 100). */
+  async allOpenMergeRequests(scope: GitLabScope): Promise<MergeRequest[]> {
+    return this.get(`/merge_requests?${new URLSearchParams({ state: 'opened', scope, per_page: '100' })}`);
+  }
+
+  /** Мої події після дати (`after` — не включно, YYYY-MM-DD), до 100 останніх. */
+  async myEvents(after: string): Promise<GitLabEvent[]> {
+    return this.get(`/events?${new URLSearchParams({ after, per_page: '100' })}`);
+  }
+
+  /** Мої MR (будь-який стан), оновлені після моменту (ISO). */
+  async myMergeRequestsUpdatedAfter(updatedAfter: string): Promise<MergeRequest[]> {
+    return this.get(`/merge_requests?${new URLSearchParams({ scope: 'created_by_me', state: 'all', updated_after: updatedAfter, per_page: '100' })}`);
+  }
+
+  /** Коментарі людей у MR (системні відкидаються), до 100 останніх. */
+  async mergeRequestNotes(projectId: number, iid: number): Promise<MrNote[]> {
+    const q = new URLSearchParams({ per_page: '100', sort: 'desc' });
+    const list = await this.get<MrNote[]>(`/projects/${projectId}/merge_requests/${iid}/notes?${q}`);
+    return list.filter((n) => !n.system);
+  }
+
   /** Відкриті MR у межах scope, де в гілці або заголовку є номер задачі. */
   async openMergeRequests(scope: GitLabScope, issueId: number): Promise<MergeRequest[]> {
     const q = new URLSearchParams({ state: 'opened', scope, per_page: '100', search: String(issueId), in: 'title' });
     const [byTitle, recent] = await Promise.all([
       this.get<MergeRequest[]>(`/merge_requests?${q}`),
       // Пошук GitLab не дивиться в назву гілки — додатково беремо останні відкриті й фільтруємо самі
-      this.get<MergeRequest[]>(`/merge_requests?${new URLSearchParams({ state: 'opened', scope, per_page: '100' })}`),
+      this.allOpenMergeRequests(scope),
     ]);
     const seen = new Set<string>();
     return [...byTitle, ...recent].filter((mr) => {
@@ -78,6 +113,39 @@ export class GitLabClient {
       return true;
     });
   }
+}
+
+/** Подія користувача (`/events`): push, коментар, апрув тощо. */
+export interface GitLabEvent {
+  action_name: string;
+  created_at: string;
+  target_type: string | null;
+  target_title: string | null;
+  push_data?: { ref: string | null; commit_title: string | null } | null;
+}
+
+/** Номери задач `#58666` у тексті (від 3 цифр). */
+export function issueIdsInText(text: string | null | undefined): number[] {
+  return [...(text ?? '').matchAll(/#(\d{3,})\b/g)].map((m) => Number(m[1]));
+}
+
+/** Номер задачі окремим сегментом у назві гілки: `feature/58666-fix`, `58666_x`. */
+export function issueIdsInBranch(ref: string | null | undefined): number[] {
+  return [...(ref ?? '').matchAll(/(?:^|[/_-])(\d{3,})(?=$|[/_-])/g)].map((m) => Number(m[1]));
+}
+
+/**
+ * Задачі, над якими працював: мої push (гілка + заголовок коміту), мої дії в MR
+ * (коментарі, апруви, відкриття — за заголовком MR) і мої MR, оновлені за день. Без дублів, у порядку появи.
+ */
+export function workedIssueIds(events: readonly GitLabEvent[], mrs: readonly Pick<MergeRequest, 'title' | 'source_branch'>[]): number[] {
+  const ids: number[] = [];
+  for (const e of events) {
+    if (e.push_data) ids.push(...issueIdsInBranch(e.push_data.ref), ...issueIdsInText(e.push_data.commit_title));
+    ids.push(...issueIdsInText(e.target_title));
+  }
+  for (const mr of mrs) ids.push(...issueIdsInText(mr.title), ...issueIdsInBranch(mr.source_branch));
+  return [...new Set(ids)];
 }
 
 /** Номер задачі окремим числом у гілці (`feature/58666-x`) або заголовку (`Feature #58666 - ...`). */

@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactElement } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactElement } from 'react';
+import { StatusBadge } from './StatusBadge';
 import type { TimeEntry } from '../types/redmine';
 import { formatDM, formatDayShort } from '../lib/dates';
 import { formatHours } from '../lib/format';
 import type { DaySummary, WeekSummary } from '../lib/stats';
-import { Check, Lock, Plus } from './icons';
+import { Check, Copy, Lock, Plus } from './icons';
 import { cx } from './ui';
 import { tr } from '../lib/i18n';
 import { trx } from './trx';
@@ -12,6 +13,8 @@ interface Tip {
   entry: TimeEntry;
   x: number;
   y: number;
+  /** Сегмент клікабельний — у підказці «клік — змінити» */
+  editable: boolean;
 }
 
 /** Затримка перед показом підказки, мс */
@@ -20,12 +23,18 @@ export const TIP_SHOW_DELAY = 500;
 export const TIP_HIDE_DELAY = 120;
 
 export function WeekCard({
-  week, today, issueTitles, onDayClick, style,
+  week, today, issueTitles, issueStatuses, onDayClick, onEntryClick, onDayCopy, style,
 }: {
   week: WeekSummary;
   today: string;
   issueTitles?: Map<number, string>;
+  /** Статуси задач для підказки (необов’язково) */
+  issueStatuses?: Map<number, string>;
   onDayClick?: (day: DaySummary) => void;
+  /** Клік по сегменту запису у відкритому дні — змінити запис */
+  onEntryClick?: (entry: TimeEntry) => void;
+  /** Кнопка «AsyncDaily» у дні з записами */
+  onDayCopy?: (day: DaySummary) => void;
   style?: CSSProperties;
 }): ReactElement {
   const [tip, setTip] = useState<Tip | null>(null);
@@ -55,58 +64,103 @@ export function WeekCard({
           <DayRow
             key={d.date} day={d} scale={week.scale} isToday={d.date === today}
             onHover={hover} onClick={onDayClick && !d.closed ? () => onDayClick(d) : undefined}
+            onEntry={onEntryClick && !d.closed ? (e) => { window.clearTimeout(timer.current); setTip(null); onEntryClick(e); } : undefined}
+            onCopy={onDayCopy ? () => onDayCopy(d) : undefined}
           />
         ))}
       </div>
-      {tip && <EntryTooltip tip={tip} title={tip.entry.issue ? issueTitles?.get(tip.entry.issue.id) : undefined} />}
+      {tip && (
+        <EntryTooltip
+          tip={tip}
+          title={tip.entry.issue ? issueTitles?.get(tip.entry.issue.id) : undefined}
+          status={tip.entry.issue ? issueStatuses?.get(tip.entry.issue.id) : undefined}
+        />
+      )}
     </div>
   );
 }
 
 function DayRow({
-  day, scale, isToday, onHover, onClick,
+  day, scale, isToday, onHover, onClick, onEntry, onCopy,
 }: {
   day: DaySummary; scale: number; isToday: boolean; onHover: (t: Tip | null) => void; onClick?: () => void;
+  onEntry?: (e: TimeEntry) => void; onCopy?: () => void;
 }): ReactElement {
   const zero = day.workday && day.hours === 0 && !day.ok;
+  // Вихідний без логів — не нестача: спокійна лінія з галочкою замість смуги
+  const rest = !day.workday && day.hours === 0;
   const normPct = day.norm > 0 ? Math.min(100, (day.norm / scale) * 100) : null;
   return (
     <div
       className={cx('group flex h-7 items-center gap-2.5 rounded-lg px-1.5 -mx-1.5 transition-colors duration-200', onClick && 'cursor-pointer hover:bg-hover')}
       onClick={onClick}
-      title={onClick ? tr('Залогувати на цей день') : undefined}
+      title={onClick ? (rest ? tr('Вихідний · можна залогувати') : tr('Залогувати на цей день')) : rest ? tr('Вихідний') : undefined}
     >
       <span className={cx('w-[54px] shrink-0 text-[12px]', isToday ? 'font-semibold text-fg' : 'text-muted', !day.workday && 'opacity-70')}>
         {isToday ? tr('сьогодні') : formatDayShort(day.date)}
       </span>
-      <span className={cx('w-8 shrink-0 text-right text-[13px] font-semibold tabular-nums', zero && !isToday ? 'text-bad' : 'text-fg')}>
-        {formatHours(day.hours)}
+      <span className={cx('w-8 shrink-0 text-right text-[13px] font-semibold tabular-nums', rest ? 'text-muted opacity-60' : zero && !isToday ? 'text-bad' : 'text-fg')}>
+        {rest ? '—' : formatHours(day.hours)}
       </span>
-      <div className="relative flex h-2 grow gap-[2px] overflow-visible rounded-full bg-track">
-        <div className="anim-bar flex h-full w-full gap-[2px]">
-          {day.entries.map((e, i) => (
-            <span
-              key={e.id}
-              className="h-full origin-center transition-[width,filter,transform] duration-300 first:rounded-l-full last:rounded-r-full hover:scale-y-[1.35] hover:brightness-125"
-              style={{
-                width: `${(e.hours / scale) * 100}%`,
-                background: i % 2 === 0 ? 'var(--c-accent)' : 'var(--c-accent-2)',
-              }}
-              onMouseEnter={(ev) => {
-                const r = ev.currentTarget.getBoundingClientRect();
-                onHover({ entry: e, x: r.left + r.width / 2, y: r.top });
-              }}
-              onMouseLeave={() => onHover(null)}
-            />
-          ))}
+      {rest ? (
+        <div className="relative flex h-2 grow items-center" data-testid="rest-day">
+          <span className="h-px w-full bg-line" aria-hidden="true" />
+          <span className="absolute left-1/2 flex h-4 w-4 -translate-x-1/2 items-center justify-center rounded-full bg-card text-muted ring-1 ring-line" aria-hidden="true">
+            <Check size={9} />
+          </span>
         </div>
-        {normPct !== null && normPct < 100 && (
-          <span className="absolute -top-0.5 h-3.5 w-px bg-muted/60" style={{ left: `${normPct}%` }} aria-hidden="true" />
-        )}
-      </div>
+      ) : (
+        <div className="relative flex h-2 grow gap-[2px] overflow-visible rounded-full bg-track">
+          <div className="anim-bar flex h-full w-full gap-[2px]">
+            {day.entries.map((e, i) => (
+              <span
+                key={e.id}
+                className={cx(
+                  'h-full origin-center transition-[width,filter,transform] duration-300 first:rounded-l-full last:rounded-r-full hover:scale-y-[1.35] hover:brightness-125',
+                  onEntry && 'cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-accent',
+                )}
+                style={{
+                  width: `${(e.hours / scale) * 100}%`,
+                  background: i % 2 === 0 ? 'var(--c-accent)' : 'var(--c-accent-2)',
+                }}
+                {...(onEntry ? {
+                  role: 'button',
+                  tabIndex: 0,
+                  'aria-label': tr('Змінити запис: {0} год{1}', formatHours(e.hours), e.issue ? ` #${e.issue.id}` : ''),
+                  onClick: (ev: MouseEvent) => { ev.stopPropagation(); onEntry(e); },
+                  onKeyDown: (ev: KeyboardEvent) => { if (ev.key === 'Enter') { ev.stopPropagation(); onEntry(e); } },
+                } : {})}
+                onMouseEnter={(ev) => {
+                  const r = ev.currentTarget.getBoundingClientRect();
+                  onHover({ entry: e, x: r.left + r.width / 2, y: r.top, editable: Boolean(onEntry) });
+                }}
+                onMouseLeave={() => onHover(null)}
+              />
+            ))}
+          </div>
+          {normPct !== null && normPct < 100 && (
+            <span className="absolute -top-0.5 h-3.5 w-px bg-muted/60" style={{ left: `${normPct}%` }} aria-hidden="true" />
+          )}
+        </div>
+      )}
+      {onCopy && (
+        <span className="flex w-5 shrink-0 justify-center">
+          {day.entries.length > 0 && (
+            <button
+              type="button" aria-label={tr('AsyncDaily за {0}', formatDayShort(day.date))} title={tr('Скопіювати AsyncDaily')}
+              onClick={(ev) => { ev.stopPropagation(); onCopy(); }}
+              className="press flex h-5 w-5 items-center justify-center rounded-md text-muted opacity-0 transition-opacity duration-200 hover:bg-hover hover:text-accent focus-visible:opacity-100 group-hover:opacity-100 cursor-pointer"
+            >
+              <Copy size={12} />
+            </button>
+          )}
+        </span>
+      )}
       <span className="flex w-4 shrink-0 justify-center">
         {day.ok ? (
           <span title={tr('Позначено «Це норм»')} className="text-good"><Check size={14} /></span>
+        ) : day.norm > 0 && day.hours >= day.norm ? (
+          <span title={tr('Норму виконано')} className="text-good"><Check size={14} /></span>
         ) : day.closed && day.missing > 0 ? (
           <span title={tr('День закрито · не вистачає {0} год', formatHours(day.missing))} className="text-muted"><Lock size={13} /></span>
         ) : onClick ? (
@@ -117,7 +171,7 @@ function DayRow({
   );
 }
 
-function EntryTooltip({ tip, title }: { tip: Tip; title?: string }): ReactElement {
+function EntryTooltip({ tip, title, status }: { tip: Tip; title?: string; status?: string }): ReactElement {
   const e = tip.entry;
   const width = 240;
   const left = Math.max(8, Math.min(window.innerWidth - width - 8, tip.x - width / 2));
@@ -127,12 +181,14 @@ function EntryTooltip({ tip, title }: { tip: Tip; title?: string }): ReactElemen
       className="pointer-events-none fixed z-50 transition-[left,top] duration-200 ease-out"
       style={{ left, top: tip.y - 8, width, transform: 'translateY(-100%)' }}
     >
-      <div className="anim-tip rounded-xl bg-elevated px-3.5 py-2.5 text-[12px] leading-snug text-fg shadow-xl ring-1 ring-line">
+      <div className="anim-tip rounded-xl bg-elevated px-3.5 py-2.5 text-[12px] leading-snug [overflow-wrap:anywhere] text-fg shadow-xl ring-1 ring-line">
         <div className="font-semibold">{trx('{0} год', formatHours(e.hours))}{' '}<span className="font-normal text-muted">· {e.activity.name}</span></div>
         {e.comments && <div className="mt-1">{e.comments}</div>}
         <div className="mt-1.5 text-muted">
           {e.issue ? `#${e.issue.id}${title ? ` ${title}` : ''} · ` : ''}{e.project.name}
         </div>
+        {status && <div className="mt-1.5"><StatusBadge name={status} /></div>}
+        {tip.editable && <div className="mt-1.5 text-[11px] text-muted">{tr('Клік — змінити або видалити')}</div>}
       </div>
     </div>
   );

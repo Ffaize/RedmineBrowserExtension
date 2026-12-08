@@ -6,7 +6,7 @@ import type {
   ActivitiesResponse, Activity, CurrentUserResponse, IdName, Issue, IssueResponse, IssueStatus, IssueStatusesResponse,
   IssuesResponse, IssueUpdate, MembershipsResponse, PrioritiesResponse,
   RedmineErrorsResponse, RedmineUser, RedmineVersion, TimeEntriesResponse, TimeEntry, TimeEntryCreate,
-  TimeEntryCreateResponse, Tracker, TrackersResponse, VersionsResponse,
+  TimeEntryCreateResponse, TimeEntryUpdate, Tracker, TrackersResponse, VersionsResponse,
 } from '../types/redmine';
 import type { ISODate } from './dates';
 import { tr } from './i18n';
@@ -168,6 +168,10 @@ export class RedmineClient {
   async createTimeEntry(entry: TimeEntryCreate): Promise<TimeEntry> {
     const r = await this.request<TimeEntryCreateResponse>('POST', '/time_entries.json', { time_entry: entry });
     return r.time_entry;
+  }
+
+  async updateTimeEntry(id: number, patch: TimeEntryUpdate): Promise<void> {
+    await this.request<undefined>('PUT', `/time_entries/${id}.json`, { time_entry: patch }, tr('Запис'));
   }
 
   async deleteTimeEntry(id: number): Promise<void> {

@@ -155,7 +155,7 @@ describe('опції — екшени', () => {
     await user.click(screen.getByRole('button', { name: 'Нижче' }));
     await user.click(screen.getByRole('button', { name: 'Нижче' }));
     const names = (): string[] => Array.from(document.querySelectorAll('button div.font-semibold')).map((e) => e.textContent ?? '');
-    expect(names()).toEqual(['Взяти в роботу', 'На код-рев’ю', 'Ready for testing', 'Новий екшен']);
+    expect(names()).toEqual(['Взяти в роботу', 'На код-рев’ю', 'Ready for testing', 'Залогувати час', 'Новий екшен']);
     await user.click(screen.getByRole('button', { name: 'Видалити' }));
     expect(names()).not.toContain('Новий екшен');
     await user.click(actionRow('Взяти в роботу'));
@@ -171,8 +171,26 @@ describe('опції — екшени', () => {
     }
     expect(screen.getByText('Екшенів немає')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Стандартні' }));
-    expect(names()).toHaveLength(3);
+    expect(names()).toHaveLength(4);
     expect((screen.getByLabelText('Назва екшену') as HTMLInputElement).value).toBe('Взяти в роботу');
+  });
+
+  it('тип «Залогувати час» ховає поля й підтвердження; назад — повертає', async () => {
+    const { user } = await open();
+    await user.click(actionRow('Залогувати час'));
+    expect((screen.getByRole('radio', { name: 'Залогувати час' })).getAttribute('aria-checked')).toBe('true');
+    expect(screen.queryByText('Що змінити')).toBeNull();
+    expect(screen.queryByRole('switch', { name: 'Підтвердження' })).toBeNull();
+    expect(screen.getByText(/Відкриває форму логування часу/)).toBeTruthy();
+    expect(actionRow('Залогувати час').textContent).toContain('з будь-якого статусу · відкриває форму логування часу');
+    await user.click(actionRow('Взяти в роботу'));
+    await user.click(screen.getByRole('radio', { name: 'Залогувати час' }));
+    await user.click(screen.getByRole('radio', { name: 'Змінює поля' }));
+    expect(screen.getByText('Що змінити')).toBeTruthy();
+    await user.click(screen.getByRole('radio', { name: 'Залогувати час' }));
+    await user.click(screen.getByRole('button', { name: 'Зберегти' }));
+    await screen.findByText('Збережено');
+    expect((await saved()).tasks.actions[0]?.type).toBe('log');
   });
 
   it('новий екшен без назви і змін', async () => {
@@ -248,7 +266,7 @@ describe('опції — навігація', () => {
     const user = userEvent.setup();
     renderWithToast(<OptionsApp />);
     const link = await screen.findByText('Таски й екшени');
-    expect(screen.getByText(/3 екшенів · GitLab підключено/)).toBeTruthy();
+    expect(screen.getByText(/4 екшенів · GitLab підключено/)).toBeTruthy();
     await user.click(link);
     expect(await screen.findByRole('heading', { name: 'Таски й екшени' })).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Назад до налаштувань' }));

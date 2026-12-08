@@ -177,7 +177,7 @@ describe('спринти і шаблони мітингів', () => {
     renderWithToast(<App />);
     expect(await screen.findByText('Спринти і шаблони мітингів')).toBeTruthy();
     expect(screen.getByText((_, el) => el?.tagName === 'SPAN' && el.textContent === 'Зараз: Спринт 103 · 24.11 – 07.12 · версія 3.9.96')).toBeTruthy();
-    expect(screen.getByText('реліз 22.12')).toBeTruthy();
+    expect(screen.getAllByText('реліз 22.12').length).toBeGreaterThan(0);
     const row = (name: string): HTMLElement => screen.getAllByText(name).map((e) => e.closest('button')).find(Boolean) as HTMLElement;
     expect(within(row('Дейлі')).getByText('1 клік')).toBeTruthy();
     expect(within(row('Планування')).getByText('спитає години')).toBeTruthy();

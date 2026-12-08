@@ -6,8 +6,8 @@ import {
 import { Chart, Doughnut } from 'react-chartjs-2';
 import type { TimeEntry } from '../../types/redmine';
 import { useOkMarks, useSettings, useTheme } from '../../components/hooks';
-import { ChevronLeft, ChevronRight, Download, External, Refresh } from '../../components/icons';
-import { CenterState, ErrorState, NotConfigured, SkeletonRows } from '../../components/States';
+import { Calendar, ChevronLeft, ChevronRight, Download, External, Refresh } from '../../components/icons';
+import { EmptyState, ErrorState, NotConfigured, SkeletonRows } from '../../components/States';
 import { WeekCard } from '../../components/WeekCard';
 import { Button, IconButton, Segmented, Spinner, cx } from '../../components/ui';
 import { entriesToCsv } from '../../lib/csv';
@@ -16,7 +16,7 @@ import { eachDay, formatDM, formatDMY, isWorkday, minDate, todayISO, weekdayInde
 import { formatHours, formatSigned } from '../../lib/format';
 import { statsConfig } from '../../lib/notifications';
 import { isConfigured } from '../../lib/settings';
-import { sprintContext, type VersionDef } from '../../lib/sprints';
+import { ruleVersions, sprintContext, type VersionDef } from '../../lib/sprints';
 import {
   byActivity, byIssue, byProject, heatLevel, hoursByDay, periodKpis, rangeWeeks, NO_ISSUE_KEY, type GroupRow, type HeatLevel,
 } from '../../lib/stats';
@@ -67,7 +67,7 @@ export default function App(): ReactElement {
   }, [s]);
 
   const periodOrNull = useMemo(
-    () => (s ? periodFor(kind, anchor, s.sprints.schedule, versions.length ? versions : s.sprints.versions, custom) : null),
+    () => (s ? periodFor(kind, anchor, s.sprints.schedule, versions.length ? versions : ruleVersions(s.sprints.versionRule), custom) : null),
     [kind, anchor, s, versions, custom],
   );
 
@@ -113,7 +113,7 @@ export default function App(): ReactElement {
   const filtered = (entries ?? []).filter((e) => projects.size === 0 || projects.has(String(e.project.id)));
   const all = [...recent, ...filtered.filter((e) => !recent.some((r) => r.id === e.id))];
   const kpi = periodKpis(filtered, period.from, period.to, today, cfg, okMarks, all);
-  const ctx = sprintContext(today, s.sprints.schedule, versions.length ? versions : s.sprints.versions, s.workdays);
+  const ctx = sprintContext(today, s.sprints.schedule, versions.length ? versions : ruleVersions(s.sprints.versionRule), s.workdays);
 
   const downloadCsv = (): void => {
     const blob = new Blob([entriesToCsv(filtered, s.url)], { type: 'text/csv;charset=utf-8' });
@@ -194,7 +194,7 @@ export default function App(): ReactElement {
           </div>
 
           {filtered.length === 0 ? (
-            <div className="flex rounded-2xl bg-card"><CenterState icon={<span className="text-3xl">🗓️</span>} title={tr('За цей період записів немає')} text={tr('Обери інший період або зніми фільтр проєктів.')} /></div>
+            <div className="flex justify-center rounded-2xl bg-card py-6"><EmptyState icon={<Calendar size={20} />} title={tr('За цей період записів немає')} text={tr('Обери інший період або зніми фільтр проєктів.')} /></div>
           ) : (
             <>
               <div className="grid gap-4 lg:grid-cols-[1.6fr_1fr]">

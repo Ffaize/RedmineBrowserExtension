@@ -7,6 +7,24 @@ describe('settings', () => {
     expect(normalizeUrl('https://r.test/redmine///')).toBe('https://r.test/redmine');
   });
 
+  it('колишній ручний список версій → правило з останньої версії; сам список прибирається', () => {
+    const m = migrateSettings({ sprints: { versions: [
+      { name: '3.9.95', firstSprint: 100, lastSprint: 101 },
+      { name: ' 3.9.97 ', firstSprint: 105, lastSprint: 108, release: '2027-02-02' },
+      { name: 1 },
+    ] } });
+    expect(m.sprints.versionRule).toEqual({ name: '3.9.97', firstSprint: 105, sprintsPerVersion: 4 });
+    expect('versions' in m.sprints).toBe(false);
+    // правило вже є — список ігнорується
+    const rule = { name: '5.0', firstSprint: 1, sprintsPerVersion: 2 };
+    expect(migrateSettings({ sprints: { versionRule: rule, versions: [{ name: 'x', firstSprint: 3, lastSprint: 3 }] } }).sprints.versionRule).toEqual(rule);
+    // порожній / битий список — дефолтне правило
+    expect(migrateSettings({ sprints: { versions: [] } }).sprints.versionRule).toEqual(DEFAULT_SETTINGS.sprints.versionRule);
+    expect(migrateSettings({ sprints: { versions: [{ name: ' ', firstSprint: 1, lastSprint: 1 }] } }).sprints.versionRule).toEqual(DEFAULT_SETTINGS.sprints.versionRule);
+    expect(migrateSettings({ sprints: { versions: 'x' } }).sprints.versionRule).toEqual(DEFAULT_SETTINGS.sprints.versionRule);
+    expect(migrateSettings(null).sprints.versionRule).toEqual(DEFAULT_SETTINGS.sprints.versionRule);
+  });
+
   it('isConfigured — потрібні і адреса, і ключ', () => {
     expect(isConfigured(DEFAULT_SETTINGS)).toBe(false);
     expect(isConfigured({ ...DEFAULT_SETTINGS, url: 'https://r.test' })).toBe(false);

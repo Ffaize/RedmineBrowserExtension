@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   createEntries, deleteEntries, getActivities, getEntries, getIssuesByIds, getRecentEntries, getUpdatedToday, getVersions,
-  recentRange, resolveQuickIssue, searchIssues,
+  recentRange, resolveQuickIssue, searchIssues, updateEntry,
 } from '../lib/data';
 import { DEFAULT_SETTINGS, type Settings } from '../lib/settings';
+import { ruleVersions } from '../lib/sprints';
 import { NotConfiguredError, ValidationError } from '../lib/redmine';
 import { entry } from './helpers';
 import { fakeFetch, issue, json, redmineServer, type Handler } from './fakeRedmine';
@@ -93,6 +94,23 @@ describe('data: створення записів', () => {
     expect(f.calls).toHaveLength(0);
   });
 
+  it('зміна запису: PUT лише переданих полів і скидання кешу (і при помилці)', async () => {
+    const e = entry('2026-12-02', 2, { issue: 7 });
+    const srv = redmineServer({ entries: [e] });
+    const f = setup(srv.routes);
+    await getEntries(S, '2026-12-01', '2026-12-31');
+    await updateEntry(S, e.id, { hours: 3, comments: 'x' });
+    const put = f.calls.find((c) => c.method === 'PUT');
+    expect(put?.url.pathname).toBe(`/time_entries/${e.id}.json`);
+    expect(put?.body).toEqual({ time_entry: { hours: 3, comments: 'x' } });
+    expect((await getEntries(S, '2026-12-01', '2026-12-31'))[0]).toMatchObject({ hours: 3, comments: 'x' });
+    expect(count(f.calls, 'GET', '/time_entries.json')).toBe(2);
+
+    await expect(updateEntry(S, 12345, { hours: 1 })).rejects.toThrow(/Запис/);
+    await getEntries(S, '2026-12-01', '2026-12-31');
+    expect(count(f.calls, 'GET', '/time_entries.json')).toBe(3);
+  });
+
   it('видалення (Скасувати) прибирає записи і скидає кеш', async () => {
     const srv = redmineServer();
     setup(srv.routes);
@@ -171,7 +189,7 @@ describe('data: задачі', () => {
 
 describe('data: версії', () => {
   it('ручне джерело — версії з налаштувань', async () => {
-    expect(await getVersions(S)).toEqual(S.sprints.versions);
+    expect(await getVersions(S)).toEqual(ruleVersions(S.sprints.versionRule));
   });
 
   it('з Redmine — за due_date; помилка → ручні', async () => {
@@ -182,6 +200,6 @@ describe('data: версії', () => {
     ] }) });
     expect((await getVersions(s)).map((v) => [v.name, v.firstSprint, v.lastSprint])).toEqual([['3.9.96', 104, 104], ['3.9.97', 105, 107]]);
     setup({});
-    expect(await getVersions(s, true)).toEqual(S.sprints.versions);
+    expect(await getVersions(s, true)).toEqual(ruleVersions(S.sprints.versionRule));
   });
 });

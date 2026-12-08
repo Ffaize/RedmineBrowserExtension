@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type ReactElement, type ReactNode } from 'react';
 import type { Activity } from '../../types/redmine';
-import { ChevronDown, ChevronLeft, Plus, Trash } from '../../components/icons';
+import { ChevronDown, ChevronLeft, Plus, Trash, Users } from '../../components/icons';
+import { EmptyState } from '../../components/States';
 import { useDebounced } from '../../components/hooks';
 import { useToast } from '../../components/Toast';
 import { Button, IconButton, SectionLabel, Spinner, Switch, cx } from '../../components/ui';
@@ -13,7 +14,7 @@ import {
 } from '../../lib/quickTasks';
 import { errorMessage } from '../../lib/redmine';
 import type { Settings } from '../../lib/settings';
-import { nextVersionName, sprintContext, SPRINTS_PER_VERSION, type VersionDef } from '../../lib/sprints';
+import { releaseDate, ruleVersions, sprintContext, type VersionDef } from '../../lib/sprints';
 import { cacheClear, saveSettings } from '../../lib/storage';
 import { NumberField, Row, SelectField, TextField } from './fields';
 import { tr } from '../../lib/i18n';
@@ -27,8 +28,7 @@ export default function MeetingsSettings({ settings, onBack }: { settings: Setti
   const [draft, setDraft] = useState<Settings>(settings);
   const [sel, setSel] = useState<string | null>(settings.quickTasks[0]?.id ?? null);
   const [saving, setSaving] = useState(false);
-  const [versions, setVersions] = useState<VersionDef[]>(settings.sprints.versions);
-  const [showVersions, setShowVersions] = useState(false);
+  const [versions, setVersions] = useState<VersionDef[]>(() => ruleVersions(settings.sprints.versionRule));
   const [startText, setStartText] = useState(formatDMY(settings.sprints.schedule.anchorStart));
   // Лічильник скидання: перемонтовує поля з локальним текстом (години, дати релізу)
   const [rev, setRev] = useState(0);
@@ -42,10 +42,10 @@ export default function MeetingsSettings({ settings, onBack }: { settings: Setti
 
   const sp = draft.sprints;
   useEffect(() => {
-    // getVersions не відхиляється: при помилці сам повертає ручні версії (lib/data.ts)
+    // getVersions не відхиляється: при помилці сам повертає версії за правилом (lib/data.ts)
     void getVersions(draft).then(setVersions);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sp.source, sp.redmineProject, sp.versions, sp.schedule]);
+  }, [sp.source, sp.redmineProject, sp.versionRule, sp.schedule]);
 
   const ctx = useMemo(() => sprintContext(todayISO(), sp.schedule, versions, draft.workdays), [sp.schedule, versions, draft.workdays]);
 
@@ -99,16 +99,14 @@ export default function MeetingsSettings({ settings, onBack }: { settings: Setti
           </div>
           <Row label={tr('Джерело версій')}>
             <SelectField label={tr('Джерело версій')} value={sp.source} onChange={(v) => setSprints({ source: v })}
-              options={[{ value: 'manual', label: tr('вручну') }, { value: 'redmine', label: tr('з Redmine') }]} />
+              options={[{ value: 'manual', label: tr('за правилом') }, { value: 'redmine', label: tr('з Redmine') }]} />
           </Row>
           {sp.source === 'redmine' && (
-            <Row label={tr('Проєкт у Redmine (id або identifier)')} hint={tr('Версії беруться з due_date; якщо не вдалося — використовуються ручні')}>
+            <Row label={tr('Проєкт у Redmine (id або identifier)')} hint={tr('Версії беруться з due_date; якщо не вдалося — рахуються за правилом нижче')}>
               <TextField label={tr('Проєкт')} value={sp.redmineProject} onChange={(v) => setSprints({ redmineProject: v.trim() })} width={160} />
             </Row>
           )}
-          <button type="button" onClick={() => setShowVersions(!showVersions)} className="flex items-center gap-1 self-start text-[13px] text-accent cursor-pointer">{trx('Версії ({0}) — {1}', sp.versions.length, showVersions ? tr('сховати') : tr('змінити'))}<ChevronDown size={14} className={cx('transition-transform', showVersions && 'rotate-180')} />
-          </button>
-          {showVersions && <VersionsEditor key={rev} versions={sp.versions} onChange={(v) => setSprints({ versions: v })} />}
+          <VersionRuleEditor settings={draft} onChange={(versionRule) => setSprints({ versionRule })} />
         </div>
       </section>
 
@@ -126,7 +124,7 @@ export default function MeetingsSettings({ settings, onBack }: { settings: Setti
         <div className="text-[13px] leading-relaxed text-muted">{tr('Є години і коментар — логується одним кліком. Чогось немає — спитаю лише це.')}</div>
 
         <div className="overflow-hidden rounded-2xl bg-card">
-          {draft.quickTasks.length === 0 && <div className="px-4 py-3 text-[13px] text-muted">{tr('Шаблонів немає')}</div>}
+          {draft.quickTasks.length === 0 && <EmptyState icon={<Users size={20} />} title={tr('Шаблонів немає')} text={tr('Додай свій шаблон або поверни стандартні.')} />}
           {draft.quickTasks.map((t) => {
             const one = isOneClick(t);
             const miss = missingFields(t);
@@ -179,46 +177,37 @@ export default function MeetingsSettings({ settings, onBack }: { settings: Setti
   );
 }
 
-function VersionsEditor({ versions, onChange }: { versions: VersionDef[]; onChange: (v: VersionDef[]) => void }): ReactElement {
-  const upd = (i: number, patch: Partial<VersionDef>): void => onChange(versions.map((v, j) => (j === i ? { ...v, ...patch } : v)));
+/** Правило версій: назва першої версії, її перший спринт, спринтів у версії; далі — превʼю наступних. */
+function VersionRuleEditor({ settings, onChange }: { settings: Settings; onChange: (r: Settings['sprints']['versionRule']) => void }): ReactElement {
+  const { versionRule: rule, schedule } = settings.sprints;
+  const today = sprintContext(todayISO(), schedule, ruleVersions(rule), settings.workdays);
+  const all = ruleVersions(rule);
+  // Поточна версія і дві наступні (або перші три, якщо поточної за правилом немає)
+  const from = Math.max(0, all.findIndex((v) => v.name === today.version?.name));
+  const preview = all.slice(from, from + 3);
   return (
-    <div className="flex flex-col gap-1.5">
-      <div className="grid grid-cols-[1fr_70px_70px_120px_32px] gap-2 px-1 text-[12px] text-muted">
-        <span>{tr('Версія')}</span><span>{tr('Від S')}</span><span>{tr('До S')}</span><span>{tr('Реліз (опц.)')}</span><span />
+    <div className="flex flex-col gap-2.5">
+      <div className="flex flex-wrap items-center gap-2 text-fg/85">
+        {tr('Версія')}
+        <TextField label={tr('Назва версії')} value={rule.name} onChange={(name) => onChange({ ...rule, name: name.trim() })} width={84} />
+        {tr('починається зі спринту')}
+        <NumberField label={tr('Перший спринт версії')} value={rule.firstSprint} integer min={1} width={56} onChange={(n) => onChange({ ...rule, firstSprint: n })} />
+        {tr(', у кожній версії')}
+        <NumberField label={tr('Спринтів у версії')} value={rule.sprintsPerVersion} integer min={1} max={20} width={48} onChange={(n) => onChange({ ...rule, sprintsPerVersion: n })} />
+        {tr('спринти')}
       </div>
-      {versions.map((v, i) => (
-        <div key={i} className="grid grid-cols-[1fr_70px_70px_120px_32px] items-center gap-2">
-          <TextField label={tr('Назва версії')} value={v.name} onChange={(name) => upd(i, { name })} width="100%" />
-          <NumberField label={tr('Перший спринт')} value={v.firstSprint} integer min={1} width={60} onChange={(n) => upd(i, { firstSprint: n })} />
-          <NumberField label={tr('Останній спринт')} value={v.lastSprint} integer min={1} width={60} onChange={(n) => upd(i, { lastSprint: n })} />
-          <ReleaseField value={v.release} onChange={(release) => upd(i, { release })} />
-          <IconButton label={tr('Видалити версію')} onClick={() => onChange(versions.filter((_, j) => j !== i))}><Trash size={14} /></IconButton>
-        </div>
-      ))}
-      <Button size="sm" className="self-start" onClick={() => {
-        const last = versions[versions.length - 1];
-        const first = last ? last.lastSprint + 1 : 1;
-        const name = (last && nextVersionName(last.name)) ?? '';
-        onChange([...versions, { name, firstSprint: first, lastSprint: first + SPRINTS_PER_VERSION - 1 }]);
-      }}><Plus size={14} />{tr('Версія')}</Button>
-      <div className="text-[12px] text-muted">{tr('Без дати релізу — наступний день після останнього спринту. Останній спринт версії — стабілізація. Після останньої версії наступні рахуються автоматично: по 3 спринти, номер +1.')}</div>
+      <div className="flex flex-col gap-1 rounded-xl bg-bg/70 px-3 py-2.5 text-[13px]" aria-label={tr('Наступні версії')}>
+        {preview.map((v) => (
+          <div key={v.name} className="flex items-center gap-2">
+            <b className="w-16">{v.name}</b>
+            <span className="text-muted">S{v.firstSprint}–S{v.lastSprint}</span>
+            <span className="grow" />
+            <span className="text-[12px] text-muted">{tr('реліз {0}', formatDM(releaseDate(v, schedule)))}</span>
+          </div>
+        ))}
+      </div>
+      <div className="text-[12px] text-muted">{tr('Далі версії рахуються самі: останнє число назви +1 (3.9.99 → 3.9.100). Реліз — наступний день після останнього спринту, він же — стабілізація.')}</div>
     </div>
-  );
-}
-
-function ReleaseField({ value, onChange }: { value?: string; onChange: (v: string | undefined) => void }): ReactElement {
-  const [text, setText] = useState(value ? formatDMY(value) : '');
-  return (
-    <input aria-label={tr('Дата релізу')} placeholder={tr('ДД.ММ.РРРР')} value={text}
-      onChange={(e) => {
-        setText(e.target.value);
-        if (e.target.value.trim() === '') onChange(undefined);
-        else {
-          const iso = parseDMY(e.target.value);
-          if (iso) onChange(iso);
-        }
-      }}
-      className="h-[30px] w-[120px] rounded-lg border-0 bg-input px-2 text-[13px] outline-none" />
   );
 }
 

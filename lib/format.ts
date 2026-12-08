@@ -18,12 +18,16 @@ export function formatSigned(h: number): string {
   return '0';
 }
 
-/** Бейдж: максимум 4 символи. */
+/**
+ * Бейдж: максимум 4 символи. Точне значення, якщо влазить (`1.25`);
+ * інакше один знак після коми (`12.75` → `12.8`), інакше ціле.
+ */
 export function badgeText(h: number): string {
   const r = round2(h);
-  if (r >= 100) return String(Math.round(r));
-  const s = formatHours(Math.round(r * 10) / 10);
-  return s.length > 4 ? String(Math.round(r)) : s;
+  const exact = formatHours(r);
+  if (exact.length <= 4) return exact;
+  const one = formatHours(Math.round(r * 10) / 10);
+  return one.length <= 4 ? one : String(Math.round(r));
 }
 
 /**

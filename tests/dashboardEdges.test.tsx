@@ -62,7 +62,7 @@ describe('дашборд — крайові випадки', () => {
   });
 
   it('без версій — чип лише зі спринтом', async () => {
-    await open([], {}, { ...CONFIGURED, sprints: { ...CONFIGURED.sprints, versions: [] } });
+    await open([], {}, { ...CONFIGURED, sprints: { ...CONFIGURED.sprints, versionRule: { name: '', firstSprint: 1, sprintsPerVersion: 1 } } });
     expect(await screen.findByText('S103 · 7/10')).toBeTruthy();
   });
 

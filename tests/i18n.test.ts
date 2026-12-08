@@ -33,6 +33,7 @@ const DYNAMIC = [
   ...STEPS.flatMap((s) => [s.title, s.text]),
   NO_ISSUE_LABEL,
   'день', 'дні', 'днів', 'днях',
+  'задача', 'задачі', 'задач',
 ];
 
 const placeholders = (s: string): string[] => [...s.matchAll(/\{\d+\}/g)].map((m) => m[0]).sort();
