@@ -22,6 +22,19 @@ export const TIP_SHOW_DELAY = 500;
 /** Затримка перед хованням: дає перейти на сусідній сегмент без мерехтіння, мс */
 export const TIP_HIDE_DELAY = 120;
 
+/** Проміжок між сегментами смуги дня, px (має збігатися з `gap-[2px]`) */
+export const SEGMENT_GAP = 2;
+
+/**
+ * Ширина сегмента запису в смузі дня. Кожен сегмент, крім останнього, віддає свою
+ * частку на проміжок після себе, тож разом із проміжками смуга займає рівно
+ * `години / scale` ширини і закінчується точно на рисці норми, коли години = норма.
+ */
+export function segmentWidth(hours: number, scale: number, last: boolean): string {
+  const pct = `${(hours / scale) * 100}%`;
+  return last ? pct : `calc(${pct} - ${SEGMENT_GAP}px)`;
+}
+
 export function WeekCard({
   week, today, issueTitles, issueStatuses, onDayClick, onEntryClick, onDayCopy, style,
 }: {
@@ -120,7 +133,7 @@ function DayRow({
                   onEntry && 'cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-accent',
                 )}
                 style={{
-                  width: `${(e.hours / scale) * 100}%`,
+                  width: segmentWidth(e.hours, scale, i === day.entries.length - 1),
                   background: i % 2 === 0 ? 'var(--c-accent)' : 'var(--c-accent-2)',
                 }}
                 {...(onEntry ? {
