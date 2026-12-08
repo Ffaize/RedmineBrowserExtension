@@ -3,6 +3,9 @@ import { describe, expect, it } from 'vitest';
 import content from '../entrypoints/redmine.content';
 import { BUTTON_ID, injectLogButton, issueIdFromPath, notifyIfSaved } from '../lib/redminePage';
 import { fakeBrowser } from './fakeBrowser';
+import { setLang } from '../lib/i18n';
+import { DEFAULT_SETTINGS } from '../lib/settings';
+import { saveSettings } from '../lib/storage';
 
 const page = (): void => {
   document.body.innerHTML = '<div id="content"><div class="contextual"><a class="icon icon-edit">Редагувати</a></div><h2>Feature #58206</h2></div>';
@@ -37,11 +40,22 @@ describe('сторінка задачі Redmine', () => {
     expect(injectLogButton(document, '/issues/1')).toBe(false);
   });
 
-  it('content script: main додає кнопку на поточній сторінці', () => {
+  it('content script: main додає кнопку на поточній сторінці', async () => {
     page();
     window.history.pushState({}, '', '/issues/42');
-    content.main({} as never);
-    expect(document.getElementById(BUTTON_ID)).not.toBeNull();
+    await content.main({} as never);
+    expect(document.getElementById(BUTTON_ID)?.textContent).toBe('Залогувати (Time Stats)');
+  });
+
+  it('content script: кнопка мовою з налаштувань розширення', async () => {
+    await saveSettings({ ...DEFAULT_SETTINGS, view: { ...DEFAULT_SETTINGS.view, language: 'en' } });
+    setLang('uk');
+    page();
+    window.history.pushState({}, '', '/issues/42');
+    await content.main({} as never);
+    const btn = document.getElementById(BUTTON_ID) as HTMLAnchorElement;
+    expect(btn.textContent).toBe('Log time (Time Stats)');
+    expect(btn.title).toBe('Open the extension log form with this issue');
   });
 });
 

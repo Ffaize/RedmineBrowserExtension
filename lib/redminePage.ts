@@ -1,5 +1,6 @@
 /** Кнопка «Залогувати» на сторінці задачі Redmine (виконується в content script). */
 import { browser } from 'wxt/browser';
+import { tr } from './i18n';
 
 export const BUTTON_ID = 'rts-log-time';
 
@@ -18,8 +19,8 @@ export function injectLogButton(doc: Document, pathname: string): boolean {
   a.id = BUTTON_ID;
   a.href = '#';
   a.className = 'icon icon-time';
-  a.textContent = 'Залогувати (Time Stats)';
-  a.title = 'Відкрити форму логування розширення з цією задачею';
+  a.textContent = tr('Залогувати (Time Stats)');
+  a.title = tr('Відкрити форму логування розширення з цією задачею');
   a.addEventListener('click', (e) => {
     e.preventDefault();
     void browser.runtime.sendMessage({ type: 'openLog', issueId: id });

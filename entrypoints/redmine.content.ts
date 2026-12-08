@@ -1,5 +1,6 @@
 import { defineContentScript } from 'wxt/utils/define-content-script';
 import { injectLogButton, notifyIfSaved } from '../lib/redminePage';
+import { loadSettings } from '../lib/storage';
 
 /**
  * Сайт Redmine: кнопка «Залогувати» на сторінці задачі відкриває popup з цією задачею;
@@ -9,8 +10,10 @@ import { injectLogButton, notifyIfSaved } from '../lib/redminePage';
 export default defineContentScript({
   matches: [],
   registration: 'runtime',
-  main() {
-    injectLogButton(document, location.pathname);
+  async main() {
     notifyIfSaved(document);
+    // Мова кнопки — з налаштувань розширення (loadSettings застосовує її в цьому контексті)
+    await loadSettings();
+    injectLogButton(document, location.pathname);
   },
 });

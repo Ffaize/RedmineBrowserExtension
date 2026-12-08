@@ -533,4 +533,9 @@ export const EN: Record<string, string> = {
   'задача': 'task',
   'задачі': 'tasks',
   'задач': 'tasks',
+  'Задача:': 'Issue:',
+  'Статус:': 'Status:',
+  'План на сьогодні:': 'Plan for today:',
+  'Залогувати (Time Stats)': 'Log time (Time Stats)',
+  'Відкрити форму логування розширення з цією задачею': 'Open the extension log form with this issue',
 };

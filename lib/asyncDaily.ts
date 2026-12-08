@@ -4,6 +4,7 @@
  */
 import type { Issue, TimeEntry } from '../types/redmine';
 import { round2 } from './format';
+import { tr } from './i18n';
 import { isMeetingSubject, type QuickTask } from './quickTasks';
 
 export interface DailyItem {
@@ -62,13 +63,13 @@ export function buildDaily(items: readonly DailyItem[], plan: readonly Issue[], 
   items.forEach((it, n) => {
     if (n > 0) { text.push(SEPARATOR); html.push(SEPARATOR); }
     const status = it.comments.join('; ');
-    text.push(`Задача: ${issueTitle(it.issue)}`, `Статус: ${status}`);
-    html.push(`<b>Задача:</b> ${link(it.issue)}`, `<b>Статус:</b> ${esc(status)}`);
+    text.push(`${tr('Задача:')} ${issueTitle(it.issue)}`, `${tr('Статус:')} ${status}`);
+    html.push(`<b>${tr('Задача:')}</b> ${link(it.issue)}`, `<b>${tr('Статус:')}</b> ${esc(status)}`);
   });
   if (plan.length > 0) {
     if (items.length > 0) { text.push(SEPARATOR); html.push(SEPARATOR); }
-    text.push(`План на сьогодні: ${plan.map(issueTitle).join('; ')}`);
-    html.push(`<b>План на сьогодні:</b> ${plan.map(link).join('; ')}`);
+    text.push(`${tr('План на сьогодні:')} ${plan.map(issueTitle).join('; ')}`);
+    html.push(`<b>${tr('План на сьогодні:')}</b> ${plan.map(link).join('; ')}`);
   }
   return { text: text.join('\n'), html: html.join('<br>') };
 }

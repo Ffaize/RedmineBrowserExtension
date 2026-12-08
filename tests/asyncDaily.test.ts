@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { setLang } from '../lib/i18n';
 import { SEPARATOR, buildDaily, dailyItems, isInProgress, issueTitle } from '../lib/asyncDaily';
 import { DEFAULT_QUICK_TASKS, isMeetingSubject } from '../lib/quickTasks';
 import type { Issue } from '../types/redmine';
@@ -78,6 +79,19 @@ describe('buildDaily', () => {
     expect(buildDaily(items.slice(0, 1), [], 'u').text.endsWith(SEPARATOR)).toBe(false);
     expect(buildDaily([], plan, 'u').text.startsWith('План на сьогодні:')).toBe(true);
     expect(buildDaily([], [], 'u')).toEqual({ text: '', html: '' });
+  });
+
+  it('англійською: мітки звіту перекладені', () => {
+    setLang('en');
+    const { text, html } = buildDaily(items.slice(0, 1), plan, 'https://r.test');
+    expect(text.split('\n')).toEqual([
+      "Issue: Feature #56874: Code with access to Suppa - Sainsbury's - Redmine",
+      'Status: не змогла перевірити; лист прийшов',
+      SEPARATOR,
+      'Plan for today: Feature #58206: Перевірка <PinPad> & роутера - APM solution - Redmine',
+    ]);
+    expect(html).toContain('<b>Issue:</b> <a href=');
+    expect(html).toContain('<b>Plan for today:</b>');
   });
 
   it('issueTitle / isInProgress', () => {
