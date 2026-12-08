@@ -120,6 +120,28 @@ describe('WeekCard', () => {
     expect(screen.getAllByRole('button', { name: /AsyncDaily/ })).toHaveLength(1);
   });
 
+  it('день рівно на норму закінчується на рисці норми: проміжки між сегментами не подовжують смугу', () => {
+    const es = [
+      entry('2026-12-03', 3, { issue: 1 }), entry('2026-12-03', 3, { issue: 2 }), entry('2026-12-03', 2, { issue: 3 }),
+      entry('2026-12-04', 9, { issue: 4 }),
+    ];
+    const w = monthWeeks(es, '2026-12', '2026-12-04', cfg, {}, at('2026-12-04')).find((x) => x.days.some((d) => d.date === '2026-12-03'))!;
+    expect(w.scale).toBe(9);
+    const { container } = render(<WeekCard week={w} today="2026-12-04" />);
+    const thu = w.days.findIndex((d) => d.date === '2026-12-03');
+    const row = container.querySelectorAll('.anim-bar')[thu]!.parentElement!;
+    const widths = [...row.querySelectorAll<HTMLElement>('.anim-bar > span')].map((el) => el.style.width);
+    // 3 сегменти → 2 проміжки по 2px; кожен, крім останнього, віддає 2px на свій проміжок
+    expect(widths.map((x) => x.endsWith(' - 2px)'))).toEqual([true, true, false]);
+    const pcts = widths.map((x) => parseFloat(x.replace('calc(', '')));
+    expect(pcts[0]).toBeCloseTo(100 / 3, 3);
+    expect(pcts[2]).toBeCloseTo(200 / 9, 3);
+    // Відсотки сегментів + 2·2px проміжків − 2·2px = позиція риски (8 з 9 год)
+    const marker = row.querySelector<HTMLElement>('span[aria-hidden="true"].absolute')!;
+    expect(pcts.reduce((a, b) => a + b, 0)).toBeCloseTo(parseFloat(marker.style.left), 2);
+    expect(parseFloat(marker.style.left)).toBeCloseTo(800 / 9, 3);
+  });
+
   it('«Це норм» — галочка', () => {
     const w = monthWeeks(entries, '2026-12', '2026-12-02', cfg, ok, at('2026-12-02'))[0]!;
     render(<WeekCard week={w} today="2026-12-02" />);
