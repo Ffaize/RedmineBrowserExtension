@@ -20,6 +20,7 @@ import {
 import { PopupHeader } from './Header';
 import { TeamSection } from './parts';
 import type { PopupCtx } from './types';
+import { tr } from '../../lib/i18n';
 
 export default function Tasks({ ctx }: { ctx: PopupCtx }): ReactElement {
   const s = ctx.settings;
@@ -96,8 +97,8 @@ export default function Tasks({ ctx }: { ctx: PopupCtx }): ReactElement {
       const plan = await runAction(s, issue.id, action, asked, tpl);
       setForm(null);
       const done = plan.changes.length
-        ? `#${issue.id} · ${action.name}: ${plan.changes.map((c) => `${c.label} → ${c.to.split('\n').length > 1 ? `${c.to.split('\n').length} посилання` : c.to}`).join(', ')}`
-        : `#${issue.id} · ${action.name}: змінювати нічого`;
+        ? `#${issue.id} · ${action.name}: ${plan.changes.map((c) => `${c.label} → ${c.to.split('\n').length > 1 ? tr('{0} посилання', c.to.split('\n').length) : c.to}`).join(', ')}`
+        : tr('#{0} · {1}: змінювати нічого', issue.id, action.name);
       toast({ text: [done, ...plan.warnings].join(' · '), duration: plan.warnings.length ? 6000 : 3500 });
       await load(true);
     } catch (e) {
@@ -156,7 +157,7 @@ export default function Tasks({ ctx }: { ctx: PopupCtx }): ReactElement {
         <div className="shrink-0 px-4 pb-2">
           <label className="flex h-9 items-center gap-2 rounded-xl bg-input px-3 focus-within:shadow-[0_0_0_3px_color-mix(in_srgb,var(--c-accent)_30%,transparent)]">
             <Search size={14} className="text-muted" />
-            <input aria-label="Пошук тасок" placeholder="Номер, назва або проєкт" value={query} onChange={(e) => setQuery(e.target.value)}
+            <input aria-label={tr('Пошук тасок')} placeholder={tr('Номер, назва або проєкт')} value={query} onChange={(e) => setQuery(e.target.value)}
               className="min-w-0 grow border-0 bg-transparent text-[13px] outline-none placeholder:text-muted/70" />
           </label>
         </div>
@@ -167,26 +168,26 @@ export default function Tasks({ ctx }: { ctx: PopupCtx }): ReactElement {
         {error !== null && !issues && (
           <CenterState
             icon={<span className="anim-pop flex h-12 w-12 items-center justify-center rounded-full bg-bad-bg text-bad"><Alert size={22} /></span>}
-            title={errorMessage(error)} text="Не вдалося завантажити таски"
-            action={<Button variant="primary" onClick={() => void load(true)}>Повторити</Button>} />
+            title={errorMessage(error)} text={tr('Не вдалося завантажити таски')}
+            action={<Button variant="primary" onClick={() => void load(true)}>{tr('Повторити')}</Button>} />
         )}
         {issues && mineTotal === 0 && (
           <CenterState
             icon={<span className="anim-pop flex h-12 w-12 items-center justify-center rounded-full bg-good-bg text-good"><Check size={22} /></span>}
-            title="Відкритих тасок немає" text="На тобі зараз нічого не висить"
+            title={tr('Відкритих тасок немає')} text={tr('На тобі зараз нічого не висить')}
           />
         )}
         {pinnedList.length > 0 && (
           <section className="anim-rise flex flex-col gap-1.5">
             <div className="flex items-center gap-1.5 px-1 text-[12px] font-medium text-muted">
-              <span>Закріплені</span>
+              <span>{tr('Закріплені')}</span>
               <span className="rounded-full bg-chip px-1.5 py-px text-[11px] font-semibold">{pinnedList.length}</span>
             </div>
             <div className="overflow-hidden rounded-2xl bg-card">{pinnedList.map((issue) => renderRow(issue, true))}</div>
           </section>
         )}
 
-        {mineTotal > 0 && groups.length + pinnedList.length === 0 && <EmptyState icon={<Search size={18} />} title="Нічого не знайдено" text="Зміни запит або очисти пошук." />}
+        {mineTotal > 0 && groups.length + pinnedList.length === 0 && <EmptyState icon={<Search size={18} />} title={tr('Нічого не знайдено')} text={tr('Зміни запит або очисти пошук.')} />}
 
         {renderGroups(groups, true)}
 
@@ -210,7 +211,7 @@ function TaskRow({
       <div className="flex items-start gap-2.5 px-3.5 py-2.5">
         <div className="min-w-0 grow">
           <button
-            type="button" title="Відкрити в Redmine"
+            type="button" title={tr('Відкрити в Redmine')}
             onClick={() => void browser.tabs.create({ url })}
             className="block w-full text-left cursor-pointer group"
           >
@@ -292,8 +293,8 @@ function ActionForm({ action, tpl, busy, onCancel, onApply }: {
         )))}
       </div>
       <div className="flex justify-end gap-2">
-        <Button size="sm" variant="ghost" onClick={onCancel}>Скасувати</Button>
-        <Button size="sm" variant="primary" type="submit" disabled={busy}>{busy && <Spinner size={12} />}Застосувати</Button>
+        <Button size="sm" variant="ghost" onClick={onCancel}>{tr('Скасувати')}</Button>
+        <Button size="sm" variant="primary" type="submit" disabled={busy}>{busy && <Spinner size={12} />}{tr('Застосувати')}</Button>
       </div>
     </form>
   );
@@ -301,11 +302,11 @@ function ActionForm({ action, tpl, busy, onCancel, onApply }: {
 
 /** Бейдж коментарів у MR: скільки всього, скільки нових від інших; клік — відкрити MR і позначити переглянутим. */
 function MrChip({ c, fresh, withIid, onOpen }: { c: MrComments; fresh: number; withIid: boolean; onOpen: () => void }): ReactElement {
-  const label = [`MR !${c.iid}`, `коментарів: ${c.total}`, fresh > 0 && `нових: ${fresh}`, c.unresolved > 0 && `невирішених: ${c.unresolved}`]
+  const label = [`MR !${c.iid}`, tr('коментарів: {0}', c.total), fresh > 0 && tr('нових: {0}', fresh), c.unresolved > 0 && tr('невирішених: {0}', c.unresolved)]
     .filter(Boolean).join(' · ');
   return (
     <button
-      type="button" aria-label={label} title={`${label} — відкрити в GitLab`} onClick={onOpen}
+      type="button" aria-label={label} title={tr('{0} — відкрити в GitLab', label)} onClick={onOpen}
       className={cx(
         'press inline-flex items-center gap-1 rounded-full px-2 py-px text-[11px] font-semibold leading-[18px] cursor-pointer',
         fresh > 0 ? 'bg-accent text-white' : 'bg-chip text-muted hover:text-accent',
@@ -314,8 +315,8 @@ function MrChip({ c, fresh, withIid, onOpen }: { c: MrComments; fresh: number; w
       <Chat size={11} />
       {withIid && <span className="font-mono">!{c.iid}</span>}
       <span>{c.total}</span>
-      {fresh > 0 && <span>· +{fresh} нов.</span>}
-      {c.unresolved > 0 && fresh === 0 && <span className="text-warn">· {c.unresolved} невир.</span>}
+      {fresh > 0 && <span>{tr('· +{0} нов.', fresh)}</span>}
+      {c.unresolved > 0 && fresh === 0 && <span className="text-warn">{tr('· {0} невир.', c.unresolved)}</span>}
     </button>
   );
 }

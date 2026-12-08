@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react';
 import { Pin } from './icons';
 import { cx } from './ui';
+import { tr } from '../lib/i18n';
 
 /**
  * Шпилька «закріпити задачу». Незакріплена видна при наведенні на рядок
@@ -9,10 +10,10 @@ import { cx } from './ui';
 export function PinButton({ id, pinned, onToggle }: {
   id: number; pinned: boolean; onToggle: (id: number) => void;
 }): ReactElement {
-  const label = pinned ? `Відкріпити #${id}` : `Закріпити #${id}`;
+  const label = pinned ? tr('Відкріпити #{0}', id) : tr('Закріпити #{0}', id);
   return (
     <button
-      type="button" aria-label={label} title={pinned ? 'Відкріпити' : 'Закріпити'} aria-pressed={pinned}
+      type="button" aria-label={label} title={pinned ? tr('Відкріпити') : tr('Закріпити')} aria-pressed={pinned}
       onClick={(e) => { e.stopPropagation(); onToggle(id); }}
       className={cx(
         'press flex h-7 w-7 shrink-0 items-center justify-center rounded-full cursor-pointer transition-opacity duration-200',

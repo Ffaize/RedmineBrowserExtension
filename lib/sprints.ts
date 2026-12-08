@@ -86,8 +86,33 @@ export function sprintFor(date: ISODate, s: SprintSchedule): Sprint {
   return sprintByNumber(s.anchorSprint + offset, s);
 }
 
+/** Типова версія: 2 спринти розробки + 1 стабілізація. */
+export const SPRINTS_PER_VERSION = 3;
+
+/** Назва через `steps` версій: збільшує останнє число (3.9.97 → 3.9.98, 3.9.99 → 3.9.100); без числа в кінці — undefined. */
+export function nextVersionName(name: string, steps = 1): string | undefined {
+  const m = /^(.*?)(\d+)$/.exec(name);
+  if (!m) return undefined;
+  // обидві групи обов'язкові в регулярці, тож при збігу завжди рядки
+  const [, prefix, num] = m as unknown as [string, string, string];
+  return prefix + String(Number(num) + steps).padStart(num.length, '0');
+}
+
+/**
+ * Версія для спринту. Явно задані версії мають пріоритет; після останньої з них версії
+ * продовжуються автоматично по SPRINTS_PER_VERSION спринтів з наступним номером і релізом
+ * наступного дня після останнього спринту. Прогалини між заданими версіями не заповнюються.
+ */
 export function versionFor(sprint: number, versions: readonly VersionDef[]): VersionDef | undefined {
-  return versions.find((v) => sprint >= v.firstSprint && sprint <= v.lastSprint);
+  const found = versions.find((v) => sprint >= v.firstSprint && sprint <= v.lastSprint);
+  if (found || versions.length === 0) return found;
+  const last = versions.reduce((a, b) => (b.lastSprint > a.lastSprint ? b : a));
+  if (sprint <= last.lastSprint) return undefined;
+  const steps = Math.ceil((sprint - last.lastSprint) / SPRINTS_PER_VERSION);
+  const name = nextVersionName(last.name, steps);
+  if (name === undefined) return undefined;
+  const firstSprint = last.lastSprint + (steps - 1) * SPRINTS_PER_VERSION + 1;
+  return { name, firstSprint, lastSprint: firstSprint + SPRINTS_PER_VERSION - 1 };
 }
 
 export function releaseDate(v: VersionDef, s: SprintSchedule): ISODate {

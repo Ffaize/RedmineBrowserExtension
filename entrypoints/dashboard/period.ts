@@ -3,6 +3,7 @@ import {
   type ISODate,
 } from '../../lib/dates';
 import { sprintByNumber, sprintFor, versionFor, type SprintSchedule, type VersionDef } from '../../lib/sprints';
+import { tr } from '../../lib/i18n';
 
 export type PeriodKind = 'week' | 'sprint' | 'version' | 'month' | 'range';
 
@@ -19,19 +20,19 @@ export function periodFor(
     case 'week': {
       const from = startOfWeek(anchor);
       const to = endOfWeek(anchor);
-      return { from, to, title: `Тиждень ${formatDM(from)} – ${formatDM(to)}` };
+      return { from, to, title: tr('Тиждень {0} – {1}', formatDM(from), formatDM(to)) };
     }
     case 'sprint': {
       const sp = sprintFor(anchor, s);
-      return { from: sp.start, to: sp.end, title: `Спринт ${sp.number} · ${formatDM(sp.start)} – ${formatDM(sp.end)}` };
+      return { from: sp.start, to: sp.end, title: tr('Спринт {0} · {1} – {2}', sp.number, formatDM(sp.start), formatDM(sp.end)) };
     }
     case 'version': {
       const sp = sprintFor(anchor, s);
       const v = versionFor(sp.number, versions);
-      if (!v) return { from: sp.start, to: sp.end, title: `Спринт ${sp.number} (версію не задано)` };
+      if (!v) return { from: sp.start, to: sp.end, title: tr('Спринт {0} (версію не задано)', sp.number) };
       const from = sprintByNumber(v.firstSprint, s).start;
       const to = sprintByNumber(v.lastSprint, s).end;
-      return { from, to, title: `Версія ${v.name} · S${v.firstSprint}–S${v.lastSprint}` };
+      return { from, to, title: tr('Версія {0} · S{1}–S{2}', v.name, v.firstSprint, v.lastSprint) };
     }
     case 'month': {
       const key = monthKey(anchor);

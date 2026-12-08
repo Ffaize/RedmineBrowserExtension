@@ -14,6 +14,7 @@ import { cacheClear, setOkMark } from '../../lib/storage';
 import { splitByAssignee } from '../../lib/taskActions';
 import { TopTabs } from './parts';
 import type { PopupCtx } from './types';
+import { tr } from '../../lib/i18n';
 
 /**
  * Спільна шапка вкладок «Час» і «Таски»: однаковий набір елементів на обох.
@@ -43,7 +44,7 @@ export function PopupHeader({
     for (const d of a.days) await setOkMark(d.date, reason);
     await sendMessage({ type: 'refreshBadge' });
     toast({
-      text: `Позначено «${reason}» · ${a.days.map((d) => formatDM(d.date)).join(', ')}`,
+      text: tr('Позначено «{0}» · {1}', reason, a.days.map((d) => formatDM(d.date)).join(', ')),
       undo: async () => {
         for (const d of a.days) await setOkMark(d.date, null);
         await sendMessage({ type: 'refreshBadge' });
@@ -58,7 +59,7 @@ export function PopupHeader({
     try {
       await cacheClear();
       await Promise.all([ctx.reload(true), onReload?.()]);
-      toast({ text: 'Дані перезавантажено' });
+      toast({ text: tr('Дані перезавантажено') });
     } finally {
       setReloading(false);
     }
@@ -81,15 +82,15 @@ export function PopupHeader({
       {ctx.sprint && (
         <span
           className="min-w-0 truncate whitespace-nowrap rounded-full bg-chip px-2 py-0.5 text-[11px] font-semibold text-muted"
-          title={`Спринт ${ctx.sprint.sprint.number}${ctx.sprint.version ? ` · версія ${ctx.sprint.version.name}` : ''} · день ${ctx.sprint.workdayIndex} з ${ctx.sprint.workdayTotal}${ctx.sprint.release ? ` · реліз ${formatDM(ctx.sprint.release)}` : ''}`}
+          title={tr('Спринт {0}{1} · день {2} з {3}{4}', ctx.sprint.sprint.number, ctx.sprint.version ? tr(' · версія {0}', ctx.sprint.version.name) : '', ctx.sprint.workdayIndex, ctx.sprint.workdayTotal, ctx.sprint.release ? tr(' · реліз {0}', formatDM(ctx.sprint.release)) : '')}
         >
           S{ctx.sprint.sprint.number}{ctx.sprint.version ? ` · ${ctx.sprint.version.name}` : ''}
         </span>
       )}
       <span className="grow" />
       {/* Стрік — праворуч, біля дзвіночка */}
-      {st > 0 && <span className="shrink-0 text-[12px] font-semibold" title={`Стрік: ${st} робочих днів з нормою`}>🔥{st}</span>}
-      {spinning && <Refresh size={14} aria-label="Завантаження" className="shrink-0 animate-spin text-muted" />}
+      {st > 0 && <span className="shrink-0 text-[12px] font-semibold" title={tr('Стрік: {0} робочих днів з нормою', st)}>🔥{st}</span>}
+      {spinning && <Refresh size={14} aria-label={tr('Завантаження')} className="shrink-0 animate-spin text-muted" />}
       <AlertsBell alerts={alerts} reasons={s.alerts.okReasons} onAdd={(d) => ctx.go.pick(d)} onOk={markOk} />
       <MoreMenu ctx={ctx} tab={tab} reloading={reloading} onReloadAll={() => void reloadAll()} />
     </div>
@@ -129,7 +130,7 @@ function AlertsBell({
   return (
     // Без relative: панель позиціонується від шапки й займає всю ширину popup
     <div ref={ref}>
-      <IconButton label="Сповіщення" aria-expanded={open} className="relative" onClick={() => setOpen(!open)}>
+      <IconButton label={tr('Сповіщення')} aria-expanded={open} className="relative" onClick={() => setOpen(!open)}>
         <Bell size={17} className={cx(top?.level === 'critical' && 'anim-ring')} />
         {top && (
           <span
@@ -142,16 +143,16 @@ function AlertsBell({
         )}
       </IconButton>
       {open && (
-        <div role="dialog" aria-label="Сповіщення" className="anim-pop absolute inset-x-3 top-[60px] z-40 overflow-hidden rounded-2xl bg-card shadow-xl ring-1 ring-line">
+        <div role="dialog" aria-label={tr('Сповіщення')} className="anim-pop absolute inset-x-3 top-[60px] z-40 overflow-hidden rounded-2xl bg-card shadow-xl ring-1 ring-line">
           <div className="flex items-center gap-2 border-b border-line px-3.5 py-2.5">
-            <span className="text-[14px] font-semibold">Сповіщення</span>
+            <span className="text-[14px] font-semibold">{tr('Сповіщення')}</span>
             {top && <span className="rounded-full bg-chip px-1.5 py-px text-[11px] font-semibold text-muted">{alerts.length}</span>}
           </div>
           {alerts.length === 0 ? (
             <div className="flex flex-col items-center gap-2 px-4 py-6 text-center">
               <span className="anim-pop flex h-10 w-10 items-center justify-center rounded-full bg-good-bg text-good"><Check size={20} /></span>
-              <div className="text-[14px] font-semibold">Усе залоговано</div>
-              <div className="text-[12px] text-muted">Нестач немає — дозалоговувати нічого не треба</div>
+              <div className="text-[14px] font-semibold">{tr('Усе залоговано')}</div>
+              <div className="text-[12px] text-muted">{tr('Нестач немає — дозалоговувати нічого не треба')}</div>
             </div>
           ) : (
             <div className="scroll-thin flex max-h-[360px] flex-col overflow-y-auto py-1">
@@ -175,10 +176,10 @@ function AlertsBell({
                     {isOpen && (
                       <div className="anim-expand flex flex-col gap-2 px-2.5 pb-2.5 pl-7">
                         <Button size="sm" variant="primary" className="self-start" onClick={() => { setOpen(false); onAdd((a.days[0] as DayGap).date); }}>
-                          <Plus size={14} />Дозалогувати
+                          <Plus size={14} />{tr('Дозалогувати')}
                         </Button>
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="text-[12px] text-muted">Це норм:</span>
+                          <span className="text-[12px] text-muted">{tr('Це норм:')}</span>
                           {reasons.map((r) => (
                             <button
                               key={r} type="button"
@@ -209,25 +210,25 @@ function MoreMenu({ ctx, tab, reloading, onReloadAll }: {
   const item = 'flex w-full items-center gap-2.5 px-3 py-2 text-left text-[13px] hover:bg-hover cursor-pointer';
   return (
     <div ref={ref} className="relative">
-      <IconButton label="Ще" aria-expanded={open} onClick={() => setOpen(!open)}><Dots size={18} /></IconButton>
+      <IconButton label={tr('Ще')} aria-expanded={open} onClick={() => setOpen(!open)}><Dots size={18} /></IconButton>
       {open && (
         <div role="menu" className="anim-pop absolute right-0 top-9 z-40 w-[220px] overflow-hidden rounded-2xl bg-card py-1 shadow-xl ring-1 ring-line">
           <button type="button" role="menuitem" className={cx(item, 'disabled:cursor-not-allowed disabled:opacity-50')} disabled={reloading} onClick={() => { setOpen(false); onReloadAll(); }}>
-            <Refresh size={15} />Перезавантажити всі дані
+            <Refresh size={15} />{tr('Перезавантажити всі дані')}
           </button>
           <button type="button" role="menuitem" className={item} onClick={() => { setOpen(false); void browser.tabs.create({ url: browser.runtime.getURL('/dashboard.html') }); }}>
-            <Chart size={15} />Загальна статистика
+            <Chart size={15} />{tr('Загальна статистика')}
           </button>
           <button type="button" role="menuitem" className={item} onClick={() => { setOpen(false); ctx.go.copy(); }}>
-            <Copy size={15} />Скопіювати вчорашній день
+            <Copy size={15} />{tr('Скопіювати вчорашній день')}
           </button>
           {tab === 'tasks' && (
             <button type="button" role="menuitem" className={item} onClick={() => { setOpen(false); openOptions('tasks'); }}>
-              <Gear size={15} />Налаштувати екшени
+              <Gear size={15} />{tr('Налаштувати екшени')}
             </button>
           )}
           <button type="button" role="menuitem" className={item} onClick={() => { setOpen(false); openOptions(); }}>
-            <Gear size={15} />Налаштування
+            <Gear size={15} />{tr('Налаштування')}
           </button>
         </div>
       )}

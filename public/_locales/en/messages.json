@@ -1,0 +1,8 @@
+{
+  "extName": { "message": "Redmine Time Stats" },
+  "extDescription": { "message": "Time stats and quick time logging for Redmine" },
+  "cmdOpen": { "message": "Open Redmine Time Stats" },
+  "cmdLogTime": { "message": "Log time" },
+  "cmdMeetings": { "message": "Meetings" },
+  "cmdAsyncDaily": { "message": "AsyncDaily for the previous working day" }
+}

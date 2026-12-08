@@ -13,6 +13,8 @@ import { entriesByDay, hoursByDay, lastDayWithEntries } from '../../lib/stats';
 import type { TimeEntry } from '../../types/redmine';
 import { Footer, ScreenHeader } from './parts';
 import type { PopupCtx } from './types';
+import { tr } from '../../lib/i18n';
+import { trx } from '../../components/trx';
 
 interface Row {
   entry: TimeEntry;
@@ -67,7 +69,7 @@ export default function CopyDay({ ctx }: { ctx: PopupCtx }): ReactElement {
       await ctx.reload(false);
       ctx.go.overview();
       toast({
-        text: `Скопійовано ${selected.length} зап. · ${formatHours(addHours)} год`,
+        text: tr('Скопійовано {0} зап. · {1} год', selected.length, formatHours(addHours)),
         duration: s.form.undoSeconds * 1000,
         undo: async () => {
           await deleteEntries(s, created);
@@ -76,7 +78,7 @@ export default function CopyDay({ ctx }: { ctx: PopupCtx }): ReactElement {
         },
       });
     } catch (e) {
-      setError(`${errorMessage(e)}${created.length ? ` (створено ${created.length})` : ''}`);
+      setError(`${errorMessage(e)}${created.length ? tr(' (створено {0})', created.length) : ''}`);
       setSaving(false);
       if (created.length) void ctx.reload(false);
     }
@@ -84,17 +86,17 @@ export default function CopyDay({ ctx }: { ctx: PopupCtx }): ReactElement {
 
   return (
     <>
-      <ScreenHeader title="Копіювати день" sub={source ? `з ${formatDayShort(source)}` : undefined} onBack={ctx.go.overview} />
+      <ScreenHeader title={tr('Копіювати день')} sub={source ? tr('з {0}', formatDayShort(source)) : undefined} onBack={ctx.go.overview} />
       <div className="scroll-thin flex grow flex-col gap-3 overflow-x-hidden overflow-y-auto px-4 pb-4">
         {!source ? (
-          <EmptyState icon={<Copy size={20} />} title="Немає записів за останні дні" text="Копіювати поки нічого — спершу залогуй хоча б один день." />
+          <EmptyState icon={<Copy size={20} />} title={tr('Немає записів за останні дні')} text={tr('Копіювати поки нічого — спершу залогуй хоча б один день.')} />
         ) : (
           <>
             <div className="overflow-hidden rounded-2xl bg-card">
               {rows.map((r, i) => (
                 <div key={r.entry.id} className={cx('flex items-center gap-3 border-t border-line px-3 py-2.5 first:border-t-0', !r.on && 'opacity-50')}>
                   <button
-                    type="button" role="checkbox" aria-checked={r.on} aria-label="Копіювати запис"
+                    type="button" role="checkbox" aria-checked={r.on} aria-label={tr('Копіювати запис')}
                     onClick={() => setRows(rows.map((x, j) => (j === i ? { ...x, on: !x.on } : x)))}
                     className={cx('flex h-5 w-5 shrink-0 items-center justify-center rounded-md cursor-pointer', r.on ? 'bg-accent text-white' : 'bg-chip')}
                   >
@@ -109,28 +111,24 @@ export default function CopyDay({ ctx }: { ctx: PopupCtx }): ReactElement {
                     </div>
                   </div>
                   <input
-                    value={r.hours} inputMode="decimal" aria-label="Години"
+                    value={r.hours} inputMode="decimal" aria-label={tr('Години')}
                     onChange={(e) => setRows(rows.map((x, j) => (j === i ? { ...x, hours: e.target.value } : x)))}
                     className="h-8 w-14 shrink-0 rounded-lg border-0 bg-input text-center text-[13px] font-semibold outline-none"
                   />
                 </div>
               ))}
             </div>
-            <div className="flex flex-wrap items-center gap-1.5 text-[12px] text-muted">
-              Куди:
-              {open.map((d) => (
+            <div className="flex flex-wrap items-center gap-1.5 text-[12px] text-muted">{tr('Куди:')}{open.map((d) => (
                 <button
                   key={d} type="button" onClick={() => setTarget(d)}
                   className={cx('h-7 rounded-lg px-2.5 font-semibold cursor-pointer', target === d ? 'bg-accent-bg text-accent' : 'hover:bg-hover')}
                 >
-                  {d === today ? 'Сьогодні' : formatDayShort(d)}
+                  {d === today ? tr('Сьогодні') : formatDayShort(d)}
                 </button>
               ))}
             </div>
             {result > s.normHours && (
-              <div className="rounded-lg bg-warn-bg px-3 py-2 text-[12px] text-warn">
-                Буде {formatHours(result)} год — більше норми {formatHours(s.normHours)}
-              </div>
+              <div className="rounded-lg bg-warn-bg px-3 py-2 text-[12px] text-warn">{trx('Буде {0} год — більше норми {1}', formatHours(result), formatHours(s.normHours))}</div>
             )}
             {error && <div role="alert" className="anim-expand rounded-xl bg-bad-bg px-3.5 py-2.5 text-[13px] text-bad">{error}</div>}
           </>
@@ -138,12 +136,10 @@ export default function CopyDay({ ctx }: { ctx: PopupCtx }): ReactElement {
       </div>
       {source && (
         <Footer>
-          <span className="grow text-[13px] text-muted">
-            {target === today ? 'Сьогодні' : formatDayShort(target)} стане <b className="text-fg">{formatHours(result)}</b> / {formatHours(s.normHours)}
+          <span className="grow text-[13px] text-muted">{trx('{0} стане', target === today ? tr('Сьогодні') : formatDayShort(target))}{' '}<b className="text-fg">{formatHours(result)}</b> / {formatHours(s.normHours)}
           </span>
           <Button variant="primary" disabled={saving || selected.length === 0 || open.length === 0} onClick={() => void copy()}>
-            {saving && <Spinner size={14} />}Скопіювати {selected.length}
-          </Button>
+            {saving && <Spinner size={14} />}{trx('Скопіювати {0}', selected.length)}</Button>
         </Footer>
       )}
     </>

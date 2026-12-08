@@ -12,6 +12,7 @@ import { errorMessage } from '../../lib/redmine';
 import { splitByAssignee } from '../../lib/taskActions';
 import { Footer, ScreenHeader } from './parts';
 import type { PopupCtx } from './types';
+import { tr } from '../../lib/i18n';
 
 /** Копіювати логи дня у форматі AsyncDaily: задачі з коментарями + план (мої задачі In Progress). */
 export default function AsyncDaily({ ctx, date }: { ctx: PopupCtx; date: string }): ReactElement {
@@ -56,22 +57,22 @@ export default function AsyncDaily({ ctx, date }: { ctx: PopupCtx; date: string 
         'text/html': new Blob([report.html], { type: 'text/html' }),
         'text/plain': new Blob([report.text], { type: 'text/plain' }),
       })]);
-      toast({ text: 'AsyncDaily скопійовано' });
+      toast({ text: tr('AsyncDaily скопійовано') });
     } catch (e) {
-      toast({ text: `Не вдалося скопіювати: ${errorMessage(e)}`, tone: 'error' });
+      toast({ text: tr('Не вдалося скопіювати: {0}', errorMessage(e)), tone: 'error' });
     }
   };
 
   return (
     <>
-      <ScreenHeader title="AsyncDaily" sub={`за ${formatDayShort(date)}`} onBack={ctx.go.overview} />
+      <ScreenHeader title="AsyncDaily" sub={tr('за {0}', formatDayShort(date))} onBack={ctx.go.overview} />
       <div className="scroll-thin flex grow flex-col gap-3 overflow-y-auto px-4 pb-4">
         {error !== null ? (
           <div role="alert" className="rounded-xl bg-bad-bg px-3.5 py-2.5 text-[13px] text-bad">{errorMessage(error)}</div>
         ) : items === null ? (
           <div className="flex justify-center py-6"><Spinner /></div>
         ) : items.length === 0 ? (
-          <EmptyState icon={<ListTodo size={20} />} title="За цей день немає записів на задачі" text="AsyncDaily збирається із записів часу на задачі — залогуй час, і тут з’явиться список." />
+          <EmptyState icon={<ListTodo size={20} />} title={tr('За цей день немає записів на задачі')} text={tr('AsyncDaily збирається із записів часу на задачі — залогуй час, і тут з’явиться список.')} />
         ) : (
           // shrink-0: інакше flex стискає картку до висоти екрана й обрізає рядки замість прокрутки
           <div className="anim-rise shrink-0 overflow-hidden rounded-2xl bg-card">
@@ -89,7 +90,7 @@ export default function AsyncDaily({ ctx, date }: { ctx: PopupCtx; date: string 
                   <span className="min-w-0 grow">
                     <span className="block truncate text-[13px] font-medium">{issueTitle(it.issue)}</span>
                     <span className="mt-0.5 block text-[12px] text-muted">
-                      {formatHours(it.hours)} год{it.meeting ? ' · мітинг' : ''}{it.comments.length ? ` · ${it.comments.join('; ')}` : ''}
+                      {tr('{0} год', formatHours(it.hours))}{it.meeting ? tr(' · мітинг') : ''}{it.comments.length ? ` · ${it.comments.join('; ')}` : ''}
                     </span>
                   </span>
                 </button>
@@ -99,14 +100,14 @@ export default function AsyncDaily({ ctx, date }: { ctx: PopupCtx; date: string 
         )}
         {report.text && (
           <div className="shrink-0">
-            <div className="mb-1.5 px-1 text-[12px] font-medium text-muted">Буде скопійовано</div>
-            <pre aria-label="Прев’ю" className="rounded-2xl bg-card px-3.5 py-3 font-sans text-[12px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">{report.text}</pre>
+            <div className="mb-1.5 px-1 text-[12px] font-medium text-muted">{tr('Буде скопійовано')}</div>
+            <pre aria-label={tr('Прев’ю')} className="rounded-2xl bg-card px-3.5 py-3 font-sans text-[12px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">{report.text}</pre>
           </div>
         )}
       </div>
       <Footer>
-        <span className="grow text-[13px] text-muted">{selected.length} {plural(selected.length, 'задача', 'задачі', 'задач')}{plan.length ? ` · план: ${plan.length}` : ''}</span>
-        <Button variant="primary" disabled={report.text === ''} onClick={() => void copy()}><Copy size={14} />Копіювати</Button>
+        <span className="grow text-[13px] text-muted">{selected.length} {plural(selected.length, 'задача', 'задачі', 'задач')}{plan.length ? tr(' · план: {0}', plan.length) : ''}</span>
+        <Button variant="primary" disabled={report.text === ''} onClick={() => void copy()}><Copy size={14} />{tr('Копіювати')}</Button>
       </Footer>
     </>
   );

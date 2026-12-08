@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Chrome-розширення «Redmine Time Stats» (MV3): статистика залогованого часу в Redmine, нагадування, швидке логування. Повна продуктова специфікація — `SPEC.md` (UI-тексти, правила, алерти, рішення); при змінах поведінки звіряйся з нею.
+Розширення «Redmine Time Stats» для Chrome і Firefox (MV3 в обох): статистика залогованого часу в Redmine, нагадування, швидке логування. Повна продуктова специфікація — `SPEC.md` (UI-тексти, правила, алерти, рішення); при змінах поведінки звіряйся з нею.
 
 ## Команди
 
@@ -10,13 +10,14 @@ Chrome-розширення «Redmine Time Stats» (MV3): статистика �
 |---|---|
 | `npm run dev` | WXT dev: відкриває Chrome з розширенням, hot reload |
 | `npm run build` | Збірка в `.output/chrome-mv3` |
+| `npm run build:firefox` | Збірка в `.output/firefox-mv3` (також `dev:firefox`, `zip:firefox`) |
 | `npm run compile` | `tsc --noEmit` (тип-чек) |
 | `npm test` | Усі тести Vitest |
 | `npx vitest run tests/logflow.test.tsx` | Один файл |
 | `npx vitest run -t "назва тесту"` | Тести за назвою (назви українською) |
 | `npm run test:coverage` | Покриття v8, звіт у `coverage/` |
 
-Перевірка перед здачею: `npm run compile`, `npm test`, `npm run build`. CI (`.github/workflows/ci.yml`) робить те саме на push у `main` і PR.
+Перевірка перед здачею: `npm run compile`, `npm test`, `npm run build`, `npm run build:firefox`. CI (`.github/workflows/ci.yml`) робить те саме (плюс `web-ext lint`) на push у `main` і PR.
 
 `postinstall` запускає `wxt prepare` — генерує `.wxt/tsconfig.json`, від якого наслідується `tsconfig.json`. Якщо tsc не бачить типів WXT — `npx wxt prepare`.
 
@@ -25,7 +26,8 @@ Chrome-розширення «Redmine Time Stats» (MV3): статистика �
 - TypeScript strict, без `any`; `noUnusedLocals/Parameters` увімкнено.
 - `imports: false` у `wxt.config.ts` — автоімпортів WXT немає, `browser` імпортується явно з `wxt/browser`.
 - Сховище лише `browser.storage.local` (не sync). Без хардкоду URL/ключів: адреса Redmine — з налаштувань, доступ — через `optional_host_permissions`, які запитуються під конкретний origin у `entrypoints/options/connect.ts`.
-- UI і тексти помилок — українською; години десяткові (`5.5`), тиждень з понеділка.
+- UI і тексти помилок пишуться українською й обгортаються в `tr('…')` (`lib/i18n.ts`) або `trx('…')` у JSX з вузлами-підстановками (`components/trx.tsx`); ключ — сам український текст, підстановки `{0}`. Англійський переклад — `lib/i18n.en.ts`, повноту перевіряє `tests/i18n.test.ts`. Мова — `settings.view.language` (`uk` за замовчуванням / `en` / `auto`), застосовується в `loadSettings()`. Години десяткові (`5.5`), тиждень з понеділка.
+- Firefox: `manifestVersion: 3` у `wxt.config.ts` (WXT інакше збирає MV2), `browser_specific_settings.gecko` лише для Firefox (ID, `strict_min_version` 140, `data_collection_permissions`). Використовуй лише API, спільні для обох браузерів; `permissions.request` викликай синхронно з обробника кліку (до першого `await`), бо Firefox інакше втрачає user gesture.
 - Експорт налаштувань за замовчуванням без API-ключа.
 - Покриття тримається на 100% (statements/branches/functions/lines). Недосяжні гілки (`?? x` на гарантовано непорожньому масиві тощо) прибираються через `as T` з коментарем-обґрунтуванням, мертвий код видаляється — не пишіть тести заради штучних гілок.
 

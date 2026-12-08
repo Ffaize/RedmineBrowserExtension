@@ -1,5 +1,6 @@
 /** Експорт записів у CSV (роздільник `;`, BOM — для Excel). */
 import type { TimeEntry } from '../types/redmine';
+import { tr } from './i18n';
 
 function cell(v: string | number): string {
   const s = String(v);
@@ -7,7 +8,7 @@ function cell(v: string | number): string {
 }
 
 export function entriesToCsv(entries: readonly TimeEntry[], baseUrl: string): string {
-  const head = ['Дата', 'Години', 'Проєкт', 'Задача', 'Посилання', 'Активність', 'Коментар'];
+  const head = [tr('Дата'), tr('Години'), tr('Проєкт'), tr('Задача'), tr('Посилання'), tr('Активність'), tr('Коментар')];
   const rows = [...entries]
     .sort((a, b) => a.spent_on.localeCompare(b.spent_on) || a.id - b.id)
     .map((e) => [

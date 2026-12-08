@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { X } from './icons';
+import { tr } from '../lib/i18n';
 
 export interface ToastOptions {
   text: string;
@@ -43,7 +44,7 @@ export function ToastProvider({ children }: { children: ReactNode }): ReactEleme
       await undo();
       setToast(null);
     } catch (e) {
-      show({ text: e instanceof Error ? e.message : 'Не вдалося скасувати', tone: 'error' });
+      show({ text: e instanceof Error ? e.message : tr('Не вдалося скасувати'), tone: 'error' });
     }
   };
 
@@ -60,12 +61,10 @@ export function ToastProvider({ children }: { children: ReactNode }): ReactEleme
           >
             <span className="grow">{toast.text}</span>
             {toast.undo && (
-              <button type="button" disabled={busy} onClick={() => void onUndo(toast.undo as () => Promise<void> | void)} className="press -my-1 shrink-0 rounded-lg px-2 py-1 font-semibold text-accent hover:bg-accent-bg cursor-pointer disabled:opacity-60">
-                Скасувати
-              </button>
+              <button type="button" disabled={busy} onClick={() => void onUndo(toast.undo as () => Promise<void> | void)} className="press -my-1 shrink-0 rounded-lg px-2 py-1 font-semibold text-accent hover:bg-accent-bg cursor-pointer disabled:opacity-60">{tr('Скасувати')}</button>
             )}
             <button
-              type="button" aria-label="Закрити" title="Закрити" onClick={() => setToast(null)}
+              type="button" aria-label={tr('Закрити')} title={tr('Закрити')} onClick={() => setToast(null)}
               className={`press -my-1 -mr-1.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-lg cursor-pointer ${
                 toast.tone === 'error' ? 'text-bad/70 hover:bg-bad/10 hover:text-bad' : 'text-muted hover:bg-hover hover:text-fg'
               }`}

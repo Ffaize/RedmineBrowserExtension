@@ -3,6 +3,7 @@ import { browser } from 'wxt/browser';
 import { RedmineError, errorMessage } from '../lib/redmine';
 import { Button } from './ui';
 import { Alert, Clock } from './icons';
+import { tr } from '../lib/i18n';
 
 /** Іконка порожнього/центрального стану в кружечку */
 function StateIcon({ className, children }: { className: string; children: ReactNode }): ReactElement {
@@ -18,9 +19,9 @@ export function NotConfigured(): ReactElement {
   return (
     <CenterState
       icon={<StateIcon className="bg-accent-bg text-accent"><Clock size={22} /></StateIcon>}
-      title="Підключи Redmine"
-      text="Вкажи адресу Redmine і свій API-ключ — і тут з’явиться статистика."
-      action={<Button variant="primary" onClick={() => openOptions()}>Налаштувати</Button>}
+      title={tr('Підключи Redmine')}
+      text={tr('Вкажи адресу Redmine і свій API-ключ — і тут з’явиться статистика.')}
+      action={<Button variant="primary" onClick={() => openOptions()}>{tr('Налаштувати')}</Button>}
     />
   );
 }
@@ -28,11 +29,11 @@ export function NotConfigured(): ReactElement {
 export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () => void }): ReactElement {
   const kind = error instanceof RedmineError ? error.kind : 'http';
   const hint =
-    kind === 'auth' ? 'Перевір API-ключ у налаштуваннях: Redmine → Мій обліковий запис → Ключ доступу до API.'
-      : kind === 'forbidden' ? 'Адміністратор має увімкнути REST API: Адміністрування → Налаштування → API.'
-        : kind === 'network' ? 'Перевір адресу Redmine та інтернет або VPN.'
-          : kind === 'notConfigured' ? 'Відкрий налаштування і вкажи адресу та ключ.'
-            : 'Спробуй ще раз трохи згодом.';
+    kind === 'auth' ? tr('Перевір API-ключ у налаштуваннях: Redmine → Мій обліковий запис → Ключ доступу до API.')
+      : kind === 'forbidden' ? tr('Адміністратор має увімкнути REST API: Адміністрування → Налаштування → API.')
+        : kind === 'network' ? tr('Перевір адресу Redmine та інтернет або VPN.')
+          : kind === 'notConfigured' ? tr('Відкрий налаштування і вкажи адресу та ключ.')
+            : tr('Спробуй ще раз трохи згодом.');
   const settingsFirst = kind === 'auth' || kind === 'notConfigured';
   return (
     <CenterState
@@ -41,8 +42,8 @@ export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () =>
       text={hint}
       action={
         <div className="flex gap-2">
-          {onRetry && !settingsFirst && <Button variant="primary" onClick={onRetry}>Повторити</Button>}
-          <Button variant={settingsFirst ? 'primary' : 'secondary'} onClick={() => openOptions()}>Налаштування</Button>
+          {onRetry && !settingsFirst && <Button variant="primary" onClick={onRetry}>{tr('Повторити')}</Button>}
+          <Button variant={settingsFirst ? 'primary' : 'secondary'} onClick={() => openOptions()}>{tr('Налаштування')}</Button>
         </div>
       }
     />

@@ -10,6 +10,8 @@ import { statsConfig } from '../../lib/notifications';
 import { hoursByDay, monthWeeks, periodKpis } from '../../lib/stats';
 import { PopupHeader } from './Header';
 import type { PopupCtx } from './types';
+import { tr } from '../../lib/i18n';
+import { trx } from '../../components/trx';
 
 export default function Overview({ ctx }: { ctx: PopupCtx }): ReactElement {
   const { settings: s, okMarks, recent, monthEntries, month } = ctx;
@@ -57,7 +59,7 @@ export default function Overview({ ctx }: { ctx: PopupCtx }): ReactElement {
         <div className="anim-rise rounded-2xl bg-card px-4 py-3.5">
           <div className="flex items-baseline gap-1.5">
             <span className="text-[34px] font-bold leading-none tracking-[-0.02em] tabular-nums">{formatHours(todayHours)}</span>
-            <span className="text-[15px] text-muted">/ {formatHours(workday ? s.normHours : 0)} год сьогодні</span>
+            <span className="text-[15px] text-muted">{trx('/ {0} год сьогодні', formatHours(workday ? s.normHours : 0))}</span>
           </div>
           {workday && (
             <>
@@ -69,8 +71,8 @@ export default function Overview({ ctx }: { ctx: PopupCtx }): ReactElement {
               </div>
               <div className="mt-2 text-[12px] text-muted">
                 {todayHours >= s.normHours
-                  ? <span className="text-good">Норму на сьогодні виконано ✓</span>
-                  : `Ще ${formatHours(s.normHours - todayHours)} год до норми`}
+                  ? <span className="text-good">{tr('Норму на сьогодні виконано ✓')}</span>
+                  : tr('Ще {0} год до норми', formatHours(s.normHours - todayHours))}
               </div>
             </>
           )}
@@ -78,23 +80,22 @@ export default function Overview({ ctx }: { ctx: PopupCtx }): ReactElement {
 
         {/* Місяць */}
         <div className="flex items-center gap-1">
-          <IconButton label="Попередній місяць" onClick={() => ctx.setMonth(addMonths(month, -1))}><ChevronLeft /></IconButton>
+          <IconButton label={tr('Попередній місяць')} onClick={() => ctx.setMonth(addMonths(month, -1))}><ChevronLeft /></IconButton>
           <span className="text-[14px] font-semibold">{monthTitle(month)}</span>
-          <IconButton label="Наступний місяць" disabled={isCurrentMonth} className="disabled:opacity-30" onClick={() => ctx.setMonth(addMonths(month, 1))}>
+          <IconButton label={tr('Наступний місяць')} disabled={isCurrentMonth} className="disabled:opacity-30" onClick={() => ctx.setMonth(addMonths(month, 1))}>
             <ChevronRight />
           </IconButton>
           <span className="grow" />
           {kpi && (
             <span className="text-[13px] text-muted">
-              <b className="text-fg">{formatHours(kpi.total)}</b> / {formatHours(kpi.norm)} год
-            </span>
+              <b className="text-fg">{formatHours(kpi.total)}</b>{' '}{trx('/ {0} год', formatHours(kpi.norm))}</span>
           )}
         </div>
 
         {!weeks ? (
           <div className="rounded-2xl bg-card p-4"><SkeletonRows rows={5} /></div>
         ) : weeks.length === 0 ? (
-          <div className="rounded-2xl bg-card"><EmptyState icon={<Calendar size={20} />} title="Цей місяць ще не почався" text="Перший робочий день ще попереду — повернись трохи згодом." /></div>
+          <div className="rounded-2xl bg-card"><EmptyState icon={<Calendar size={20} />} title={tr('Цей місяць ще не почався')} text={tr('Перший робочий день ще попереду — повернись трохи згодом.')} /></div>
         ) : (
           weeks.map((w, i) => (
             <WeekCard
@@ -105,14 +106,14 @@ export default function Overview({ ctx }: { ctx: PopupCtx }): ReactElement {
           ))
         )}
         {weeks && monthEntries && monthEntries.length === 0 && !isCurrentMonth && (
-          <EmptyState icon={<Inbox size={20} />} title="За цей місяць записів немає" text="Тут нічого не залоговано." className="py-3" />
+          <EmptyState icon={<Inbox size={20} />} title={tr('За цей місяць записів немає')} text={tr('Тут нічого не залоговано.')} className="py-3" />
         )}
       </div>
 
       {/* Дії */}
       <div className="flex shrink-0 gap-2 bg-gradient-to-t from-bg from-60% to-transparent px-4 pt-2 pb-3.5">
-        <Button size="lg" className="flex-1" onClick={ctx.go.meetings}><Users size={16} />Мітинги</Button>
-        <Button size="lg" variant="primary" className="flex-[1.4]" onClick={() => ctx.go.pick()}><Plus size={16} />Залогувати</Button>
+        <Button size="lg" className="flex-1" onClick={ctx.go.meetings}><Users size={16} />{tr('Мітинги')}</Button>
+        <Button size="lg" variant="primary" className="flex-[1.4]" onClick={() => ctx.go.pick()}><Plus size={16} />{tr('Залогувати')}</Button>
       </div>
     </>
   );

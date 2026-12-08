@@ -13,6 +13,8 @@ import { hoursByDay } from '../../lib/stats';
 import { CommentField, DayChips, HoursPicker, dayLabel, useQuickHours } from './LogFlow';
 import { Footer, ScreenHeader } from './parts';
 import type { PopupCtx } from './types';
+import { tr } from '../../lib/i18n';
+import { trx } from '../../components/trx';
 
 /**
  * Змінити або видалити запис часу. Відкривається кліком по сегменту дня
@@ -73,7 +75,7 @@ export default function EntryEdit({ ctx, entry }: { ctx: PopupCtx; entry: TimeEn
       await done();
       ctx.go.overview();
       toast({
-        text: 'Запис змінено',
+        text: tr('Запис змінено'),
         duration: s.form.undoSeconds * 1000,
         undo: async () => {
           await updateEntry(s, entry.id, {
@@ -96,7 +98,7 @@ export default function EntryEdit({ ctx, entry }: { ctx: PopupCtx; entry: TimeEn
       await done();
       ctx.go.overview();
       toast({
-        text: `Видалено ${formatHours(entry.hours)} год`,
+        text: tr('Видалено {0} год', formatHours(entry.hours)),
         duration: s.form.undoSeconds * 1000,
         undo: async () => {
           await createEntries(s, {
@@ -114,11 +116,11 @@ export default function EntryEdit({ ctx, entry }: { ctx: PopupCtx; entry: TimeEn
 
   return (
     <>
-      <ScreenHeader title="Змінити запис" sub={`${formatHours(entry.hours)} год · ${dayLabel(entry.spent_on, today)}`} onBack={ctx.go.overview} />
+      <ScreenHeader title={tr('Змінити запис')} sub={tr('{0} год · {1}', formatHours(entry.hours), dayLabel(entry.spent_on, today))} onBack={ctx.go.overview} />
       <div className="scroll-thin flex grow flex-col gap-4 overflow-y-auto px-4 pb-4">
         <div className="rounded-2xl bg-card px-3.5 py-3">
           <div className="truncate text-[13px] font-semibold">
-            {entry.issue ? (issue?.subject ?? `#${entry.issue.id}`) : 'Без задачі'}
+            {entry.issue ? (issue?.subject ?? `#${entry.issue.id}`) : tr('Без задачі')}
           </div>
           <div className="mt-0.5 flex items-center gap-1.5 text-[12px] text-muted">
             {issue && <StatusBadge name={issue.status.name} />}
@@ -129,7 +131,7 @@ export default function EntryEdit({ ctx, entry }: { ctx: PopupCtx; entry: TimeEn
         <HoursPicker hours={hours} onChange={setHours} step={s.form.step} quick={quick}>
           {tooMuch && (
             <div className="anim-expand rounded-xl bg-warn-bg px-3 py-1.5 text-[12px] text-warn">
-              Максимум {formatHours(s.rules.maxPerEntry)} год за запис — решту залогуй окремим записом
+              {tr('Максимум {0} год за запис — решту залогуй окремим записом', formatHours(s.rules.maxPerEntry))}
             </div>
           )}
         </HoursPicker>
@@ -139,7 +141,7 @@ export default function EntryEdit({ ctx, entry }: { ctx: PopupCtx; entry: TimeEn
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-[12px] text-muted">
           <DayChips open={open} day={day} today={today} onPick={setDay} />
           <select
-            aria-label="Активність"
+            aria-label={tr('Активність')}
             value={String(activityId)}
             onChange={(e) => setActivityId(Number(e.target.value))}
             className="h-7 max-w-[150px] rounded-full border-0 bg-transparent px-2 text-[12px] font-semibold text-muted hover:bg-hover cursor-pointer"
@@ -152,13 +154,13 @@ export default function EntryEdit({ ctx, entry }: { ctx: PopupCtx; entry: TimeEn
       </div>
       <Footer>
         <Button variant="danger" disabled={busy !== null} onClick={() => void remove()}>
-          {busy === 'delete' ? <Spinner size={14} /> : null}Видалити
+          {busy === 'delete' ? <Spinner size={14} /> : null}{tr('Видалити')}
         </Button>
         <span className="grow text-right text-[13px] text-muted">
-          {dayLabel(day, today)} стане <b className={cx(dayTotal > s.normHours ? 'text-warn' : 'text-fg')}>{formatHours(dayTotal)}</b> / {formatHours(s.normHours)}
+          {trx('{0} стане', dayLabel(day, today))}{' '}<b className={cx(dayTotal > s.normHours ? 'text-warn' : 'text-fg')}>{formatHours(dayTotal)}</b> / {formatHours(s.normHours)}
         </span>
         <Button variant="primary" disabled={!canSave} onClick={() => void save()}>
-          {busy === 'save' ? <Spinner size={14} /> : null}Зберегти
+          {busy === 'save' ? <Spinner size={14} /> : null}{tr('Зберегти')}
         </Button>
       </Footer>
     </>

@@ -11,6 +11,7 @@ import { dueNotifications, statsConfig } from '../lib/notifications';
 import { isConfigured, type Settings } from '../lib/settings';
 import { hoursByDay, streak } from '../lib/stats';
 import { loadMeta, loadOkMarks, loadSettings, markNotified, updateMeta, wasNotified } from '../lib/storage';
+import { tr } from '../lib/i18n';
 
 const ALARM_REFRESH = 'refresh';
 const ALARM_CHECK = 'check';
@@ -113,7 +114,7 @@ async function clearBadge(title = 'Redmine Time Stats'): Promise<void> {
 
 async function doRefresh(force: boolean, settings?: Settings): Promise<void> {
   const s = await (settings ? Promise.resolve(settings) : loadSettings());
-  if (!isConfigured(s)) return clearBadge('Redmine Time Stats — потрібне налаштування');
+  if (!isConfigured(s)) return clearBadge(tr('Redmine Time Stats — потрібне налаштування'));
   try {
     const now = new Date();
     const today = todayISO(now);
@@ -149,6 +150,6 @@ async function doRefresh(force: boolean, settings?: Settings): Promise<void> {
     const st = streak(byDay, today, cfg, ok);
     if (st > meta.bestStreak) await updateMeta({ bestStreak: st });
   } catch (e) {
-    await clearBadge(`Redmine Time Stats — ${e instanceof Error ? e.message : 'помилка'}`);
+    await clearBadge(`Redmine Time Stats — ${e instanceof Error ? e.message : tr('помилка')}`);
   }
 }

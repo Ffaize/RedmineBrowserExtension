@@ -12,7 +12,7 @@ import { WeekCard } from '../../components/WeekCard';
 import { Button, IconButton, Segmented, Spinner, cx } from '../../components/ui';
 import { entriesToCsv } from '../../lib/csv';
 import { getEntries, getIssuesByIds, getRecentEntries, getVersions } from '../../lib/data';
-import { eachDay, formatDM, formatDMY, isWorkday, minDate, todayISO, weekdayIndex, weekdayShort, type ISODate } from '../../lib/dates';
+import { eachDay, formatDM, formatDMY, isWorkday, minDate, todayISO, weekdayIndex, weekdayLabels, weekdayShort, type ISODate } from '../../lib/dates';
 import { formatHours, formatSigned } from '../../lib/format';
 import { statsConfig } from '../../lib/notifications';
 import { isConfigured } from '../../lib/settings';
@@ -22,6 +22,8 @@ import {
 } from '../../lib/stats';
 import { loadMeta } from '../../lib/storage';
 import { periodFor, shiftAnchor, type PeriodKind } from './period';
+import { tr } from '../../lib/i18n';
+import { trx } from '../../components/trx';
 
 ChartJS.register(
   BarController, BarElement, LineController, LineElement, PointElement, CategoryScale, LinearScale,
@@ -126,34 +128,34 @@ export default function App(): ReactElement {
     <div className="mx-auto flex max-w-[1280px] flex-col gap-5 px-8 py-7">
       {/* Шапка */}
       <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-[22px] font-semibold tracking-[-0.01em]">Дашборд</h1>
+        <h1 className="text-[22px] font-semibold tracking-[-0.01em]">{tr('Дашборд')}</h1>
         <span className="rounded-full bg-chip px-2.5 py-1 text-[12px] font-semibold text-muted">
           {ctx.version ? `${ctx.version.name} · ` : ''}S{ctx.sprint.number} · {ctx.workdayIndex}/{ctx.workdayTotal}
         </span>
         <span className="grow" />
         {loading && <Spinner size={14} />}
-        <Button size="sm" onClick={() => void load(true)}><Refresh size={14} />Оновити</Button>
+        <Button size="sm" onClick={() => void load(true)}><Refresh size={14} />{tr('Оновити')}</Button>
         <Button size="sm" disabled={!filtered.length} onClick={downloadCsv}><Download size={14} />CSV</Button>
       </div>
 
       {/* Період */}
       <div className="flex flex-wrap items-center gap-3">
         <Segmented value={kind} onChange={(k) => { setKind(k); setAnchor(today); }} options={[
-          { value: 'week', label: 'Тиждень' }, { value: 'sprint', label: 'Спринт' }, { value: 'version', label: 'Версія' },
-          { value: 'month', label: 'Місяць' }, { value: 'range', label: 'Діапазон' },
+          { value: 'week', label: tr('Тиждень') }, { value: 'sprint', label: tr('Спринт') }, { value: 'version', label: tr('Версія') },
+          { value: 'month', label: tr('Місяць') }, { value: 'range', label: tr('Діапазон') },
         ]} />
         {kind !== 'range' ? (
           <div className="flex items-center gap-1">
-            <IconButton label="Назад" onClick={() => setAnchor(shiftAnchor(kind, anchor, -1, period))}><ChevronLeft /></IconButton>
+            <IconButton label={tr('Назад')} onClick={() => setAnchor(shiftAnchor(kind, anchor, -1, period))}><ChevronLeft /></IconButton>
             <span className="min-w-[220px] text-center font-semibold">{period.title}</span>
-            <IconButton label="Вперед" disabled={period.to >= today} className="disabled:opacity-30" onClick={() => setAnchor(shiftAnchor(kind, anchor, 1, period))}><ChevronRight /></IconButton>
+            <IconButton label={tr('Вперед')} disabled={period.to >= today} className="disabled:opacity-30" onClick={() => setAnchor(shiftAnchor(kind, anchor, 1, period))}><ChevronRight /></IconButton>
           </div>
         ) : (
           <div className="flex items-center gap-2 text-[13px]">
-            <input type="date" aria-label="Від" value={custom.from} max={custom.to} onChange={(e) => e.target.value && setCustom({ ...custom, from: e.target.value })}
+            <input type="date" aria-label={tr('Від')} value={custom.from} max={custom.to} onChange={(e) => e.target.value && setCustom({ ...custom, from: e.target.value })}
               className="h-8 rounded-lg border-0 bg-input px-2" />
             –
-            <input type="date" aria-label="До" value={custom.to} min={custom.from} onChange={(e) => e.target.value && setCustom({ ...custom, to: e.target.value })}
+            <input type="date" aria-label={tr('До')} value={custom.to} min={custom.from} onChange={(e) => e.target.value && setCustom({ ...custom, to: e.target.value })}
               className="h-8 rounded-lg border-0 bg-input px-2" />
           </div>
         )}
@@ -162,8 +164,8 @@ export default function App(): ReactElement {
       {/* Фільтр проєктів */}
       {allProjects.length > 1 && (
         <div className="flex flex-wrap items-center gap-1.5 text-[13px]">
-          <span className="mr-1 text-muted">Проєкти:</span>
-          <Chip on={projects.size === 0} onClick={() => setProjects(new Set())}>Усі</Chip>
+          <span className="mr-1 text-muted">{tr('Проєкти:')}</span>
+          <Chip on={projects.size === 0} onClick={() => setProjects(new Set())}>{tr('Усі')}</Chip>
           {allProjects.map((p) => (
             <Chip key={p.key} on={projects.has(p.key)} onClick={() => {
               const next = new Set(projects);
@@ -183,42 +185,42 @@ export default function App(): ReactElement {
         <>
           {/* KPI */}
           <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-            <Kpi label="Всього" value={`${formatHours(kpi.total)} год`} />
-            <Kpi label="Норма до сьогодні" value={`${formatHours(kpi.norm)} год`} />
-            <Kpi label="Різниця" value={`${formatSigned(kpi.diff)} год`} tone={kpi.diff < 0 ? 'bad' : 'good'} />
-            <Kpi label="Середнє за роб. день" value={`${formatHours(kpi.avgPerWorkday)} год`} />
-            <Kpi label="Днів без логів" value={String(kpi.daysWithoutLogs)} tone={kpi.daysWithoutLogs > 0 ? 'bad' : undefined} />
-            <Kpi label="Стрік" value={`🔥 ${kpi.streak}`} sub={`рекорд ${Math.max(best, kpi.streak)} · у періоді ${kpi.bestStreak}`} />
+            <Kpi label={tr('Всього')} value={tr('{0} год', formatHours(kpi.total))} />
+            <Kpi label={tr('Норма до сьогодні')} value={tr('{0} год', formatHours(kpi.norm))} />
+            <Kpi label={tr('Різниця')} value={tr('{0} год', formatSigned(kpi.diff))} tone={kpi.diff < 0 ? 'bad' : 'good'} />
+            <Kpi label={tr('Середнє за роб. день')} value={tr('{0} год', formatHours(kpi.avgPerWorkday))} />
+            <Kpi label={tr('Днів без логів')} value={String(kpi.daysWithoutLogs)} tone={kpi.daysWithoutLogs > 0 ? 'bad' : undefined} />
+            <Kpi label={tr('Стрік')} value={`🔥 ${kpi.streak}`} sub={tr('рекорд {0} · у періоді {1}', Math.max(best, kpi.streak), kpi.bestStreak)} />
           </div>
 
           {filtered.length === 0 ? (
-            <div className="flex justify-center rounded-2xl bg-card py-6"><EmptyState icon={<Calendar size={20} />} title="За цей період записів немає" text="Обери інший період або зніми фільтр проєктів." /></div>
+            <div className="flex justify-center rounded-2xl bg-card py-6"><EmptyState icon={<Calendar size={20} />} title={tr('За цей період записів немає')} text={tr('Обери інший період або зніми фільтр проєктів.')} /></div>
           ) : (
             <>
               <div className="grid gap-4 lg:grid-cols-[1.6fr_1fr]">
-                <Panel title="Години по днях">
+                <Panel title={tr('Години по днях')}>
                   <DaysChart entries={filtered} from={period.from} to={minDate(period.to, today)} norm={s.normHours} workdays={s.workdays} />
                 </Panel>
-                <Panel title="Календар">
+                <Panel title={tr('Календар')}>
                   <Heatmap entries={filtered} from={period.from} to={period.to} today={today} cfg={cfg} ok={okMarks} />
                 </Panel>
               </div>
 
               <div className="grid gap-4 lg:grid-cols-2">
-                <Panel title="Проєкти"><Donut rows={byProject(filtered)} /></Panel>
-                <Panel title="Активності"><Donut rows={byActivity(filtered)} /></Panel>
+                <Panel title={tr('Проєкти')}><Donut rows={byProject(filtered)} /></Panel>
+                <Panel title={tr('Активності')}><Donut rows={byActivity(filtered)} /></Panel>
               </div>
 
               <div className="grid gap-4 lg:grid-cols-[1fr_1.3fr]">
                 <div className="flex flex-col gap-3">
-                  <div className="text-[13px] font-semibold text-muted">Тижні</div>
+                  <div className="text-[13px] font-semibold text-muted">{tr('Тижні')}</div>
                   {rangeWeeks(filtered, period.from, period.to, today, cfg, okMarks, new Date()).map((w) => (
                     <WeekCard key={w.from} week={w} today={today} issueTitles={titles} />
                   ))}
                 </div>
                 <div className="flex flex-col gap-4">
-                  <Panel title="Топ задач"><TopIssues rows={byIssue(filtered)} titles={titles} baseUrl={s.url} /></Panel>
-                  <Panel title={`Записи (${filtered.length})`}><EntriesTable entries={filtered} titles={titles} baseUrl={s.url} /></Panel>
+                  <Panel title={tr('Топ задач')}><TopIssues rows={byIssue(filtered)} titles={titles} baseUrl={s.url} /></Panel>
+                  <Panel title={tr('Записи ({0})', filtered.length)}><EntriesTable entries={filtered} titles={titles} baseUrl={s.url} /></Panel>
                 </div>
               </div>
             </>
@@ -282,11 +284,11 @@ function DaysChart({ entries, from, to, norm, workdays }: {
     labels: days.map((d) => `${weekdayShort(d)} ${formatDM(d)}`),
     datasets: [
       {
-        type: 'line', label: 'Норма', data: days.map((d) => (isWorkday(d, workdays) ? norm : 0)),
+        type: 'line', label: tr('Норма'), data: days.map((d) => (isWorkday(d, workdays) ? norm : 0)),
         borderColor: '#f0b66e', borderDash: [5, 5], borderWidth: 1.5, pointRadius: 0, stepped: 'middle',
       },
       {
-        type: 'bar', label: 'Години', data: days.map((d) => by.get(d) ?? 0), borderRadius: 8, borderSkipped: false, maxBarThickness: 28,
+        type: 'bar', label: tr('Години'), data: days.map((d) => by.get(d) ?? 0), borderRadius: 8, borderSkipped: false, maxBarThickness: 28,
         backgroundColor: days.map((d) => (isWorkday(d, workdays) ? '#7d93f2' : 'rgba(138,143,156,0.35)')),
       },
     ],
@@ -296,7 +298,7 @@ function DaysChart({ entries, from, to, norm, workdays }: {
     maintainAspectRatio: false,
     plugins: {
       legend: { display: false },
-      tooltip: { callbacks: { label: (c) => `${c.dataset.label ?? ''}: ${formatHours(Number(c.raw))} год` } },
+      tooltip: { callbacks: { label: (c) => tr('{0}: {1} год', c.dataset.label ?? '', formatHours(Number(c.raw))) } },
     },
     scales: {
       x: { grid: { display: false }, ticks: { color: MUTED, maxRotation: 0, autoSkip: true } },
@@ -316,13 +318,13 @@ function Heatmap({ entries, from, to, today, cfg, ok }: {
   return (
     <div className="flex flex-col gap-3">
       <div className="grid grid-cols-7 gap-1.5 text-center text-[11px] text-muted">
-        {['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Нд'].map((l) => <span key={l}>{l}</span>)}
+        {weekdayLabels().map((l) => <span key={l}>{l}</span>)}
         {cells.map((d, i) => {
           if (!d) return <span key={`e${i}`} />;
           const h = by.get(d) ?? 0;
           const lvl = heatLevel(d, h, today, cfg, ok);
           return (
-            <span key={d} title={`${formatDMY(d)}: ${formatHours(h)} год${ok[d] ? ` · ${ok[d]?.reason}` : ''}`}
+            <span key={d} title={tr('{0}: {1} год{2}', formatDMY(d), formatHours(h), ok[d] ? ` · ${ok[d]?.reason}` : '')}
               className={cx('flex aspect-square items-center justify-center rounded-md text-[11px] font-semibold', lvl === 'future' && 'ring-1 ring-line', ['zero', 'low', 'full', 'ok'].includes(lvl) ? 'text-black/65' : 'text-muted')}
               style={{ background: HEAT[lvl] }}>
               {Number(d.slice(8, 10))}
@@ -331,7 +333,7 @@ function Heatmap({ entries, from, to, today, cfg, ok }: {
         })}
       </div>
       <div className="flex flex-wrap gap-3 text-[11px] text-muted">
-        {([['zero', '0 год'], ['low', 'менше норми'], ['full', 'норма'], ['ok', '«Це норм»']] as const).map(([k, l]) => (
+        {([['zero', tr('0 год')], ['low', tr('менше норми')], ['full', tr('норма')], ['ok', tr('«Це норм»')]] as const).map(([k, l]) => (
           <span key={k} className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm" style={{ background: HEAT[k] }} />{l}</span>
         ))}
       </div>
@@ -348,7 +350,7 @@ function Donut({ rows }: { rows: GroupRow[] }): ReactElement {
   return (
     <div className="flex items-center gap-5">
       <div className="h-[170px] w-[170px] shrink-0">
-        <Doughnut data={data} options={{ cutout: '72%', plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => `${c.label}: ${formatHours(Number(c.raw))} год` } } } }} />
+        <Doughnut data={data} options={{ cutout: '72%', plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => tr('{0}: {1} год', c.label, formatHours(Number(c.raw))) } } } }} />
       </div>
       <div className="flex min-w-0 grow flex-col gap-1.5 text-[13px]">
         {rows.slice(0, 8).map((r, i) => (
@@ -384,7 +386,7 @@ function TopIssues({ rows, titles, baseUrl }: { rows: GroupRow[]; titles: Map<nu
       ))}
       {none && (
         <div className="flex items-center gap-3 border-t border-line pt-2 text-[13px] text-muted">
-          <span className="grow">Без задачі ({none.count} зап.)</span>
+          <span className="grow">{trx('Без задачі ({0} зап.)', none.count)}</span>
           <b className="w-12 text-right tabular-nums text-fg">{formatHours(none.hours)}</b>
         </div>
       )}
@@ -407,11 +409,11 @@ function EntriesTable({ entries, titles, baseUrl }: { entries: TimeEntry[]; titl
       <table className="w-full text-left text-[13px]">
         <thead className="text-[12px] text-muted">
           <tr className="border-b border-line">
-            <th className="py-2 pr-3 font-normal">{head('date', 'Дата')}</th>
-            <th className="py-2 pr-3 text-right font-normal">{head('hours', 'Год')}</th>
-            <th className="py-2 pr-3 font-semibold">Задача</th>
-            <th className="py-2 pr-3 font-semibold">Активність</th>
-            <th className="py-2 font-semibold">Коментар</th>
+            <th className="py-2 pr-3 font-normal">{head('date', tr('Дата'))}</th>
+            <th className="py-2 pr-3 text-right font-normal">{head('hours', tr('Год'))}</th>
+            <th className="py-2 pr-3 font-semibold">{tr('Задача')}</th>
+            <th className="py-2 pr-3 font-semibold">{tr('Активність')}</th>
+            <th className="py-2 font-semibold">{tr('Коментар')}</th>
           </tr>
         </thead>
         <tbody>
@@ -424,7 +426,7 @@ function EntriesTable({ entries, titles, baseUrl }: { entries: TimeEntry[]; titl
                   <a href={`${baseUrl}/issues/${e.issue.id}`} target="_blank" rel="noreferrer" className="block truncate hover:text-accent">
                     #{e.issue.id} {titles.get(e.issue.id) ?? ''}
                   </a>
-                ) : <span className="text-muted">Без задачі · {e.project.name}</span>}
+                ) : <span className="text-muted">{trx('Без задачі · {0}', e.project.name)}</span>}
               </td>
               <td className="whitespace-nowrap py-2 pr-3 text-muted">{e.activity.name}</td>
               <td className="max-w-[280px] truncate py-2 text-muted" title={e.comments}>{e.comments}</td>
@@ -433,7 +435,7 @@ function EntriesTable({ entries, titles, baseUrl }: { entries: TimeEntry[]; titl
         </tbody>
       </table>
       {sorted.length > limit && (
-        <Button size="sm" variant="ghost" className="mt-2" onClick={() => setLimit(limit + 100)}>Показати ще ({sorted.length - limit})</Button>
+        <Button size="sm" variant="ghost" className="mt-2" onClick={() => setLimit(limit + 100)}>{trx('Показати ще ({0})', sorted.length - limit)}</Button>
       )}
     </div>
   );

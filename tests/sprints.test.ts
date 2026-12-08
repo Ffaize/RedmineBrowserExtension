@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  DEFAULT_SCHEDULE, DEFAULT_VERSION_RULE, ruleVersions, releaseDate, sprintContext, sprintFor, stageFor, versionFor,
+  DEFAULT_SCHEDULE, DEFAULT_VERSION_RULE, ruleVersions, releaseDate, sprintContext, sprintFor, stageFor, nextVersionName, versionFor,
   versionsFromRedmine, workdayIndexInSprint, type VersionDef,
 } from '../lib/sprints';
 import { WORKDAYS } from './helpers';
@@ -42,6 +42,32 @@ describe('sprints', () => {
     const ctx = sprintContext('2026-12-02', S, DEFAULT_VERSIONS, WORKDAYS);
     expect(ctx.version?.name).toBe('3.9.96');
     expect(ctx.release).toBe('2026-12-22');
+  });
+
+  it('після останньої версії — наступні по 3 спринти автоматично', () => {
+    expect(versionFor(110, DEFAULT_VERSIONS)).toEqual({ name: '3.9.98', firstSprint: 108, lastSprint: 110 });
+    expect(versionFor(111, DEFAULT_VERSIONS)).toEqual({ name: '3.9.99', firstSprint: 111, lastSprint: 113 });
+    expect(versionFor(114, DEFAULT_VERSIONS)?.name).toBe('3.9.100');
+    // реліз 3.9.98 — наступний день після S110; контекст бачить версію і стадію
+    const ctx = sprintContext('2027-03-10', S, DEFAULT_VERSIONS, WORKDAYS); // S110: 02.03–15.03
+    expect(ctx).toMatchObject({ version: { name: '3.9.98' }, stage: 'stabilization', release: '2027-03-16' });
+    // ручні версії не в порядку — продовжуємо від тієї, що закінчується найпізніше
+    const unsorted: VersionDef[] = [
+      { name: '4.1', firstSprint: 108, lastSprint: 109 },
+      { name: '4.0', firstSprint: 105, lastSprint: 107 },
+    ];
+    expect(versionFor(110, unsorted)).toEqual({ name: '4.2', firstSprint: 110, lastSprint: 112 });
+    // прогалини між заданими версіями не заповнюються
+    expect(versionFor(103, [{ name: '1', firstSprint: 100, lastSprint: 101 }, { name: '2', firstSprint: 104, lastSprint: 106 }])).toBeUndefined();
+    // назва без числа в кінці — продовжити неможливо
+    expect(versionFor(110, [{ name: 'Зима', firstSprint: 105, lastSprint: 107 }])).toBeUndefined();
+  });
+
+  it('назва наступної версії', () => {
+    expect(nextVersionName('3.9.97')).toBe('3.9.98');
+    expect(nextVersionName('3.9.99')).toBe('3.9.100');
+    expect(nextVersionName('v2.09', 2)).toBe('v2.11');
+    expect(nextVersionName('beta')).toBeUndefined();
   });
 
   it('версії з Redmine за due_date', () => {

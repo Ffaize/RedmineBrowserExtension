@@ -19,6 +19,8 @@ import { updateMeta } from '../../lib/storage';
 import { splitByAssignee } from '../../lib/taskActions';
 import { Footer, ScreenHeader, TeamSection } from './parts';
 import type { PopupCtx } from './types';
+import { tr } from '../../lib/i18n';
+import { trx } from '../../components/trx';
 
 /* ---------------- Крок 1: на що логуємо ---------------- */
 
@@ -101,7 +103,7 @@ export function LogPick({ ctx, date }: { ctx: PopupCtx; date?: string }): ReactE
 
   return (
     <>
-      <ScreenHeader title="На що логуємо?" sub={date && date !== today ? `на ${formatDayShort(date)}` : undefined} onBack={ctx.go.overview} />
+      <ScreenHeader title={tr('На що логуємо?')} sub={date && date !== today ? tr('на {0}', formatDayShort(date)) : undefined} onBack={ctx.go.overview} />
       <div className="px-4 pb-2">
         <label className="flex h-11 items-center gap-2 rounded-xl bg-input px-3.5 ring-accent/20 transition-shadow duration-200 focus-within:ring-4">
           <Search size={17} className="text-muted" />
@@ -109,8 +111,8 @@ export function LogPick({ ctx, date }: { ctx: PopupCtx; date?: string }): ReactE
             ref={inputRef}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Назва задачі або номер"
-            aria-label="Пошук задачі"
+            placeholder={tr('Назва задачі або номер')}
+            aria-label={tr('Пошук задачі')}
             className="h-full grow border-0 bg-transparent outline-none placeholder:text-muted/70"
           />
           {searching && <Spinner size={14} />}
@@ -118,48 +120,48 @@ export function LogPick({ ctx, date }: { ctx: PopupCtx; date?: string }): ReactE
       </div>
       <div className="scroll-thin flex grow flex-col gap-3 overflow-x-hidden overflow-y-auto px-4 pb-4">
         {found !== null ? (
-          <Group title="Знайдено">
-            {found.length === 0 && !searching && <EmptyState icon={<Search size={18} />} title="Нічого не знайдено" text="Спробуй номер задачі або інше слово з назви." className="py-4" />}
+          <Group title={tr('Знайдено')}>
+            {found.length === 0 && !searching && <EmptyState icon={<Search size={18} />} title={tr('Нічого не знайдено')} text={tr('Спробуй номер задачі або інше слово з назви.')} className="py-4" />}
             {found.map((i) => row(i, todayHours.get(i.id)))}
           </Group>
         ) : (
           <>
             {pinnedIssues.length > 0 && (
-              <Group title="Закріплені">
+              <Group title={tr('Закріплені')}>
                 {pinnedIssues.map((i) => row(i, todayHours.get(i.id)))}
               </Group>
             )}
             {loggedToday.length > 0 && (
-              <Group title="Вже логував сьогодні">
+              <Group title={tr('Вже логував сьогодні')}>
                 {loggedToday.map((i) => row(i, todayHours.get(i.id)))}
               </Group>
             )}
             {gitlabList.length > 0 && (
-              <Group title="З GitLab сьогодні">
+              <Group title={tr('З GitLab сьогодні')}>
                 {gitlabList.slice(0, 8).map((i) => row(i))}
               </Group>
             )}
             {updated === null ? (
               <div className="flex justify-center py-4"><Spinner /></div>
             ) : updatedList.length > 0 && (
-              <Group title="Оновлені сьогодні">
+              <Group title={tr('Оновлені сьогодні')}>
                 {updatedList.slice(0, 8).map((i) => row(i))}
               </Group>
             )}
             {teamList.length > 0 && (
-              <TeamSection count={teamList.length} title="Оновлені сьогодні · на команду">
+              <TeamSection count={teamList.length} title={tr('Оновлені сьогодні · на команду')}>
                 <Group title="">
                   {teamList.slice(0, 8).map((i) => row(i))}
                 </Group>
               </TeamSection>
             )}
             {recentList.length > 0 && (
-              <Group title="Нещодавні">
+              <Group title={tr('Нещодавні')}>
                 {recentList.slice(0, 10).map((i) => row(i))}
               </Group>
             )}
             {updated !== null && pinnedIssues.length + loggedToday.length + gitlabList.length + updatedList.length + teamList.length + recentList.length === 0 && (
-              <div className="py-6 text-center text-[13px] text-muted">Знайди задачу за назвою або номером</div>
+              <div className="py-6 text-center text-[13px] text-muted">{tr('Знайди задачу за назвою або номером')}</div>
             )}
           </>
         )}
@@ -190,7 +192,7 @@ function IssueRow({ issue, hours, onClick, pinned, onPin }: {
             <span className="truncate">#{issue.id} · {issue.project.name}</span>
           </div>
         </div>
-        {hours !== undefined && <span className="shrink-0 rounded-full bg-accent-bg px-2 py-0.5 text-[12px] font-semibold text-accent">{formatHours(hours)} год</span>}
+        {hours !== undefined && <span className="shrink-0 rounded-full bg-accent-bg px-2 py-0.5 text-[12px] font-semibold text-accent">{trx('{0} год', formatHours(hours))}</span>}
       </button>
       <PinButton id={issue.id} pinned={pinned} onToggle={onPin} />
     </div>
@@ -249,7 +251,7 @@ export function LogDetails({ ctx, issue, date, from }: { ctx: PopupCtx; issue: I
       if (from === 'tasks') ctx.go.tasks();
       else ctx.go.overview();
       toast({
-        text: `Залоговано ${formatHours(hours)} год на #${issue.id}`,
+        text: tr('Залоговано {0} год на #{1}', formatHours(hours), issue.id),
         duration: s.form.undoSeconds * 1000,
         undo: async () => {
           await deleteEntries(s, created.map((c) => c.id));
@@ -265,14 +267,14 @@ export function LogDetails({ ctx, issue, date, from }: { ctx: PopupCtx; issue: I
 
   return (
     <>
-      <ScreenHeader title="Скільки і що робив?" onBack={back} />
+      <ScreenHeader title={tr('Скільки і що робив?')} onBack={back} />
       <div className="scroll-thin flex grow flex-col gap-4 overflow-y-auto px-4 pb-4">
         <div className="group/pin flex items-center rounded-2xl bg-card pr-2 hover:bg-hover">
-          <button type="button" onClick={() => ctx.go.pick(date)} className="min-w-0 grow px-3.5 py-3 text-left cursor-pointer" title="Змінити задачу">
+          <button type="button" onClick={() => ctx.go.pick(date)} className="min-w-0 grow px-3.5 py-3 text-left cursor-pointer" title={tr('Змінити задачу')}>
             <div className="truncate text-[13px] font-semibold">{issue.subject}</div>
             <div className="mt-0.5 flex items-center gap-1.5 text-[12px] text-muted">
               <StatusBadge name={issue.status.name} />
-              <span className="truncate">#{issue.id} · {issue.project.name} · змінити</span>
+              <span className="truncate">{trx('#{0} · {1} · змінити', issue.id, issue.project.name)}</span>
             </div>
           </button>
           <PinButton id={issue.id} pinned={new Set(pinned).has(issue.id)} onToggle={togglePin} />
@@ -280,9 +282,7 @@ export function LogDetails({ ctx, issue, date, from }: { ctx: PopupCtx; issue: I
 
         <HoursPicker hours={hours} onChange={setHours} step={s.form.step} quick={quick}>
           {parts.length > 1 && (
-            <div className="anim-expand rounded-xl bg-warn-bg px-3 py-1.5 text-[12px] text-warn">
-              Максимум {formatHours(s.rules.maxPerEntry)} год за запис — збережу як {parts.map(formatHours).join(' + ')}
-            </div>
+            <div className="anim-expand rounded-xl bg-warn-bg px-3 py-1.5 text-[12px] text-warn">{trx('Максимум {0} год за запис — збережу як {1}', formatHours(s.rules.maxPerEntry), parts.map(formatHours).join(' + '))}</div>
           )}
         </HoursPicker>
 
@@ -292,7 +292,7 @@ export function LogDetails({ ctx, issue, date, from }: { ctx: PopupCtx; issue: I
           <DayChips open={open} day={day} today={today} onPick={setDay} />
           {activities.length > 0 && (
             <select
-              aria-label="Активність"
+              aria-label={tr('Активність')}
               value={String(activityId) /* список показується лише після вибору активності за замовчуванням */}
               onChange={(e) => setActivityId(Number(e.target.value))}
               className="h-7 max-w-[150px] rounded-full border-0 bg-transparent px-2 text-[12px] font-semibold text-muted hover:bg-hover cursor-pointer"
@@ -306,11 +306,10 @@ export function LogDetails({ ctx, issue, date, from }: { ctx: PopupCtx; issue: I
       </div>
       <Footer>
         <span className="grow text-[13px] text-muted">
-          {dayLabel(day, today)} стане <b className={cx(dayTotal > s.normHours ? 'text-warn' : 'text-fg')}>{formatHours(dayTotal)}</b> / {formatHours(s.normHours)}
+          {trx('{0} стане', dayLabel(day, today))}{' '}<b className={cx(dayTotal > s.normHours ? 'text-warn' : 'text-fg')}>{formatHours(dayTotal)}</b> / {formatHours(s.normHours)}
         </span>
         <Button variant="primary" disabled={!canSave} onClick={() => void save()}>
-          {saving ? <Spinner size={14} /> : null}Зберегти
-        </Button>
+          {saving ? <Spinner size={14} /> : null}{tr('Зберегти')}</Button>
       </Footer>
     </>
   );
@@ -320,7 +319,7 @@ export function LogDetails({ ctx, issue, date, from }: { ctx: PopupCtx; issue: I
 
 /** «Сьогодні» / «Вчора» / «пн 30.11» */
 export function dayLabel(d: string, today: string): string {
-  return d === today ? 'Сьогодні' : d === addDays(today, -1) ? 'Вчора' : formatDayShort(d);
+  return d === today ? tr('Сьогодні') : d === addDays(today, -1) ? tr('Вчора') : formatDayShort(d);
 }
 
 /** 4 швидкі значення годин: свої з налаштувань або найчастіші (мінімум 2, інакше стандартні). */
@@ -345,12 +344,12 @@ export function HoursPicker({ hours, onChange, step, quick, children }: {
   return (
     <div className="flex flex-col items-center gap-3">
       <div className="flex items-center gap-4">
-        <RoundBtn label="Менше" onClick={() => set(hours - step)}><Minus size={20} /></RoundBtn>
+        <RoundBtn label={tr('Менше')} onClick={() => set(hours - step)}><Minus size={20} /></RoundBtn>
         <div className="flex items-baseline gap-1">
           <input
             value={text}
             inputMode="decimal"
-            aria-label="Години"
+            aria-label={tr('Години')}
             onChange={(e) => {
               setText(e.target.value);
               const n = Number(e.target.value.replace(',', '.'));
@@ -359,9 +358,9 @@ export function HoursPicker({ hours, onChange, step, quick, children }: {
             onBlur={() => setText(formatHours(hours))}
             className="w-[92px] border-0 bg-transparent text-center text-[44px] font-bold leading-none tabular-nums outline-none"
           />
-          <span className="text-[15px] text-muted">год</span>
+          <span className="text-[15px] text-muted">{tr('год')}</span>
         </div>
-        <RoundBtn label="Більше" onClick={() => set(hours + step)}><Plus size={20} /></RoundBtn>
+        <RoundBtn label={tr('Більше')} onClick={() => set(hours + step)}><Plus size={20} /></RoundBtn>
       </div>
       <div className="flex gap-1.5">
         {quick.map((h) => (
@@ -382,12 +381,12 @@ export function HoursPicker({ hours, onChange, step, quick, children }: {
 export function CommentField({ value, onChange, onSubmit }: { value: string; onChange: (v: string) => void; onSubmit: () => void }): ReactElement {
   return (
     <label className="flex flex-col gap-1.5">
-      <span className="text-[13px] font-semibold">Що робив?</span>
+      <span className="text-[13px] font-semibold">{tr('Що робив?')}</span>
       <textarea
         value={value}
         onChange={(e) => onChange(e.target.value)}
         rows={3}
-        placeholder="Коротко про роботу"
+        placeholder={tr('Коротко про роботу')}
         className="resize-none rounded-2xl border-0 bg-card px-3.5 py-3 text-[13px] outline-none ring-1 ring-line transition-shadow duration-200 placeholder:text-muted/70 focus:ring-4 focus:ring-accent/20"
         onKeyDown={(e) => {
           if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) onSubmit();
@@ -400,7 +399,7 @@ export function CommentField({ value, onChange, onSubmit }: { value: string; onC
 /** Вибір дати серед відкритих днів. */
 export function DayChips({ open, day, today, onPick }: { open: string[]; day: string; today: string; onPick: (d: string) => void }): ReactElement {
   return (
-    <div className="flex gap-1" role="radiogroup" aria-label="Дата">
+    <div className="flex gap-1" role="radiogroup" aria-label={tr('Дата')}>
       {open.map((d) => (
         <button
           key={d} type="button" role="radio" aria-checked={day === d} onClick={() => onPick(d)}

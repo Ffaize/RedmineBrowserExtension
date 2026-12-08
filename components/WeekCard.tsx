@@ -6,6 +6,8 @@ import { formatHours } from '../lib/format';
 import type { DaySummary, WeekSummary } from '../lib/stats';
 import { Check, Copy, Lock, Plus } from './icons';
 import { cx } from './ui';
+import { tr } from '../lib/i18n';
+import { trx } from './trx';
 
 interface Tip {
   entry: TimeEntry;
@@ -55,8 +57,7 @@ export function WeekCard({
         <span className="font-semibold">{formatDM(week.from)} – {formatDM(week.to)}</span>
         <span className="grow" />
         <span className="text-muted">
-          <b className="text-fg">{formatHours(week.total)}</b> / {formatHours(week.norm)} год
-        </span>
+          <b className="text-fg">{formatHours(week.total)}</b>{' '}{trx('/ {0} год', formatHours(week.norm))}</span>
       </div>
       <div className="flex flex-col gap-1">
         {week.days.map((d) => (
@@ -93,10 +94,10 @@ function DayRow({
     <div
       className={cx('group flex h-7 items-center gap-2.5 rounded-lg px-1.5 -mx-1.5 transition-colors duration-200', onClick && 'cursor-pointer hover:bg-hover')}
       onClick={onClick}
-      title={onClick ? (rest ? 'Вихідний · можна залогувати' : 'Залогувати на цей день') : rest ? 'Вихідний' : undefined}
+      title={onClick ? (rest ? tr('Вихідний · можна залогувати') : tr('Залогувати на цей день')) : rest ? tr('Вихідний') : undefined}
     >
       <span className={cx('w-[54px] shrink-0 text-[12px]', isToday ? 'font-semibold text-fg' : 'text-muted', !day.workday && 'opacity-70')}>
-        {isToday ? 'сьогодні' : formatDayShort(day.date)}
+        {isToday ? tr('сьогодні') : formatDayShort(day.date)}
       </span>
       <span className={cx('w-8 shrink-0 text-right text-[13px] font-semibold tabular-nums', rest ? 'text-muted opacity-60' : zero && !isToday ? 'text-bad' : 'text-fg')}>
         {rest ? '—' : formatHours(day.hours)}
@@ -125,7 +126,7 @@ function DayRow({
                 {...(onEntry ? {
                   role: 'button',
                   tabIndex: 0,
-                  'aria-label': `Змінити запис: ${formatHours(e.hours)} год${e.issue ? ` #${e.issue.id}` : ''}`,
+                  'aria-label': tr('Змінити запис: {0} год{1}', formatHours(e.hours), e.issue ? ` #${e.issue.id}` : ''),
                   onClick: (ev: MouseEvent) => { ev.stopPropagation(); onEntry(e); },
                   onKeyDown: (ev: KeyboardEvent) => { if (ev.key === 'Enter') { ev.stopPropagation(); onEntry(e); } },
                 } : {})}
@@ -146,7 +147,7 @@ function DayRow({
         <span className="flex w-5 shrink-0 justify-center">
           {day.entries.length > 0 && (
             <button
-              type="button" aria-label={`AsyncDaily за ${formatDayShort(day.date)}`} title="Скопіювати AsyncDaily"
+              type="button" aria-label={tr('AsyncDaily за {0}', formatDayShort(day.date))} title={tr('Скопіювати AsyncDaily')}
               onClick={(ev) => { ev.stopPropagation(); onCopy(); }}
               className="press flex h-5 w-5 items-center justify-center rounded-md text-muted opacity-0 transition-opacity duration-200 hover:bg-hover hover:text-accent focus-visible:opacity-100 group-hover:opacity-100 cursor-pointer"
             >
@@ -157,11 +158,11 @@ function DayRow({
       )}
       <span className="flex w-4 shrink-0 justify-center">
         {day.ok ? (
-          <span title="Позначено «Це норм»" className="text-good"><Check size={14} /></span>
+          <span title={tr('Позначено «Це норм»')} className="text-good"><Check size={14} /></span>
         ) : day.norm > 0 && day.hours >= day.norm ? (
-          <span title="Норму виконано" className="text-good"><Check size={14} /></span>
+          <span title={tr('Норму виконано')} className="text-good"><Check size={14} /></span>
         ) : day.closed && day.missing > 0 ? (
-          <span title={`День закрито · не вистачає ${formatHours(day.missing)} год`} className="text-muted"><Lock size={13} /></span>
+          <span title={tr('День закрито · не вистачає {0} год', formatHours(day.missing))} className="text-muted"><Lock size={13} /></span>
         ) : onClick ? (
           <span className="text-muted opacity-0 transition-opacity duration-200 group-hover:opacity-100" aria-hidden="true"><Plus size={13} /></span>
         ) : null}
@@ -181,13 +182,13 @@ function EntryTooltip({ tip, title, status }: { tip: Tip; title?: string; status
       style={{ left, top: tip.y - 8, width, transform: 'translateY(-100%)' }}
     >
       <div className="anim-tip rounded-xl bg-elevated px-3.5 py-2.5 text-[12px] leading-snug [overflow-wrap:anywhere] text-fg shadow-xl ring-1 ring-line">
-        <div className="font-semibold">{formatHours(e.hours)} год <span className="font-normal text-muted">· {e.activity.name}</span></div>
+        <div className="font-semibold">{trx('{0} год', formatHours(e.hours))}{' '}<span className="font-normal text-muted">· {e.activity.name}</span></div>
         {e.comments && <div className="mt-1">{e.comments}</div>}
         <div className="mt-1.5 text-muted">
           {e.issue ? `#${e.issue.id}${title ? ` ${title}` : ''} · ` : ''}{e.project.name}
         </div>
         {status && <div className="mt-1.5"><StatusBadge name={status} /></div>}
-        {tip.editable && <div className="mt-1.5 text-[11px] text-muted">Клік — змінити або видалити</div>}
+        {tip.editable && <div className="mt-1.5 text-[11px] text-muted">{tr('Клік — змінити або видалити')}</div>}
       </div>
     </div>
   );

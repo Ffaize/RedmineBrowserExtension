@@ -3,11 +3,12 @@ import { ChevronDown, ChevronLeft, Clock, ListTodo, Users } from '../../componen
 import { loadTeamOpen, saveTeamOpen } from '../../lib/storage';
 import { IconButton, cx } from '../../components/ui';
 import type { PopupCtx } from './types';
+import { tr } from '../../lib/i18n';
 
 export function ScreenHeader({ title, sub, onBack, right }: { title: string; sub?: ReactNode; onBack: () => void; right?: ReactNode }): ReactElement {
   return (
     <div className="flex shrink-0 items-center gap-1.5 px-3 pt-3 pb-2">
-      <IconButton label="Назад" onClick={onBack}><ChevronLeft size={18} /></IconButton>
+      <IconButton label={tr('Назад')} onClick={onBack}><ChevronLeft size={18} /></IconButton>
       <div className="min-w-0 grow">
         <div className="truncate text-[16px] font-semibold">{title}</div>
         {sub && <div className="truncate text-[12px] text-muted">{sub}</div>}
@@ -28,20 +29,18 @@ export function TopTabs({ tab, ctx, tasksCount }: { tab: 'time' | 'tasks'; ctx: 
     active ? 'bg-card text-fg shadow-sm' : 'text-muted hover:text-fg',
   );
   return (
-    <div role="tablist" aria-label="Розділ" className="flex shrink-0 rounded-xl bg-chip p-0.5">
+    <div role="tablist" aria-label={tr('Розділ')} className="flex shrink-0 rounded-xl bg-chip p-0.5">
       <button type="button" role="tab" aria-selected={tab === 'time'} className={item(tab === 'time')} onClick={ctx.go.overview}>
-        <Clock size={14} />Час
-      </button>
+        <Clock size={14} />{tr('Час')}</button>
       <button type="button" role="tab" aria-selected={tab === 'tasks'} className={item(tab === 'tasks')} onClick={ctx.go.tasks}>
-        <ListTodo size={14} />Таски
-        {tasksCount !== undefined && <span className="rounded-full bg-accent-bg px-1.5 text-[11px] leading-4 text-accent">{tasksCount}</span>}
+        <ListTodo size={14} />{tr('Таски')}{tasksCount !== undefined && <span className="rounded-full bg-accent-bg px-1.5 text-[11px] leading-4 text-accent">{tasksCount}</span>}
       </button>
     </div>
   );
 }
 
 /** Згортуваний блок задач, призначених на мою команду (групу), а не на мене. Стан запам’ятовується. */
-export function TeamSection({ count, title = 'На команду', children }: { count: number; title?: string; children: ReactNode }): ReactElement {
+export function TeamSection({ count, title = tr('На команду'), children }: { count: number; title?: string; children: ReactNode }): ReactElement {
   const [open, setOpen] = useState(false);
   useEffect(() => {
     void loadTeamOpen().then(setOpen);

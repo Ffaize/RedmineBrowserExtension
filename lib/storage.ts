@@ -3,6 +3,7 @@ import { browser } from 'wxt/browser';
 import { migrateSettings, normalizeUrl, type OkMark, type OkMarks, type Settings } from './settings';
 import type { ISODate } from './dates';
 import type { MrSeen } from './mrComments';
+import { resolveLang, setLang, tr } from './i18n';
 
 const KEY_SETTINGS = 'settings';
 const KEY_OK = 'okMarks';
@@ -74,14 +75,20 @@ async function getRaw(key: string): Promise<unknown> {
   return r[key];
 }
 
+/** Застосовує мову з налаштувань до поточного контексту (popup, options, background). */
+function applyLang(s: Settings): Settings {
+  setLang(resolveLang(s.view.language, navigator.language));
+  return s;
+}
+
 export async function loadSettings(): Promise<Settings> {
-  return migrateSettings(await getRaw(KEY_SETTINGS));
+  return applyLang(migrateSettings(await getRaw(KEY_SETTINGS)));
 }
 
 export async function saveSettings(s: Settings): Promise<Settings> {
   const clean = migrateSettings({ ...s, url: normalizeUrl(s.url) });
   await browser.storage.local.set({ [KEY_SETTINGS]: clean });
-  return clean;
+  return applyLang(clean);
 }
 
 export async function loadOkMarks(): Promise<OkMarks> {
@@ -184,7 +191,7 @@ export async function exportAll(includeKey: boolean): Promise<ExportData> {
 
 export async function importAll(raw: unknown): Promise<Settings> {
   if (typeof raw !== 'object' || raw === null || !('settings' in raw)) {
-    throw new Error('Файл не схожий на експорт налаштувань');
+    throw new Error(tr('Файл не схожий на експорт налаштувань'));
   }
   const data = raw as { settings: unknown; okMarks?: unknown };
   const current = await loadSettings();
