@@ -108,6 +108,10 @@ describe('stats — додаткові сценарії', () => {
     const k2 = periodKpis([entry('2026-12-02', 4)], '2026-12-01', '2026-12-31', '2026-12-09', cfg, ok);
     expect(k2.norm).toBe(52);
     expect(k2.periodNorm).toBe(184);
+    // повна норма до сьогодні «Це норм» теж не зменшує: 7 робочих днів × 8
+    expect(k.fullNorm).toBe(56);
+    expect(k2.fullNorm).toBe(56);
+    expect(periodKpis([], '2027-01-01', '2027-01-31', '2026-12-02', cfg, {}).fullNorm).toBe(0);
     // період у майбутньому: до сьогодні 0, але повна норма видна
     expect(periodKpis([], '2027-01-01', '2027-01-31', '2026-12-02', cfg, {}).periodNorm).toBe(168);
   });

@@ -36,7 +36,7 @@ export interface QuickTask {
 export type MissingField = 'hours' | 'comment' | 'range';
 
 export const DEFAULT_QUICK_TASKS: QuickTask[] = [
-  qt('daily', 'Дейлі', 'Internal Meetings S{sprint}', 0.5, 'Daily'),
+  qt('daily', 'Дейлі', 'Daily Meetings S{sprint}', 0.5, 'Daily'),
   qt('demo', 'Демо', 'Internal Demo S{sprint}', 1, 'Sprint demo'),
   qt('planning', 'Планування', 'Internal Planning S{sprint}', null, 'Sprint planning'),
   qt('intro', 'Інтро до наступного спринту', 'Introduction to Sprint {sprint+1}', 0.5, ''),
@@ -115,7 +115,7 @@ export function rangeHours(from: string, to: string): number | null {
 
 /**
  * Чи тема задачі — один із шаблонів мітингів (з будь-яким спринтом / версією).
- * `Internal Meetings S{sprint}` збігається з `Internal Meetings S101`, `internal  meetings s7`.
+ * `Daily Meetings S{sprint}` збігається з `Daily Meetings S101`, `daily  meetings s7`.
  */
 export function isMeetingSubject(subject: string, templates: readonly QuickTask[]): boolean {
   const norm = (s: string): string => s.trim().replace(/\s+/g, ' ');

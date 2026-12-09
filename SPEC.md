@@ -231,7 +231,7 @@ deadline(date)      = min(кінець дня (date + backDays), closeMoment(mon
 
 | Назва | Тема | Години | Коментар | Поведінка |
 |---|---|---|---|---|
-| Дейлі | `Internal Meetings S{sprint}` | 0.5 | Daily | 1 клік |
+| Дейлі | `Daily Meetings S{sprint}` | 0.5 | Daily | 1 клік |
 | Демо | `Internal Demo S{sprint}` | 1 | Sprint demo | 1 клік |
 | Планування | `Internal Planning S{sprint}` | — | Sprint planning | спитає години |
 | Інтро до наступного | `Introduction to Sprint {sprint+1}` | 0.5 | — | спитає коментар |

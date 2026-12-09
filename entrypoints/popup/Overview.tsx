@@ -5,7 +5,7 @@ import { WeekCard } from '../../components/WeekCard';
 import { Button, IconButton, cx } from '../../components/ui';
 import { getIssuesByIds } from '../../lib/data';
 import { addMonths, isWorkday, monthEnd, monthKey, monthStart, monthTitle, todayISO } from '../../lib/dates';
-import { formatHours } from '../../lib/format';
+import { formatHours, formatSigned } from '../../lib/format';
 import { statsConfig } from '../../lib/notifications';
 import { hoursByDay, monthWeeks, periodKpis } from '../../lib/stats';
 import { PopupHeader } from './Header';
@@ -88,7 +88,11 @@ export default function Overview({ ctx }: { ctx: PopupCtx }): ReactElement {
           <span className="grow" />
           {kpi && (
             <span className="text-[13px] text-muted" title={tr('Залоговано / норма до сьогодні · норма за весь місяць')}>
-              <b className="text-fg">{formatHours(kpi.total)}</b>{' '}{trx('/ {0} · {1} год', formatHours(kpi.norm), formatHours(kpi.periodNorm))}</span>
+              <b className="text-fg">{formatHours(kpi.total)}</b>{' '}{trx('/ {0} · {1} год', formatHours(kpi.fullNorm), formatHours(kpi.periodNorm))}</span>
+          )}
+          {kpi && kpi.total < kpi.fullNorm && (
+            <span className="text-[13px] font-semibold text-bad" title={tr('Втрачено цього місяця: повна норма до сьогодні мінус залоговане')}>
+              {formatSigned(kpi.total - kpi.fullNorm)}</span>
           )}
         </div>
 

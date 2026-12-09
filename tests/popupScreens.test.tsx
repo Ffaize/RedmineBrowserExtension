@@ -252,7 +252,7 @@ describe('Meetings', () => {
   const daily = DEFAULT_QUICK_TASKS[0] as QuickTask;
   const planning = DEFAULT_QUICK_TASKS[2] as QuickTask;
   const intro = DEFAULT_QUICK_TASKS[3] as QuickTask;
-  const issues = [issue(58451, 'Internal Meetings S103'), issue(58447, 'Internal Planning S103'), issue(58470, 'Introduction to Sprint 104')];
+  const issues = [issue(58451, 'Daily Meetings S103'), issue(58447, 'Internal Planning S103'), issue(58470, 'Introduction to Sprint 104')];
   const withTasks = (tasks: QuickTask[]): Settings => ({ ...CONFIGURED, quickTasks: tasks });
 
   it('без спринту — «Немає шаблонів», «Налаштувати» відкриває шаблони', async () => {

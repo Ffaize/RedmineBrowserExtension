@@ -59,7 +59,7 @@ describe('шаблони мітингів', () => {
   it('дефолтні шаблони зі SPEC §8 на S103', () => {
     const subj = DEFAULT_QUICK_TASKS.map((x) => renderSubject(x.subject, { sprint: 103, version: '3.9.96' }));
     expect(subj).toEqual([
-      'Internal Meetings S103', 'Internal Demo S103', 'Internal Planning S103',
+      'Daily Meetings S103', 'Internal Demo S103', 'Internal Planning S103',
       'Introduction to Sprint 104', 'Retrospective S102', 'Air raid alert S103',
     ]);
     expect(t('alert').trackerName).toBe('Operational Activity');

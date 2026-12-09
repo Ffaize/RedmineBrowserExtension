@@ -15,7 +15,7 @@ const iss = (id: number, subject: string, status = 'Testing', assignee = 5): Iss
 });
 
 const WORK = iss(100, 'Звіти');
-const DAILY = iss(200, 'Internal Meetings S103');
+const DAILY = iss(200, 'Daily Meetings S103');
 const PROGRESS = iss(300, 'Роутер', 'In Progress');
 const TEAM_PROGRESS = iss(301, 'Командна', 'In Progress', 40);
 
@@ -60,7 +60,7 @@ describe('AsyncDaily — екран', () => {
     expect(screen.getByText(/0.5 год · мітинг · Daily/)).toBeTruthy();
     await waitFor(() => expect(preview()).toContain('План на сьогодні: Feature #300: Роутер - APM - Redmine'));
     expect(preview()).not.toContain('Командна');
-    expect(preview()).not.toContain('Internal Meetings');
+    expect(preview()).not.toContain('Daily Meetings');
     expect(preview()).toContain('Статус: вичитувала умову');
     expect(screen.getByText('1 задача · план: 1')).toBeTruthy();
 
@@ -73,12 +73,12 @@ describe('AsyncDaily — екран', () => {
     // увімкнути мітинг, вимкнути задачу
     await user.click(screen.getByLabelText('#200'));
     await user.click(screen.getByLabelText('#100'));
-    expect(preview()).toContain('Internal Meetings S103');
+    expect(preview()).toContain('Daily Meetings S103');
     expect(preview()).not.toContain('Звіти');
     // помилковий клік — повторний клік повертає як було
     await user.click(screen.getByLabelText('#200'));
     expect(screen.getByRole('checkbox', { name: '#200' }).getAttribute('aria-checked')).toBe('false');
-    expect(preview()).not.toContain('Internal Meetings');
+    expect(preview()).not.toContain('Daily Meetings');
     await user.click(screen.getByRole('button', { name: 'Назад' }));
     expect(ctx.go.overview).toHaveBeenCalled();
   });
