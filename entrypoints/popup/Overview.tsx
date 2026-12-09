@@ -87,8 +87,8 @@ export default function Overview({ ctx }: { ctx: PopupCtx }): ReactElement {
           </IconButton>
           <span className="grow" />
           {kpi && (
-            <span className="text-[13px] text-muted">
-              <b className="text-fg">{formatHours(kpi.total)}</b>{' '}{trx('/ {0} год', formatHours(kpi.norm))}</span>
+            <span className="text-[13px] text-muted" title={tr('Залоговано / норма до сьогодні · норма за весь місяць')}>
+              <b className="text-fg">{formatHours(kpi.total)}</b>{' '}{trx('/ {0} · {1} год', formatHours(kpi.norm), formatHours(kpi.periodNorm))}</span>
           )}
         </div>
 

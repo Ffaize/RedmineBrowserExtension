@@ -21,6 +21,8 @@ interface Tip {
 export const TIP_SHOW_DELAY = 500;
 /** Затримка перед хованням: дає перейти на сусідній сегмент без мерехтіння, мс */
 export const TIP_HIDE_DELAY = 120;
+/** Проміжок між сегментами смуги дня, px (входить у ширину сегмента) */
+export const SEGMENT_GAP = 2;
 
 export function WeekCard({
   week, today, issueTitles, issueStatuses, onDayClick, onEntryClick, onDayCopy, style,
@@ -110,18 +112,21 @@ function DayRow({
           </span>
         </div>
       ) : (
-        <div className="relative flex h-2 grow gap-[2px] overflow-visible rounded-full bg-track">
-          <div className="anim-bar flex h-full w-full gap-[2px]">
+        <div className="relative flex h-2 grow overflow-visible rounded-full bg-track">
+          {/* Без flex-gap: проміжок між сегментами — прозорий padding усередині ширини запису,
+              інакше кожен gap подовжує смугу на 2px і вона заходить за риску норми */}
+          <div className="anim-bar flex h-full w-full">
             {day.entries.map((e, i) => (
               <span
                 key={e.id}
                 className={cx(
-                  'h-full origin-center transition-[width,filter,transform] duration-300 first:rounded-l-full last:rounded-r-full hover:scale-y-[1.35] hover:brightness-125',
+                  'h-full shrink-0 origin-center transition-[width,filter,transform] duration-300 first:rounded-l-full last:rounded-r-full hover:scale-y-[1.35] hover:brightness-125',
                   onEntry && 'cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-accent',
                 )}
                 style={{
                   width: `${(e.hours / scale) * 100}%`,
                   background: i % 2 === 0 ? 'var(--c-accent)' : 'var(--c-accent-2)',
+                  ...(i < day.entries.length - 1 ? { paddingRight: SEGMENT_GAP, backgroundClip: 'content-box' } : {}),
                 }}
                 {...(onEntry ? {
                   role: 'button',

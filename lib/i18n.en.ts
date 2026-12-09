@@ -15,6 +15,8 @@ export const EN: Record<string, string> = {
   '+ статус': '+ status',
   ', кожен по': ', each',
   '/ {0} год': '/ {0} h',
+  '/ {0} · {1} год': '/ {0} · {1} h',
+  'Залоговано / норма до сьогодні · норма за весь місяць': 'Logged / norm to date · norm for the whole month',
   '/ {0} год сьогодні': '/ {0} h today',
   '0 год': '0 h',
   '1 клік': '1 click',

@@ -216,6 +216,8 @@ export interface PeriodKpis {
   total: number;
   /** Норма до сьогодні (включно) */
   norm: number;
+  /** Норма за весь період, включно з днями після сьогодні */
+  periodNorm: number;
   diff: number;
   avgPerWorkday: number;
   workdays: number;
@@ -249,10 +251,13 @@ export function periodKpis(
     }
   }
   norm = round2(norm);
+  let periodNorm = 0;
+  for (const d of eachDay(from, to)) periodNorm += dayNorm(d, byDay.get(d) ?? 0, cfg, ok);
   const allByDay = hoursByDay(allEntries);
   return {
     total,
     norm,
+    periodNorm: round2(periodNorm),
     diff: round2(total - norm),
     avgPerWorkday: workdays ? round2(total / workdays) : 0,
     workdays,
