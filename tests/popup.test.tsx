@@ -92,8 +92,11 @@ describe('popup — огляд (головне)', () => {
     expect(screen.getByText('Ще 6 год до норми')).toBeTruthy();
     expect(screen.getByText('S103 · 3.9.96')).toBeTruthy();
     expect(screen.getByText('01.12 – 06.12')).toBeTruthy();
-    // місяць і перший тиждень: 8 з 16 год норми (вт + ср)
-    expect(screen.getAllByText((_, el) => el?.textContent === '8 / 16 год' && el.tagName === 'SPAN')).toHaveLength(2);
+    // перший тиждень: 8 з 16 год норми (вт + ср)
+    expect(screen.getAllByText((_, el) => el?.textContent === '8 / 16 год' && el.tagName === 'SPAN')).toHaveLength(1);
+    // місяць: залоговано / норма до сьогодні · норма за весь грудень (23 робочі дні × 8 = 184)
+    const month = screen.getByText((_, el) => el?.tagName === 'SPAN' && el.textContent === '8 / 16 · 184 год');
+    expect(month.getAttribute('title')).toBe('Залоговано / норма до сьогодні · норма за весь місяць');
   });
 
   it('алерт у дзвіночку: «Вчора: 6 з 8 год · можна до чт, 3 груд.»', async () => {
