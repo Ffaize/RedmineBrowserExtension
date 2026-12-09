@@ -11,14 +11,14 @@ const iss = (id: number, subject: string, tracker = 'Feature', project = 'APM so
 
 const A = iss(56874, 'Code with access to Suppa', 'Feature', "Sainsbury's");
 const B = iss(51814, '[P4] StatisticController — integration-тести');
-const DAILY = iss(58451, 'Internal Meetings S103', 'Meeting', 'Internal');
+const DAILY = iss(58451, 'Daily Meetings S103', 'Meeting', 'Internal');
 
 describe('isMeetingSubject', () => {
   it('тема з шаблону з будь-яким спринтом / версією, без регістру й зайвих пробілів', () => {
-    expect(isMeetingSubject('Internal Meetings S101', DEFAULT_QUICK_TASKS)).toBe(true);
-    expect(isMeetingSubject('  internal   meetings s7 ', DEFAULT_QUICK_TASKS)).toBe(true);
+    expect(isMeetingSubject('Daily Meetings S101', DEFAULT_QUICK_TASKS)).toBe(true);
+    expect(isMeetingSubject('  daily   meetings s7 ', DEFAULT_QUICK_TASKS)).toBe(true);
     expect(isMeetingSubject('Introduction to Sprint 104', DEFAULT_QUICK_TASKS)).toBe(true);
-    expect(isMeetingSubject('Internal Meetings S103 extra', DEFAULT_QUICK_TASKS)).toBe(false);
+    expect(isMeetingSubject('Daily Meetings S103 extra', DEFAULT_QUICK_TASKS)).toBe(false);
     expect(isMeetingSubject('Code (Suppa)', DEFAULT_QUICK_TASKS)).toBe(false);
     const ver = [{ ...DEFAULT_QUICK_TASKS[0]!, subject: 'Release {version} (check)' }];
     expect(isMeetingSubject('Release 3.9.96 (check)', ver)).toBe(true);

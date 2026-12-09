@@ -10,7 +10,7 @@ import { CONFIGURED, freezeNow, renderWithToast, withServer } from './dom';
 
 async function open(settings = CONFIGURED, extra: Record<string, Handler> = {}) {
   freezeNow(new Date(2026, 11, 2, 11, 0));
-  const f = await withServer(settings, { ...redmineServer({ issues: [issue(500, 'Internal Meetings S103')] }).routes, ...extra });
+  const f = await withServer(settings, { ...redmineServer({ issues: [issue(500, 'Daily Meetings S103')] }).routes, ...extra });
   const user = userEvent.setup();
   const onBack = vi.fn();
   renderWithToast(<MeetingsSettings settings={settings} onBack={onBack} />);
@@ -110,7 +110,7 @@ describe('шаблони мітингів', () => {
 
   it('редактор: підстановка {sprint} і пошук задачі в Redmine', async () => {
     await open();
-    expect(screen.getByText('Internal Meetings S103')).toBeTruthy();
+    expect(screen.getByText('Daily Meetings S103')).toBeTruthy();
     expect(await screen.findByText('#500 ✓', {}, { timeout: 3000 })).toBeTruthy();
   });
 
@@ -270,7 +270,7 @@ describe('шаблони — решта полів', () => {
     expect(within(editor).getByText('Без назви')).toBeTruthy();
     await user.type(name, 'Стендап');
     expect(listNames()[0]).toBe('Стендап');
-    const subject = within(editor).getByDisplayValue('Internal Meetings S{sprint}');
+    const subject = within(editor).getByDisplayValue('Daily Meetings S{sprint}');
     await user.clear(subject);
     await user.type(subject, 'Daily {{sprint+1}');
     expect(within(editor).getByText('Daily 104')).toBeTruthy();
@@ -289,7 +289,7 @@ describe('шаблони — решта полів', () => {
 
   it('порожня тема — без пошуку задачі', async () => {
     const { user, f } = await open();
-    const subject = screen.getByDisplayValue('Internal Meetings S{sprint}');
+    const subject = screen.getByDisplayValue('Daily Meetings S{sprint}');
     await user.clear(subject);
     await new Promise((r) => setTimeout(r, 700));
     expect(screen.queryByText(/зараз:/)).toBeNull();
@@ -321,14 +321,14 @@ describe('шаблони — решта полів', () => {
   it('запізніла відповідь пошуку для старої теми ігнорується', async () => {
     let release!: () => void;
     const gate = new Promise<void>((r) => { release = r; });
-    const base = redmineServer({ issues: [issue(500, 'Internal Meetings S103'), issue(501, 'Internal Demo S103')] }).routes['GET /issues.json'] as Handler;
+    const base = redmineServer({ issues: [issue(500, 'Daily Meetings S103'), issue(501, 'Internal Demo S103')] }).routes['GET /issues.json'] as Handler;
     const { user, f } = await open(CONFIGURED, {
       'GET /issues.json': async (c) => {
-        if (c.url.searchParams.get('subject') === '~Internal Meetings S103') await gate;
+        if (c.url.searchParams.get('subject') === '~Daily Meetings S103') await gate;
         return base(c);
       },
     });
-    await waitFor(() => expect(f.calls.some((c) => c.url.searchParams.get('subject') === '~Internal Meetings S103')).toBe(true), { timeout: 2000 });
+    await waitFor(() => expect(f.calls.some((c) => c.url.searchParams.get('subject') === '~Daily Meetings S103')).toBe(true), { timeout: 2000 });
     await user.click(rowOf('Демо'));
     expect(await screen.findByText('#501 ✓', {}, { timeout: 3000 })).toBeTruthy();
     // повертаємось до «Дейлі» не можна — інший редактор; перевіряємо, що старий результат не «протік» у «Демо»
@@ -344,14 +344,14 @@ describe('шаблони — решта полів', () => {
     const base = redmineServer({ issues: [issue(501, 'Internal Demo S103')] }).routes['GET /issues.json'] as Handler;
     const { user, f } = await open(CONFIGURED, {
       'GET /issues.json': async (c) => {
-        if (c.url.searchParams.get('subject') === '~Internal Meetings S103') {
+        if (c.url.searchParams.get('subject') === '~Daily Meetings S103') {
           await gate;
           return new Response('', { status: 500 });
         }
         return base(c);
       },
     });
-    await waitFor(() => expect(f.calls.some((c) => c.url.searchParams.get('subject') === '~Internal Meetings S103')).toBe(true), { timeout: 2000 });
+    await waitFor(() => expect(f.calls.some((c) => c.url.searchParams.get('subject') === '~Daily Meetings S103')).toBe(true), { timeout: 2000 });
     await user.click(rowOf('Демо'));
     expect(await screen.findByText('#501 ✓', {}, { timeout: 3000 })).toBeTruthy();
     release();

@@ -13,7 +13,7 @@ import { CONFIGURED, freezeNow, posts, renderWithToast, withServer } from './dom
 
 const ISSUES = [
   issue(100, 'Сторінка звітів', [1, 'Bug']), issue(101, 'Імпорт CSV', [1, 'Bug']),
-  issue(58451, 'Internal Meetings S103'), issue(58447, 'Internal Planning S103'),
+  issue(58451, 'Daily Meetings S103'), issue(58447, 'Internal Planning S103'),
   issue(58460, 'Air raid alert S103', [7, 'Operational Activity']),
 ];
 
@@ -177,7 +177,7 @@ describe('popup — логування (2 кроки)', () => {
     await user.type(await screen.findByLabelText('Пошук задачі'), '#58451');
     // саме в групі «Знайдено» (задача є і в «Оновлені сьогодні» — інакше тест хибно-позитивний)
     const found = (await screen.findByText('Знайдено', {}, { timeout: 2000 })).parentElement as HTMLElement;
-    expect(within(found).getByText('Internal Meetings S103')).toBeTruthy();
+    expect(within(found).getByText('Daily Meetings S103')).toBeTruthy();
     expect(within(found).getAllByRole('button', { name: /^(?!Закріпити)/ })).toHaveLength(1);
   });
 
