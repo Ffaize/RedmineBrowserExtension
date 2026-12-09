@@ -216,7 +216,7 @@ export interface PeriodKpis {
   total: number;
   /** Норма до сьогодні (включно) */
   norm: number;
-  /** Норма за весь період, включно з днями після сьогодні */
+  /** Повна норма за весь період (усі робочі дні × норма), без урахування «Це норм» */
   periodNorm: number;
   diff: number;
   avgPerWorkday: number;
@@ -251,8 +251,9 @@ export function periodKpis(
     }
   }
   norm = round2(norm);
+  // Максимум за період: усі робочі дні × норма, позначки «Це норм» не зменшують
   let periodNorm = 0;
-  for (const d of eachDay(from, to)) periodNorm += dayNorm(d, byDay.get(d) ?? 0, cfg, ok);
+  for (const d of eachDay(from, to)) if (isWorkday(d, cfg.workdays)) periodNorm += cfg.normHours;
   const allByDay = hoursByDay(allEntries);
   return {
     total,
