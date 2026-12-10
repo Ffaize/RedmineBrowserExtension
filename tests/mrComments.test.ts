@@ -14,7 +14,7 @@ const S: Settings = {
 };
 
 const MR = (iid: number, title: string, notes = 1): MergeRequest => ({
-  iid, title, source_branch: 'f/x', web_url: `https://gl.test/g/p/-/merge_requests/${iid}`, project_id: 9, user_notes_count: notes,
+  iid, title, source_branch: 'f/x', web_url: `https://gl.test/g/p/-/merge_requests/${iid}`, state: 'opened', project_id: 9, user_notes_count: notes,
 });
 
 function setup(routes: Record<string, Handler>) {

@@ -304,9 +304,15 @@ export interface ResolveContext extends InputContext {
   members: IdName[];
   versions: IdName[];
   priorities: IdName[];
-  /** Відповіді з форми за ключем `${зміна}:${номер}` */
+  /** Відповіді з форми за ключем `${зміна}:${номер}`; посилання на MR, введені вручну, — `${зміна}:mr` */
   answers: Record<string, string>;
 }
+
+/** Ключ відповіді з посиланнями на MR, введеними вручну. */
+export const mrAnswerKey = (change: number): string => `${change}:mr`;
+
+/** Чи є у відповідях ручні посилання на MR (тоді GitLab не питаємо). */
+export const hasManualMr = (answers: Record<string, string>): boolean => Object.keys(answers).some((k) => k.endsWith(':mr'));
 
 /** Що змінюється: стандартне поле або id кастомного — для перевірки після запису. */
 export type ChangeKey = StdField | number;
@@ -325,6 +331,9 @@ export interface UpdatePlan {
 }
 
 export class ActionError extends Error {}
+
+/** MR не знайдено і вручну не введено — popup відкриває форму для посилань; нічого не записано. */
+export class MrNotFoundError extends ActionError {}
 
 function findByName(list: IdName[], name: string, what: string): IdName {
   const hit = list.find((x) => sameName(x.name, name) || String(x.id) === name.trim());
@@ -391,17 +400,21 @@ export function buildUpdate(issue: Issue, action: TaskAction, ctx: ResolveContex
       }
       const cv = c.value;
       if (cv.kind === 'mrLinks') {
-        if (ctx.mrLinks.length === 0) {
-          warnings.push(tr('Відкритих MR не знайдено'));
+        const manual = ctx.answers[mrAnswerKey(i)];
+        const links = ctx.mrLinks.length > 0 ? ctx.mrLinks : manual?.split(/\s+/).filter(Boolean);
+        if (!links) throw new MrNotFoundError(tr('MR для #{0} не знайдено — встав посилання вручну', issue.id));
+        // Ввели порожньо — свідомо без MR: решту застосовуємо
+        if (links.length === 0) {
+          warnings.push(tr('MR не знайдено'));
           return;
         }
-        const next = appendLines(customValue(field), ctx.mrLinks);
+        const next = appendLines(customValue(field), links);
         if (next === null) {
           warnings.push(tr('MR уже є в полі «{0}»', name));
           return;
         }
         customs.push({ id: field.id, value: next });
-        changes.push({ key: field.id, label, to: ctx.mrLinks.join('\n') });
+        changes.push({ key: field.id, label, to: links.join('\n') });
         return;
       }
       const { value, shown } = textValue(cv, i, ctx);

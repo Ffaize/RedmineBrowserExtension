@@ -59,7 +59,7 @@ export function myIssue(id: number, subject: string, status: number, project: [n
   };
 }
 
-export interface MR { iid: number; title: string; source_branch: string; web_url: string; project_id?: number; user_notes_count?: number }
+export interface MR { iid: number; title: string; source_branch: string; web_url: string; state?: string; project_id?: number; user_notes_count?: number }
 
 export interface Note { id: number; created_at: string; system: boolean; author: { username: string }; resolvable?: boolean; resolved?: boolean }
 
@@ -139,7 +139,10 @@ export function tasksServer(opts: {
     },
     'GET /api/v4/merge_requests': ({ url }) => {
       const search = url.searchParams.get('search');
-      return json(search ? mrs.filter((m) => m.title.includes(search)) : mrs);
+      const state = url.searchParams.get('state');
+      // Як GitLab: state=opened — лише відкриті, all — будь-які (за замовчуванням MR відкритий)
+      const list = mrs.map((m) => ({ state: 'opened', ...m })).filter((m) => state !== 'opened' || m.state === 'opened');
+      return json(search ? list.filter((m) => m.title.includes(search)) : list);
     },
   };
   return { routes, issues, puts };

@@ -17,7 +17,7 @@ import { cacheClear, loadMrSeen, markMrSeen } from '../../lib/storage';
 import { errorMessage } from '../../lib/redmine';
 import {
   actionInputs, blockedReason, describeValue, fieldLabel, groupIssues, inputDefault, isActionAvailable, needsForm, needsMrInput,
-  splitByAssignee, type ActionInput, type ProjectGroup, type TaskAction,
+  mrAnswerKey, MrNotFoundError, splitByAssignee, type ActionInput, type ProjectGroup, type TaskAction,
 } from '../../lib/taskActions';
 import { PopupHeader } from './Header';
 import { TeamSection } from './parts';
@@ -33,7 +33,8 @@ export default function Tasks({ ctx }: { ctx: PopupCtx }): ReactElement {
   const [error, setError] = useState<unknown>(null);
   const [loading, setLoading] = useState(false);
   const [query, setQuery] = useState('');
-  const [form, setForm] = useState<{ issueId: number; action: TaskAction } | null>(null);
+  /** mrManual — MR не знайдено: у формі поле для посилань вручну */
+  const [form, setForm] = useState<{ issueId: number; action: TaskAction; mrManual?: boolean } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [comments, setComments] = useState<Record<number, MrComments[]>>({});
   const [seen, setSeen] = useState<MrSeen>({});
@@ -114,7 +115,13 @@ export default function Tasks({ ctx }: { ctx: PopupCtx }): ReactElement {
       toast({ text: [done, ...plan.warnings].join(' · '), duration: plan.warnings.length ? 6000 : 3500 });
       await load(true);
     } catch (e) {
-      toast({ text: errorMessage(e), tone: 'error', duration: 7000 });
+      if (e instanceof MrNotFoundError) {
+        // Нічого не записано — даємо вставити посилання вручну
+        setForm({ issueId: issue.id, action, mrManual: true });
+        toast({ text: e.message, duration: 5000 });
+      } else {
+        toast({ text: errorMessage(e), tone: 'error', duration: 7000 });
+      }
     } finally {
       setBusy(null);
     }
@@ -149,6 +156,7 @@ export default function Tasks({ ctx }: { ctx: PopupCtx }): ReactElement {
             seen={seen}
             onOpenMr={openMr}
             form={form?.issueId === issue.id ? form.action : null}
+            mrManual={form?.issueId === issue.id && form.mrManual === true}
             tpl={tpl}
             onFindMr={() => findMergeRequests(s, issue.id)}
             onAction={(a, blocked) => {
@@ -213,9 +221,9 @@ export default function Tasks({ ctx }: { ctx: PopupCtx }): ReactElement {
 }
 
 function TaskRow({
-  issue, url, actions, busy, mrs, seen, onOpenMr, form, tpl, onFindMr, onAction, onCancel, onApply, pinned, onPin,
+  issue, url, actions, busy, mrs, seen, onOpenMr, form, mrManual, tpl, onFindMr, onAction, onCancel, onApply, pinned, onPin,
 }: {
-  issue: Issue; url: string; actions: { action: TaskAction; blocked: string | null }[]; busy: string | null; form: TaskAction | null;
+  issue: Issue; url: string; actions: { action: TaskAction; blocked: string | null }[]; busy: string | null; form: TaskAction | null; mrManual: boolean;
   mrs: MrComments[]; seen: MrSeen; onOpenMr: (url: string) => void;
   tpl: { sprint: number; version?: string } | null; onFindMr: () => Promise<string[]>;
   onAction: (a: TaskAction, blocked: string | null) => void; onCancel: () => void; onApply: (a: TaskAction, answers: Record<string, string>) => void;
@@ -269,14 +277,14 @@ function TaskRow({
         )}
       </div>
       {form && (
-        <ActionForm key={form.id} action={form} tpl={tpl} onFindMr={onFindMr} busy={busy === `${issue.id}:${form.id}`} onCancel={onCancel} onApply={(answers) => onApply(form, answers)} />
+        <ActionForm key={form.id} action={form} mrManual={mrManual} tpl={tpl} onFindMr={onFindMr} busy={busy === `${issue.id}:${form.id}`} onCancel={onCancel} onApply={(answers) => onApply(form, answers)} />
       )}
     </div>
   );
 }
 
-function ActionForm({ action, tpl, busy, onFindMr, onCancel, onApply }: {
-  action: TaskAction; tpl: { sprint: number; version?: string } | null; busy: boolean;
+function ActionForm({ action, mrManual, tpl, busy, onFindMr, onCancel, onApply }: {
+  action: TaskAction; mrManual: boolean; tpl: { sprint: number; version?: string } | null; busy: boolean;
   onFindMr: () => Promise<string[]>; onCancel: () => void; onApply: (answers: Record<string, string>) => void;
 }): ReactElement {
   const inputs = actionInputs(action);
@@ -296,16 +304,29 @@ function ActionForm({ action, tpl, busy, onFindMr, onCancel, onApply }: {
       setMrLoading(false);
     });
   }, []); // один раз на відкриття форми
-  const first = inputs[0]?.key;
+  // MR не знайдено — поля для посилань на кожну зміну «посилання на MR»; порожньо — свідомо без MR
+  const mrKeys = mrManual ? action.changes.flatMap((c, ci) => (c.value.kind === 'mrLinks' ? [mrAnswerKey(ci)] : [])) : [];
+  const first = mrKeys[0] ?? inputs[0]?.key;
   return (
     <form
       className="anim-expand flex flex-col gap-2.5 px-3.5 pb-3"
-      onSubmit={(e) => { e.preventDefault(); onApply(answers); }}
+      onSubmit={(e) => { e.preventDefault(); onApply({ ...answers, ...Object.fromEntries(mrKeys.map((k) => [k, answers[k] ?? ''])) }); }}
     >
       <div className="text-[13px] font-semibold">{action.name}</div>
       <div className="flex flex-col gap-1.5">
         {action.changes.map((c, ci) => {
           const own = inputs.filter((i) => i.change === ci);
+          if (mrManual && c.value.kind === 'mrLinks') {
+            const k = mrAnswerKey(ci);
+            return (
+              <label key={ci} className="flex flex-col gap-1">
+                <span className="text-[12px] text-muted">{tr('{0} — MR не знайдено, встав посилання (кожне з нового рядка)', fieldLabel(c.field))}</span>
+                <textarea aria-label={fieldLabel(c.field)} autoFocus={k === first} rows={2} value={answers[k] ?? ''}
+                  onChange={(e) => setAnswers({ ...answers, [k]: e.target.value })}
+                  className="resize-y rounded-xl border-0 bg-card px-3 py-2 text-[13px] outline-none" />
+              </label>
+            );
+          }
           if (own.length === 0) {
             return (
               <div key={ci} className="flex items-baseline gap-2 text-[12px]">

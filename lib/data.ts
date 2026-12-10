@@ -9,7 +9,7 @@ import { splitHours } from './rules';
 import { ruleVersions, versionsFromRedmine, type VersionDef } from './sprints';
 import { GitLabClient, isGitLabConfigured, workedIssueIds } from './gitlab';
 import { mrsForIssue, summarize, type MrComments } from './mrComments';
-import { buildUpdate, needsMr, unappliedChanges, type ResolveContext, type TaskAction, type UpdatePlan } from './taskActions';
+import { buildUpdate, hasManualMr, needsMr, unappliedChanges, type ResolveContext, type TaskAction, type UpdatePlan } from './taskActions';
 import type { SubjectContext } from './quickTasks';
 import { tr } from './i18n';
 
@@ -225,7 +225,7 @@ export async function getProjectMembers(s: Settings, projectId: number): Promise
 /** Посилання на відкриті MR у GitLab за номером задачі. */
 export async function findMergeRequests(s: Settings, issueId: number): Promise<string[]> {
   const gl = new GitLabClient(s.gitlab.url, s.gitlab.token);
-  const list = await gl.openMergeRequests(s.gitlab.scope, issueId);
+  const list = await gl.issueMergeRequests(s.gitlab.scope, issueId);
   return list.map((mr) => mr.web_url);
 }
 
@@ -311,7 +311,7 @@ export async function runAction(
     kinds.has('assignee') || kinds.has('user') ? getProjectMembers(s, issue.project.id) : [],
     kinds.has('fixedVersion') ? client.projectVersions(String(issue.project.id)) : [],
     kinds.has('priority') ? cached('priorities', DAY, false, () => client.priorities()) : [],
-    needsMr(action) ? findMergeRequests(s, issueId) : [],
+    needsMr(action) && !hasManualMr(answers) ? findMergeRequests(s, issueId) : [],
   ]);
   const ctx: ResolveContext = {
     me, statuses, members, versions, priorities, answers, mrLinks, tpl, allowed: issue.allowed_statuses ?? null,

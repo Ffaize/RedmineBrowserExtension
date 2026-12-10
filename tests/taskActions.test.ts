@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Issue } from '../types/redmine';
 import {
-  ActionError, DEFAULT_ACTIONS, actionInputs, appendLines, askToInput, blockedReason, buildUpdate, describeAction, describeText,
+  ActionError, DEFAULT_ACTIONS, MrNotFoundError, hasManualMr, mrAnswerKey, actionInputs, appendLines, askToInput, blockedReason, buildUpdate, describeAction, describeText,
   describeValue, fieldLabel, findCustomField, groupIssues, inputDefault, isActionAvailable, needsForm, needsMr, needsMrInput,
   newActionId, normName, normalizeActions, parseInputs, renderValue, unappliedChanges,
   type ResolveContext, type TaskAction,
@@ -190,10 +190,17 @@ describe('buildUpdate — екшени команди', () => {
     expect(p.changes[1]).toEqual({ key: 13, label: 'PR||MR', to: 'https://gl/mr/1\nhttps://gl/mr/2' });
   });
 
-  it('MR не знайдено / вже є — статус міняється, поле ні, є попередження', () => {
-    const none = buildUpdate(ISSUE, REVIEW, ctx());
+  it('MR не знайдено: без ручного вводу — MrNotFoundError; вручну — посилання з рядків; порожньо — лише статус', () => {
+    expect(() => buildUpdate(ISSUE, REVIEW, ctx())).toThrow(MrNotFoundError);
+    expect(() => buildUpdate(ISSUE, REVIEW, ctx())).toThrow('MR для #58666 не знайдено — встав посилання вручну');
+    const manual = buildUpdate(ISSUE, REVIEW, ctx({ answers: { [mrAnswerKey(1)]: ' https://gl/mr/5\n\nhttps://gl/mr/6 ' } }));
+    expect(manual.update.custom_fields).toEqual([{ id: 13, value: 'https://gl/mr/1\nhttps://gl/mr/5\nhttps://gl/mr/6' }]);
+    expect(manual.changes[1]?.to).toBe('https://gl/mr/5\nhttps://gl/mr/6');
+    const none = buildUpdate(ISSUE, REVIEW, ctx({ answers: { '1:mr': '  ' } }));
     expect(none.update).toEqual({ status_id: 4 });
-    expect(none.warnings).toEqual(['Відкритих MR не знайдено']);
+    expect(none.warnings).toEqual(['MR не знайдено']);
+    expect(hasManualMr({ '1:mr': '' })).toBe(true);
+    expect(hasManualMr({ '1:0': 'x' })).toBe(false);
     const dup = buildUpdate(ISSUE, REVIEW, ctx({ mrLinks: ['https://gl/mr/1'] }));
     expect(dup.update).toEqual({ status_id: 4 });
     expect(dup.warnings).toEqual(['MR уже є в полі «PR||MR»']);

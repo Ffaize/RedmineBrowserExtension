@@ -1,5 +1,5 @@
 /**
- * Мінімальний клієнт GitLab REST API v4: лише пошук відкритих merge requests.
+ * Мінімальний клієнт GitLab REST API v4: пошук merge requests, коментарі, мої події.
  * fetch передається ззовні (для тестів).
  */
 import { RedmineError, type FetchFn } from './redmine';
@@ -21,10 +21,15 @@ export interface MergeRequest {
   title: string;
   source_branch: string;
   web_url: string;
+  /** opened | merged | closed | locked */
+  state: string;
   project_id: number;
   /** Кількість коментарів людей (без системних) */
   user_notes_count: number;
 }
+
+/** Які MR підставляються в «посилання на MR». */
+const LINKED_STATES = ['opened', 'merged'];
 
 /** Коментар у MR (`/projects/:id/merge_requests/:iid/notes`). */
 export interface MrNote {
@@ -98,17 +103,20 @@ export class GitLabClient {
     return list.filter((n) => !n.system);
   }
 
-  /** Відкриті MR у межах scope, де в гілці або заголовку є номер задачі. */
-  async openMergeRequests(scope: GitLabScope, issueId: number): Promise<MergeRequest[]> {
-    const q = new URLSearchParams({ state: 'opened', scope, per_page: '100', search: String(issueId), in: 'title' });
+  /**
+   * Відкриті й змерджені MR у межах scope, де в гілці або заголовку є номер задачі
+   * (на рев’ю задача часто йде, коли MR уже змерджено). Закриті без мерджу — ні.
+   */
+  async issueMergeRequests(scope: GitLabScope, issueId: number): Promise<MergeRequest[]> {
+    const q = new URLSearchParams({ state: 'all', scope, per_page: '100', search: String(issueId), in: 'title' });
     const [byTitle, recent] = await Promise.all([
       this.get<MergeRequest[]>(`/merge_requests?${q}`),
-      // Пошук GitLab не дивиться в назву гілки — додатково беремо останні відкриті й фільтруємо самі
-      this.allOpenMergeRequests(scope),
+      // Пошук GitLab не дивиться в назву гілки — додатково беремо останні й фільтруємо самі
+      this.get<MergeRequest[]>(`/merge_requests?${new URLSearchParams({ state: 'all', scope, per_page: '100' })}`),
     ]);
     const seen = new Set<string>();
     return [...byTitle, ...recent].filter((mr) => {
-      if (seen.has(mr.web_url) || !mrMatchesIssue(mr, issueId)) return false;
+      if (seen.has(mr.web_url) || !LINKED_STATES.includes(mr.state) || !mrMatchesIssue(mr, issueId)) return false;
       seen.add(mr.web_url);
       return true;
     });

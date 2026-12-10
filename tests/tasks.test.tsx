@@ -83,11 +83,41 @@ describe('popup — таски', () => {
     expect(srv.puts[0]?.body).toEqual({ issue: { status_id: 4, custom_fields: [{ id: 13, value: 'https://gl.test/mr/1\nhttps://gl.test/mr/2' }] } });
   });
 
-  it('MR не знайдено — статус змінено, у тості попередження', async () => {
-    const { user } = await open();
+  it('MR не знайдено — нічого не записано, форма для посилань вручну; вставлене йде в поле', async () => {
+    const { user, srv, f } = await open();
     await screen.findByText('#58700');
     await user.click(within(row(58700)).getByRole('button', { name: 'На код-рев’ю' }));
-    expect(await screen.findByText(/Статус → Code Review · Відкритих MR не знайдено/)).toBeTruthy();
+    expect(await screen.findByText('MR для #58700 не знайдено — встав посилання вручну')).toBeTruthy();
+    expect(srv.puts).toEqual([]);
+    const links = screen.getByLabelText('PR||MR') as HTMLTextAreaElement;
+    expect(document.activeElement).toBe(links);
+    expect(screen.getByText('PR||MR — MR не знайдено, встав посилання (кожне з нового рядка)')).toBeTruthy();
+    await user.type(links, 'https://gl.test/mr/9');
+    const searches = (): number => f.calls.filter((c) => c.url.searchParams.has('search')).length;
+    const searchesBefore = searches();
+    await user.click(screen.getByRole('button', { name: 'Застосувати' }));
+    expect(await screen.findByText(/#58700 · На код-рев’ю: Статус → Code Review, PR\|\|MR → https:\/\/gl.test\/mr\/9/)).toBeTruthy();
+    expect(srv.puts[0]?.body).toEqual({ issue: { status_id: 4, custom_fields: [{ id: 13, value: 'https://gl.test/mr/9' }] } });
+    // ручні посилання — GitLab більше не питаємо
+    expect(searches()).toBe(searchesBefore);
+  });
+
+  it('MR не знайдено, поле лишили порожнім — лише статус і попередження', async () => {
+    const { user, srv } = await open();
+    await screen.findByText('#58700');
+    await user.click(within(row(58700)).getByRole('button', { name: 'На код-рев’ю' }));
+    await screen.findByLabelText('PR||MR');
+    await user.click(screen.getByRole('button', { name: 'Застосувати' }));
+    expect(await screen.findByText(/Статус → Code Review · MR не знайдено/)).toBeTruthy();
+    expect(srv.puts[0]?.body).toEqual({ issue: { status_id: 4 } });
+  });
+
+  it('змерджені MR теж підставляються', async () => {
+    const { user, srv } = await open({ mrs: [{ iid: 3, title: 'Feature #58700', source_branch: 'a', web_url: 'https://gl.test/mr/3', state: 'merged' }] });
+    await screen.findByText('#58700');
+    await user.click(within(row(58700)).getByRole('button', { name: 'На код-рев’ю' }));
+    await screen.findByText(/PR\|\|MR → https:\/\/gl.test\/mr\/3/);
+    expect(srv.puts[0]?.body).toEqual({ issue: { status_id: 4, custom_fields: [{ id: 13, value: 'https://gl.test/mr/3' }] } });
   });
 
   it('«Ready for testing» питає версії: підставлено поточну версію з крапкою, можна дописати білд', async () => {

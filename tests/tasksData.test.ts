@@ -37,18 +37,21 @@ describe('GitLabClient', () => {
     expect(isGitLabConfigured(DEFAULT_SETTINGS.gitlab)).toBe(false);
   });
 
-  it('шукає мої відкриті MR: заголовок + гілка, без дублів; заголовок PRIVATE-TOKEN', async () => {
+  it('шукає мої відкриті й змерджені MR (закриті — ні): заголовок + гілка, без дублів; заголовок PRIVATE-TOKEN', async () => {
     const f = setup(tasksServer({
-      mrs: [MR(1, '[3.9.96] Feature #58666 - A', 'f/a'), MR(2, 'Інше', 'feature/58666-b'), MR(3, 'Bug #1', 'f/c')],
+      mrs: [
+        MR(1, '[3.9.96] Feature #58666 - A', 'f/a'), MR(2, 'Інше', 'feature/58666-b'), MR(3, 'Bug #1', 'f/c'),
+        { ...MR(4, 'Feature #58666 - merged', 'f/d'), state: 'merged' }, { ...MR(5, 'Feature #58666 - closed', 'f/e'), state: 'closed' },
+      ],
     }).routes);
-    const list = await new GitLabClient('https://gl.test/', 'GLT').openMergeRequests('created_by_me', 58666);
-    expect(list.map((m) => m.iid)).toEqual([1, 2]);
+    const list = await new GitLabClient('https://gl.test/', 'GLT').issueMergeRequests('created_by_me', 58666);
+    expect(list.map((m) => m.iid)).toEqual([1, 4, 2]);
     const call = f.calls[0];
     expect(call?.url.origin).toBe('https://gl.test');
     expect(call?.headers['PRIVATE-TOKEN']).toBe('GLT');
     expect(call?.credentials).toBe('omit');
     expect(f.calls.map((c) => c.url.searchParams.get('scope'))).toEqual(['created_by_me', 'created_by_me']);
-    expect(f.calls.map((c) => c.url.searchParams.get('state'))).toEqual(['opened', 'opened']);
+    expect(f.calls.map((c) => c.url.searchParams.get('state'))).toEqual(['all', 'all']);
   });
 
   it('помилки: мережа, 401, 403, 500, не JSON', async () => {
