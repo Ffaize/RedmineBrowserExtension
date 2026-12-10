@@ -72,7 +72,10 @@ export interface Issue {
   fixed_version?: IdName;
   assigned_to?: IdName;
   priority?: IdName;
+  done_ratio?: number;
   custom_fields?: CustomFieldValue[];
+  /** Лише з include=allowed_statuses (Redmine 5+): куди воркфлоу дозволяє мені перевести задачу */
+  allowed_statuses?: IssueStatus[];
 }
 
 /** Тіло PUT /issues/:id.json */
@@ -122,6 +125,10 @@ export interface IssuesResponse {
 
 export interface IssueResponse {
   issue: Issue;
+}
+
+export interface ProjectResponse {
+  project: IdName & { issue_custom_fields?: IdName[] };
 }
 
 export interface Activity {

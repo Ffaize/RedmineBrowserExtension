@@ -1,6 +1,39 @@
 /** Фейкові маршрути для тасок: Redmine (задачі, статуси, учасники, PUT) + GitLab (MR). */
-import type { Issue } from '../types/redmine';
+import type { Issue, IssueUpdate } from '../types/redmine';
+import { DEFAULT_ACTIONS, type TaskAction } from '../lib/taskActions';
 import { json, type Call, type Handler } from './fakeRedmine';
+
+/**
+ * Екшени команди як у реальному налаштуванні (стандартні вже без кастомних полів):
+ * рев’юер, девелопер, MR у PR||MR, версії через {input;type:version}.
+ */
+export const TEAM_ACTIONS: TaskAction[] = [
+  {
+    id: 'start', name: 'Взяти в роботу', icon: 'play', type: 'update', fromStatuses: ['New', 'To Do'], confirm: false, enabled: true,
+    changes: [
+      { field: { kind: 'std', field: 'assignee' }, value: { kind: 'me' } },
+      { field: { kind: 'custom', name: 'Reviewer' }, value: { kind: 'user', name: 'Vlad Gorshkov' } },
+      { field: { kind: 'custom', name: 'Developer' }, value: { kind: 'me' } },
+      { field: { kind: 'std', field: 'status' }, value: { kind: 'value', value: 'In Progress' } },
+    ],
+  },
+  {
+    id: 'review', name: 'На код-рев’ю', icon: 'review', type: 'update', fromStatuses: ['In Progress'], confirm: false, enabled: true,
+    changes: [
+      { field: { kind: 'std', field: 'status' }, value: { kind: 'value', value: 'Code Review' } },
+      { field: { kind: 'custom', name: 'PR||MR' }, value: { kind: 'mrLinks' } },
+    ],
+  },
+  {
+    id: 'testing', name: 'Ready for testing', icon: 'test', type: 'update', fromStatuses: ['Code Review'], confirm: true, enabled: true,
+    changes: [
+      { field: { kind: 'std', field: 'status' }, value: { kind: 'value', value: 'Ready for testing' } },
+      { field: { kind: 'custom', name: 'Server version' }, value: { kind: 'value', value: '{input;type:version}' } },
+      { field: { kind: 'custom', name: 'Parcel locker version' }, value: { kind: 'value', value: '{input;type:version}' } },
+    ],
+  },
+  DEFAULT_ACTIONS[3] as TaskAction,
+];
 
 export const STATUSES = [
   { id: 1, name: 'New' }, { id: 2, name: 'To Do' }, { id: 3, name: 'In Progress' },
@@ -34,7 +67,15 @@ export interface Note { id: number; created_at: string; system: boolean; author:
 export const note = (id: number, who: string, at: string, extra: Partial<Note> = {}): Note =>
   ({ id, created_at: at, system: false, author: { username: who }, ...extra });
 
-export function tasksServer(opts: { issues?: Issue[]; mrs?: MR[]; notes?: Record<number, Note[]>; pageLimit?: number } = {}) {
+const USERS = [{ id: 5, name: 'Іван Петренко' }, { id: 7, name: 'Vlad Gorshkov' }];
+
+export function tasksServer(opts: {
+  issues?: Issue[]; mrs?: MR[]; notes?: Record<number, Note[]>; pageLimit?: number;
+  /** id задачі → куди воркфлоу дозволяє (allowed_statuses); немає — Redmine поле не віддає */
+  allowed?: Record<number, number[]>;
+  /** Кастомні поля, які Redmine мовчки ігнорує при PUT (немає прав) */
+  ignore?: number[];
+} = {}) {
   const issues = [...(opts.issues ?? [])];
   const mrs = opts.mrs ?? [];
   const puts: { id: number; body: unknown }[] = [];
@@ -49,19 +90,36 @@ export function tasksServer(opts: { issues?: Issue[]; mrs?: MR[]; notes?: Record
     'GET /issues/*': ({ url }) => {
       const id = Number(/\/issues\/(\d+)\.json/.exec(url.pathname)?.[1]);
       const i = issues.find((x) => x.id === id);
-      return i ? json({ issue: i }) : new Response('', { status: 404 });
+      if (!i) return new Response('', { status: 404 });
+      const allowed = url.searchParams.get('include') === 'allowed_statuses' ? opts.allowed?.[id] : undefined;
+      return json({ issue: allowed ? { ...i, allowed_statuses: STATUSES.filter((x) => allowed.includes(x.id)) } : i });
     },
     'PUT /issues/*': ({ url, body }: Call) => {
       const id = Number(/\/issues\/(\d+)\.json/.exec(url.pathname)?.[1]);
       puts.push({ id, body });
       const i = issues.find((x) => x.id === id);
-      const st = (body as { issue: { status_id?: number } }).issue.status_id;
-      if (i && st) i.status = STATUSES.find((s) => s.id === st) as { id: number; name: string };
+      // Як Redmine: застосовує, що можна; поля з ignore мовчки пропускає
+      const u = (body as { issue: IssueUpdate }).issue;
+      if (i) {
+        if (u.status_id) i.status = STATUSES.find((s) => s.id === u.status_id) as { id: number; name: string };
+        if (u.assigned_to_id !== undefined) i.assigned_to = USERS.find((x) => x.id === u.assigned_to_id);
+        if (u.done_ratio !== undefined) i.done_ratio = u.done_ratio;
+        if (u.fixed_version_id !== undefined) i.fixed_version = u.fixed_version_id === '' ? undefined : { id: u.fixed_version_id, name: '3.9.96' };
+        if (u.priority_id !== undefined) i.priority = { id: u.priority_id, name: 'P' };
+        for (const c of u.custom_fields ?? []) {
+          const f = i.custom_fields?.find((x) => x.id === c.id);
+          if (f && !opts.ignore?.includes(c.id)) f.value = c.value;
+        }
+      }
       return new Response(null, { status: 204 });
     },
     'GET /issue_statuses.json': () => json({ issue_statuses: STATUSES }),
     'GET /enumerations/issue_priorities.json': () => json({ issue_priorities: [{ id: 2, name: 'Normal' }, { id: 3, name: 'High' }] }),
     'GET /projects/*': ({ url }) => {
+      if (url.searchParams.get('include') === 'issue_custom_fields') {
+        const pid = Number(/\/projects\/(\d+)\.json/.exec(url.pathname)?.[1]);
+        return json({ project: { id: pid, name: 'PortX', issue_custom_fields: CUSTOM().map(({ id, name }) => ({ id, name })) } });
+      }
       if (url.pathname.endsWith('/versions.json')) {
         return json({ versions: [{ id: 30, name: '3.9.96', status: 'open', project: { id: 1, name: 'PortX' } }] });
       }

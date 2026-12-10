@@ -1,17 +1,17 @@
 import { describe, expect, it, vi } from 'vitest';
-import { findMergeRequests, getMyTasks, getProjectMembers, getStatuses, runAction } from '../lib/data';
+import { findMergeRequests, getAllowedStatuses, getMyTasks, getProjectCustomFields, getProjectMembers, getStatuses, runAction } from '../lib/data';
 import { GitLabClient, GitLabError, isGitLabConfigured, mrMatchesIssue } from '../lib/gitlab';
 import { DEFAULT_SETTINGS, migrateSettings, type Settings } from '../lib/settings';
 import { exportAll, importAll, loadPopupTab, loadSettings, saveSettings, savePopupTab } from '../lib/storage';
 import { DEFAULT_ACTIONS, type TaskAction } from '../lib/taskActions';
 import { fakeFetch, json, type Handler } from './fakeRedmine';
-import { myIssue, tasksServer } from './fakeTasks';
+import { TEAM_ACTIONS, myIssue, tasksServer } from './fakeTasks';
 
 const S: Settings = {
   ...DEFAULT_SETTINGS, url: 'https://r.test', apiKey: 'KEY',
   gitlab: { url: 'https://gl.test', token: 'GLT', scope: 'created_by_me' },
 };
-const [START, REVIEW, TESTING] = DEFAULT_ACTIONS as [TaskAction, TaskAction, TaskAction];
+const [START, REVIEW, TESTING] = TEAM_ACTIONS as [TaskAction, TaskAction, TaskAction];
 
 function setup(routes: Record<string, Handler>) {
   const f = fakeFetch(routes);
@@ -139,7 +139,7 @@ describe('runAction', () => {
   it('«Ready for testing»: відповіді з форми', async () => {
     const srv = tasksServer({ issues: [myIssue(9, 'A', 4)] });
     setup(srv.routes);
-    await runAction(S, 9, TESTING, { 1: '3.9.96.7', 2: '3.9.96.2' }, { sprint: 103, version: '3.9.96' });
+    await runAction(S, 9, TESTING, { '1:0': '3.9.96.7', '2:0': '3.9.96.2' }, { sprint: 103, version: '3.9.96' });
     expect(srv.puts[0]?.body).toEqual({
       issue: { status_id: 5, custom_fields: [{ id: 14, value: '3.9.96.7' }, { id: 15, value: '3.9.96.2' }] },
     });
@@ -172,7 +172,51 @@ describe('runAction', () => {
     const srv = tasksServer({ issues: [myIssue(9, 'A', 2)] });
     setup({ ...srv.routes, 'GET /users/current.json': () => json({ user: { id: 5, login: 'ivan', firstname: '', lastname: '' } }) });
     const plan = await runAction(S, 9, START, {}, null);
-    expect(plan.changes[0]).toEqual({ label: 'Призначено', to: 'ivan' });
+    expect(plan.changes[0]).toEqual({ key: 'assignee', label: 'Призначено', to: 'ivan' });
+  });
+
+  it('воркфлоу не дозволяє перехід — помилка до запису', async () => {
+    const srv = tasksServer({ issues: [myIssue(9, 'A', 2)], allowed: { 9: [2, 6] } });
+    setup(srv.routes);
+    await expect(runAction(S, 9, START, {}, null)).rejects.toThrow('Redmine не дозволяє перехід «To Do» → «In Progress»');
+    expect(srv.puts).toEqual([]);
+  });
+
+  it('Redmine мовчки не змінив поле — попередження після перечитування', async () => {
+    const srv = tasksServer({ issues: [myIssue(9, 'A', 2)], allowed: { 9: [2, 3] }, ignore: [11] });
+    setup(srv.routes);
+    const plan = await runAction(S, 9, START, {}, null);
+    expect(plan.warnings).toEqual(['Redmine не змінив: Reviewer — перевір права чи воркфлоу']);
+  });
+
+  it('поля немає в задачі — пропущено, решта записана', async () => {
+    const issue = { ...myIssue(9, 'A', 4), custom_fields: [] };
+    const srv = tasksServer({ issues: [issue] });
+    setup(srv.routes);
+    const plan = await runAction(S, 9, TESTING, {}, { sprint: 103, version: '3.9.96' });
+    expect(srv.puts[0]?.body).toEqual({ issue: { status_id: 5 } });
+    expect(plan.warnings).toEqual([
+      'Поле «Server version» пропущено — його немає в задачі #9', 'Поле «Parcel locker version» пропущено — його немає в задачі #9',
+    ]);
+  });
+
+  it('getAllowedStatuses: переходи з Redmine, старий Redmine чи збій — null; кеш', async () => {
+    const srv = tasksServer({ issues: [myIssue(1, 'A', 2), myIssue(2, 'B', 3)], allowed: { 1: [2, 3] } });
+    const f = setup(srv.routes);
+    const out = await getAllowedStatuses(S, [1, 2, 404]);
+    expect(out[1]?.map((x) => x.id)).toEqual([2, 3]);
+    expect(out[2]).toBeNull();
+    expect(out[404]).toBeNull();
+    const before = f.calls.length;
+    await getAllowedStatuses(S, [1, 2]);
+    expect(f.calls.length).toBe(before);
+  });
+
+  it('getProjectCustomFields: поля проєкту; Redmine без поля — порожньо', async () => {
+    setup(tasksServer().routes);
+    expect((await getProjectCustomFields(S, 1)).map((x) => x.name)).toContain('Server version');
+    setup({ 'GET /projects/*': () => json({ project: { id: 2, name: 'X' } }) });
+    expect(await getProjectCustomFields(S, 2)).toEqual([]);
   });
 
   it('findMergeRequests повертає посилання', async () => {

@@ -9,13 +9,15 @@ import { PinButton } from '../../components/PinButton';
 import { StatusBadge } from '../../components/StatusBadge';
 import { useToast } from '../../components/Toast';
 import { Button, Spinner, cx } from '../../components/ui';
-import { OPEN_FRESH_MS, getMe, getMrComments, getMyTasks, getStatuses, runAction, type Force } from '../../lib/data';
+import {
+  OPEN_FRESH_MS, findMergeRequests, getAllowedStatuses, getMe, getMrComments, getMyTasks, getStatuses, runAction, type Force,
+} from '../../lib/data';
 import { isReviewStatus, newCount, type MrComments, type MrSeen } from '../../lib/mrComments';
-import { loadMrSeen, markMrSeen } from '../../lib/storage';
+import { cacheClear, loadMrSeen, markMrSeen } from '../../lib/storage';
 import { errorMessage } from '../../lib/redmine';
 import {
-  askDefault, describeValue, fieldLabel, groupIssues, isActionAvailable, needsForm, splitByAssignee,
-  type ProjectGroup, type TaskAction,
+  actionInputs, blockedReason, describeValue, fieldLabel, groupIssues, inputDefault, isActionAvailable, needsForm, needsMrInput,
+  splitByAssignee, type ActionInput, type ProjectGroup, type TaskAction,
 } from '../../lib/taskActions';
 import { PopupHeader } from './Header';
 import { TeamSection } from './parts';
@@ -35,10 +37,13 @@ export default function Tasks({ ctx }: { ctx: PopupCtx }): ReactElement {
   const [busy, setBusy] = useState<string | null>(null);
   const [comments, setComments] = useState<Record<number, MrComments[]>>({});
   const [seen, setSeen] = useState<MrSeen>({});
+  const [allowed, setAllowed] = useState<Record<number, IssueStatus[] | null>>({});
 
   const load = useCallback(async (force: Force) => {
     setLoading(true);
     try {
+      // Дозволені переходи живуть у кеші тасок; повне оновлення тягне й їх
+      if (force === true) await cacheClear('tasks:allowed:');
       const [list, st, me] = await Promise.all([getMyTasks(s, force), getStatuses(s, force === true), getMe(s)]);
       setMeId(me.id);
       setIssues(list);
@@ -88,13 +93,20 @@ export default function Tasks({ ctx }: { ctx: PopupCtx }): ReactElement {
   }, [split, statuses, query, pinnedAll]);
   const pinnedSet = new Set(pinned);
 
+  // Куди воркфлоу дозволяє перевести мої й закріплені таски — щоб наперед засірити недоступні екшени
+  const allowedIds = useMemo(() => [...new Set([...split.mine, ...pinnedAll].map((i) => i.id))].sort((a, b) => a - b).join(','), [split, pinnedAll]);
+  useEffect(() => {
+    if (!allowedIds) return;
+    void getAllowedStatuses(s, allowedIds.split(',').map(Number)).then(setAllowed);
+  }, [s, allowedIds, issues]);
+
   const tpl = ctx.sprint ? { sprint: ctx.sprint.sprint.number, version: ctx.sprint.version?.name } : null;
 
-  const run = async (issue: Issue, action: TaskAction, asked: Record<number, string>): Promise<void> => {
+  const run = async (issue: Issue, action: TaskAction, answers: Record<string, string>): Promise<void> => {
     const key = `${issue.id}:${action.id}`;
     setBusy(key);
     try {
-      const plan = await runAction(s, issue.id, action, asked, tpl);
+      const plan = await runAction(s, issue.id, action, answers, tpl);
       setForm(null);
       const done = plan.changes.length
         ? `#${issue.id} · ${action.name}: ${plan.changes.map((c) => `${c.label} → ${c.to.split('\n').length > 1 ? tr('{0} посилання', c.to.split('\n').length) : c.to}`).join(', ')}`
@@ -130,20 +142,23 @@ export default function Tasks({ ctx }: { ctx: PopupCtx }): ReactElement {
             key={issue.id}
             issue={issue}
             url={`${s.url}/issues/${issue.id}`}
-            actions={withActions ? actions.filter((a) => isActionAvailable(a, issue.status.name)) : []}
+            actions={withActions ? actions.filter((a) => isActionAvailable(a, issue.status.name))
+              .map((a) => ({ action: a, blocked: blockedReason(a, issue, statuses, allowed[issue.id]) })) : []}
             busy={busy}
             mrs={withActions ? comments[issue.id] ?? [] : []}
             seen={seen}
             onOpenMr={openMr}
             form={form?.issueId === issue.id ? form.action : null}
             tpl={tpl}
-            onAction={(a) => {
-              if (a.type === 'log') ctx.go.details(issue, undefined, 'tasks');
+            onFindMr={() => findMergeRequests(s, issue.id)}
+            onAction={(a, blocked) => {
+              if (blocked) toast({ text: `#${issue.id} · ${a.name}: ${blocked}`, tone: 'error', duration: 5000 });
+              else if (a.type === 'log') ctx.go.details(issue, undefined, 'tasks');
               else if (needsForm(a)) setForm(form?.issueId === issue.id && form.action.id === a.id ? null : { issueId: issue.id, action: a });
               else void run(issue, a, {});
             }}
             onCancel={() => setForm(null)}
-            onApply={(a, asked) => void run(issue, a, asked)}
+            onApply={(a, answers) => void run(issue, a, answers)}
             pinned={pinnedSet.has(issue.id)}
             onPin={togglePin}
           />
@@ -198,12 +213,12 @@ export default function Tasks({ ctx }: { ctx: PopupCtx }): ReactElement {
 }
 
 function TaskRow({
-  issue, url, actions, busy, mrs, seen, onOpenMr, form, tpl, onAction, onCancel, onApply, pinned, onPin,
+  issue, url, actions, busy, mrs, seen, onOpenMr, form, tpl, onFindMr, onAction, onCancel, onApply, pinned, onPin,
 }: {
-  issue: Issue; url: string; actions: TaskAction[]; busy: string | null; form: TaskAction | null;
+  issue: Issue; url: string; actions: { action: TaskAction; blocked: string | null }[]; busy: string | null; form: TaskAction | null;
   mrs: MrComments[]; seen: MrSeen; onOpenMr: (url: string) => void;
-  tpl: { sprint: number; version?: string } | null;
-  onAction: (a: TaskAction) => void; onCancel: () => void; onApply: (a: TaskAction, asked: Record<number, string>) => void;
+  tpl: { sprint: number; version?: string } | null; onFindMr: () => Promise<string[]>;
+  onAction: (a: TaskAction, blocked: string | null) => void; onCancel: () => void; onApply: (a: TaskAction, answers: Record<string, string>) => void;
   pinned: boolean; onPin: (id: number) => void;
 }): ReactElement {
   return (
@@ -230,18 +245,20 @@ function TaskRow({
         <div className="pt-0.5"><PinButton id={issue.id} pinned={pinned} onToggle={onPin} /></div>
         {actions.length > 0 && (
           <div className="flex shrink-0 items-center gap-1 pt-0.5">
-            {actions.map((a) => {
+            {actions.map(({ action: a, blocked }) => {
               const Icon = ACTION_ICON[a.icon];
               const isBusy = busy === `${issue.id}:${a.id}`;
               return (
                 <button
-                  key={a.id} type="button" aria-label={a.name} title={a.name}
-                  aria-expanded={needsForm(a) ? form?.id === a.id : undefined}
+                  key={a.id} type="button" aria-label={a.name} title={blocked ? `${a.name} — ${blocked}` : a.name}
+                  aria-expanded={needsForm(a) && !blocked ? form?.id === a.id : undefined}
+                  aria-disabled={blocked ? true : undefined}
                   disabled={busy !== null}
-                  onClick={() => onAction(a)}
+                  onClick={() => onAction(a, blocked)}
                   className={cx(
                     'press flex h-8 w-8 items-center justify-center rounded-full cursor-pointer disabled:cursor-not-allowed disabled:opacity-50',
-                    form?.id === a.id ? 'bg-accent text-white' : 'bg-accent-bg text-accent hover:bg-accent hover:text-white',
+                    blocked ? 'bg-chip text-muted opacity-60 cursor-help'
+                      : form?.id === a.id ? 'bg-accent text-white' : 'bg-accent-bg text-accent hover:bg-accent hover:text-white',
                   )}
                 >
                   {isBusy ? <Spinner size={13} /> : <Icon size={14} />}
@@ -252,45 +269,79 @@ function TaskRow({
         )}
       </div>
       {form && (
-        <ActionForm key={form.id} action={form} tpl={tpl} busy={busy === `${issue.id}:${form.id}`} onCancel={onCancel} onApply={(asked) => onApply(form, asked)} />
+        <ActionForm key={form.id} action={form} tpl={tpl} onFindMr={onFindMr} busy={busy === `${issue.id}:${form.id}`} onCancel={onCancel} onApply={(answers) => onApply(form, answers)} />
       )}
     </div>
   );
 }
 
-function ActionForm({ action, tpl, busy, onCancel, onApply }: {
+function ActionForm({ action, tpl, busy, onFindMr, onCancel, onApply }: {
   action: TaskAction; tpl: { sprint: number; version?: string } | null; busy: boolean;
-  onCancel: () => void; onApply: (asked: Record<number, string>) => void;
+  onFindMr: () => Promise<string[]>; onCancel: () => void; onApply: (answers: Record<string, string>) => void;
 }): ReactElement {
-  const [asked, setAsked] = useState<Record<number, string>>(() => Object.fromEntries(
-    action.changes.flatMap((c, i) => (c.value.kind === 'ask' ? [[i, askDefault(c.value, tpl)]] : [])),
+  const inputs = actionInputs(action);
+  const [answers, setAnswers] = useState<Record<string, string>>(() => Object.fromEntries(
+    inputs.map((i) => [i.key, inputDefault(i.token, { tpl, mrLinks: [] })]),
   ));
+  // {input;type:mr} — підставити знайдені MR, якщо користувач ще нічого не ввів
+  const [mrLoading, setMrLoading] = useState(() => needsMrInput(action));
+  useEffect(() => {
+    if (!needsMrInput(action)) return;
+    void onFindMr().catch(() => [] as string[]).then((links) => {
+      setAnswers((prev) => {
+        const next = { ...prev };
+        for (const i of inputs) if (i.token.type === 'mr' && i.token.default === null && !prev[i.key]) next[i.key] = links.join('\n');
+        return next;
+      });
+      setMrLoading(false);
+    });
+  }, []); // один раз на відкриття форми
+  const first = inputs[0]?.key;
   return (
     <form
       className="anim-expand flex flex-col gap-2.5 px-3.5 pb-3"
-      onSubmit={(e) => { e.preventDefault(); onApply(asked); }}
+      onSubmit={(e) => { e.preventDefault(); onApply(answers); }}
     >
       <div className="text-[13px] font-semibold">{action.name}</div>
       <div className="flex flex-col gap-1.5">
-        {action.changes.map((c, i) => (c.value.kind === 'ask' ? (
-          <label key={i} className="flex flex-col gap-1">
-            <span className="text-[12px] text-muted">{fieldLabel(c.field)}</span>
-            <input
-              aria-label={fieldLabel(c.field)}
-              autoFocus={i === action.changes.findIndex((x) => x.value.kind === 'ask')}
-              value={asked[i]}
-              onChange={(e) => setAsked({ ...asked, [i]: e.target.value })}
-              onFocus={(e) => { const el = e.currentTarget; el.setSelectionRange(el.value.length, el.value.length); }}
-              className="h-9 rounded-xl border-0 bg-card px-3 text-[13px] outline-none"
-            />
-          </label>
-        ) : (
-          <div key={i} className="flex items-baseline gap-2 text-[12px]">
-            <span className="text-muted">{fieldLabel(c.field)}</span>
-            <span className="text-muted">→</span>
-            <span className="min-w-0 truncate font-medium">{describeValue(c.value)}</span>
-          </div>
-        )))}
+        {action.changes.map((c, ci) => {
+          const own = inputs.filter((i) => i.change === ci);
+          if (own.length === 0) {
+            return (
+              <div key={ci} className="flex items-baseline gap-2 text-[12px]">
+                <span className="text-muted">{fieldLabel(c.field)}</span>
+                <span className="text-muted">→</span>
+                <span className="min-w-0 truncate font-medium">{describeValue(c.value)}</span>
+              </div>
+            );
+          }
+          // Текст довкола плейсхолдера (напр. «Зібрано в ‹версія›») — підказкою біля назви поля
+          const around = own.length === 1 && (c.value as { value: string }).value.trim().length !== tokenLen(own[0] as ActionInput /* own.length === 1 */);
+          return own.map((i) => {
+            const common = {
+              'aria-label': i.label,
+              autoFocus: i.key === first,
+              value: answers[i.key],
+              className: 'rounded-xl border-0 bg-card px-3 text-[13px] outline-none',
+            };
+            return (
+              <label key={i.key} className="flex flex-col gap-1">
+                <span className="flex items-center gap-1.5 text-[12px] text-muted">
+                  {i.label}{around && <span className="truncate opacity-70">· {describeValue(c.value)}</span>}
+                  {i.token.type === 'mr' && mrLoading && <Spinner size={11} />}
+                </span>
+                {i.token.type === 'mr' ? (
+                  <textarea {...common} rows={2} onChange={(e) => setAnswers({ ...answers, [i.key]: e.target.value })} className={cx(common.className, 'py-2 resize-y')} />
+                ) : (
+                  <input {...common}
+                    onChange={(e) => setAnswers({ ...answers, [i.key]: e.target.value })}
+                    onFocus={(e) => { const el = e.currentTarget; el.setSelectionRange(el.value.length, el.value.length); }}
+                    className={cx(common.className, 'h-9')} />
+                )}
+              </label>
+            );
+          });
+        })}
       </div>
       <div className="flex justify-end gap-2">
         <Button size="sm" variant="ghost" onClick={onCancel}>{tr('Скасувати')}</Button>
@@ -299,6 +350,8 @@ function ActionForm({ action, tpl, busy, onCancel, onApply }: {
     </form>
   );
 }
+
+const tokenLen = (i: ActionInput): number => i.token.end - i.token.start;
 
 /** Бейдж коментарів у MR: скільки всього, скільки нових від інших; клік — відкрити MR і позначити переглянутим. */
 function MrChip({ c, fresh, withIid, onOpen }: { c: MrComments; fresh: number; withIid: boolean; onOpen: () => void }): ReactElement {
