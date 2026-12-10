@@ -2,8 +2,13 @@
  * Таски на мені й екшени над ними (чисті функції, без I/O).
  *
  * Екшен = іконка + «з яких статусів» + список змін «поле → значення».
- * Значення зберігаються назвами (статус «In Progress», користувач «Vlad Gorshkov», поле «Reviewer»)
- * і перетворюються на id під час запуску — так стандартні пресети працюють без знання id конкретного Redmine.
+ * Поля й користувачі зберігаються з id із Redmine (вибір зі списку в налаштуваннях) і назвою — запасний пошук.
+ * Статуси, версії, пріоритети — назвами, id знаходяться під час запуску.
+ *
+ * У текстових значеннях працюють плейсхолдери:
+ * - `{version}`, `{sprint}`, `{sprint±N}` — підставляються мовчки;
+ * - `{input;type:version|sprint|text|mr;default:…}` — поле вводу у формі перед запуском,
+ *   заповнене поточною версією / спринтом / default / посиланнями на MR; текст довкола лишається як є.
  */
 import type { CustomFieldValue, IdName, Issue, IssueStatus, IssueUpdate } from '../types/redmine';
 import { renderSubject, type SubjectContext } from './quickTasks';
@@ -11,16 +16,15 @@ import { tr } from './i18n';
 
 export type StdField = 'status' | 'assignee' | 'doneRatio' | 'fixedVersion' | 'priority' | 'notes';
 
-export type FieldRef = { kind: 'std'; field: StdField } | { kind: 'custom'; name: string };
+/** Кастомне поле: id з Redmine (надійно), назва — для показу й запасного пошуку. */
+export type FieldRef = { kind: 'std'; field: StdField } | { kind: 'custom'; name: string; id?: number };
 
 export type ValueSpec =
-  /** Значення як є; для статусу/пріоритету/версії/виконавця — назва, яку знайду за списком */
+  /** Текст; для статусу/пріоритету/версії/виконавця — назва, яку знайду за списком. Може містити {input…} */
   | { kind: 'value'; value: string }
-  /** Користувач за іменем (для кастомних полів типу «користувач») */
-  | { kind: 'user'; name: string }
+  /** Користувач (для кастомних полів типу «користувач»): id з Redmine, ім'я — запасний пошук */
+  | { kind: 'user'; name: string; id?: number }
   | { kind: 'me' }
-  /** Спитати при запуску; default підтримує {version}, {sprint}… */
-  | { kind: 'ask'; default: string }
   /** Посилання на відкриті MR у GitLab, з нового рядка до наявних */
   | { kind: 'mrLinks' }
   | { kind: 'clear' };
@@ -57,32 +61,26 @@ export const STD_FIELD_LABELS: Record<StdField, string> = {
 };
 
 const std = (field: StdField): FieldRef => ({ kind: 'std', field });
-const cf = (name: string): FieldRef => ({ kind: 'custom', name });
 
+/**
+ * Стандартні екшени — лише переходи статусів і виконавець: кастомні поля в кожному Redmine свої,
+ * тож їх користувач додає сам, вибираючи зі списку полів свого Redmine.
+ */
 export const DEFAULT_ACTIONS: TaskAction[] = [
   {
     id: 'start', name: 'Взяти в роботу', icon: 'play', type: 'update', fromStatuses: ['New', 'To Do'], confirm: false, enabled: true,
     changes: [
       { field: std('assignee'), value: { kind: 'me' } },
-      { field: cf('Reviewer'), value: { kind: 'user', name: 'Vlad Gorshkov' } },
-      { field: cf('Developer'), value: { kind: 'me' } },
       { field: std('status'), value: { kind: 'value', value: 'In Progress' } },
     ],
   },
   {
     id: 'review', name: 'На код-рев’ю', icon: 'review', type: 'update', fromStatuses: ['In Progress'], confirm: false, enabled: true,
-    changes: [
-      { field: std('status'), value: { kind: 'value', value: 'Code Review' } },
-      { field: cf('PR||MR'), value: { kind: 'mrLinks' } },
-    ],
+    changes: [{ field: std('status'), value: { kind: 'value', value: 'Code Review' } }],
   },
   {
-    id: 'testing', name: 'Ready for testing', icon: 'test', type: 'update', fromStatuses: ['Code Review'], confirm: true, enabled: true,
-    changes: [
-      { field: std('status'), value: { kind: 'value', value: 'Ready for testing' } },
-      { field: cf('Server version'), value: { kind: 'ask', default: '{version}.' } },
-      { field: cf('Parcel locker version'), value: { kind: 'ask', default: '{version}.' } },
-    ],
+    id: 'testing', name: 'Ready for testing', icon: 'test', type: 'update', fromStatuses: ['Code Review'], confirm: false, enabled: true,
+    changes: [{ field: std('status'), value: { kind: 'value', value: 'Ready for testing' } }],
   },
   { id: 'log', name: 'Залогувати час', icon: 'log', type: 'log', fromStatuses: [], changes: [], confirm: false, enabled: true },
 ];
@@ -95,7 +93,7 @@ export function normName(s: string): string {
 const sameName = (a: string, b: string): boolean => normName(a) === normName(b);
 
 /** Ім'я користувача без урахування порядку слів: «Vlad Gorshkov» = «Gorshkov Vlad». */
-function sameUser(a: string, b: string): boolean {
+export function sameUser(a: string, b: string): boolean {
   const words = (s: string): string => s.split(/\s+/).map(normName).filter(Boolean).sort().join(' ');
   return words(a) === words(b);
 }
@@ -108,26 +106,134 @@ export function isActionAvailable(a: TaskAction, statusName: string): boolean {
   return a.enabled && (a.fromStatuses.length === 0 || a.fromStatuses.some((s) => sameName(s, statusName)));
 }
 
-/** Індекси змін, які треба спитати при запуску. */
-export function askedChanges(a: TaskAction): number[] {
-  return a.changes.flatMap((c, i) => (c.value.kind === 'ask' ? [i] : []));
+// ── Плейсхолдери {input…} ───────────────────────────────────
+
+export const INPUT_TYPES = ['version', 'sprint', 'text', 'mr'] as const;
+export type InputType = (typeof INPUT_TYPES)[number];
+
+export const INPUT_LABELS: Record<InputType, string> = { version: 'версія', sprint: 'спринт', text: 'текст', mr: 'MR' };
+
+export interface InputToken {
+  type: InputType;
+  /** null — значення за типом */
+  default: string | null;
+  start: number;
+  end: number;
+}
+
+/** Плейсхолдер для вставки в значення. */
+export const inputToken = (type: InputType): string => `{input;type:${type}}`;
+
+/** Знаходить `{input;…}` у тексті; дужки всередині default (напр. `{version}`) враховуються. */
+export function parseInputs(text: string): InputToken[] {
+  const out: InputToken[] = [];
+  let from = 0;
+  for (;;) {
+    const start = text.indexOf('{input', from);
+    if (start < 0) return out;
+    let depth = 0;
+    let end = -1;
+    for (let j = start; j < text.length; j++) {
+      if (text[j] === '{') depth++;
+      else if (text[j] === '}' && --depth === 0) { end = j + 1; break; }
+    }
+    if (end < 0) return out;
+    const [head, ...params] = text.slice(start + 1, end - 1).split(';');
+    from = end;
+    if ((head as string /* split дає хоча б один елемент */).trim() !== 'input') continue;
+    let type: InputType = 'text';
+    let def: string | null = null;
+    for (const p of params) {
+      const k = p.indexOf(':');
+      const key = p.slice(0, k).trim();
+      const val = p.slice(k + 1);
+      if (key === 'type' && INPUT_TYPES.includes(val.trim() as InputType)) type = val.trim() as InputType;
+      if (key === 'default') def = val;
+    }
+    out.push({ type, default: def, start, end });
+  }
+}
+
+export interface InputContext {
+  tpl: SubjectContext | null;
+  mrLinks: string[];
+}
+
+const fillTpl = (s: string, tpl: SubjectContext | null): string => (tpl ? renderSubject(s, tpl) : s);
+
+/** Що стоїть у полі вводу спочатку: default, інакше поточна версія з крапкою (дописати збірку) / спринт / MR. */
+export function inputDefault(t: InputToken, ctx: InputContext): string {
+  if (t.default !== null) return fillTpl(t.default, ctx.tpl);
+  switch (t.type) {
+    case 'version': return ctx.tpl?.version ? `${ctx.tpl.version}.` : '';
+    case 'sprint': return ctx.tpl ? String(ctx.tpl.sprint) : '';
+    case 'mr': return ctx.mrLinks.join('\n');
+    case 'text': return '';
+  }
+}
+
+/** Текст значення з підставленими відповідями (ключ `${зміна}:${номер}`) і {version}/{sprint}. */
+export function renderValue(text: string, change: number, answers: Record<string, string>, ctx: InputContext): string {
+  let out = '';
+  let pos = 0;
+  parseInputs(text).forEach((t, ti) => {
+    out += fillTpl(text.slice(pos, t.start), ctx.tpl) + (answers[`${change}:${ti}`] ?? inputDefault(t, ctx)).trim();
+    pos = t.end;
+  });
+  return out + fillTpl(text.slice(pos), ctx.tpl);
+}
+
+export interface ActionInput {
+  /** `${зміна}:${номер}` */
+  key: string;
+  change: number;
+  label: string;
+  token: InputToken;
+}
+
+/** Усі поля вводу екшену в порядку змін. */
+export function actionInputs(a: TaskAction): ActionInput[] {
+  return a.changes.flatMap((c, ci) => {
+    if (c.value.kind !== 'value') return [];
+    const toks = parseInputs(c.value.value);
+    return toks.map((token, ti) => ({
+      key: `${ci}:${ti}`, change: ci, token,
+      label: toks.length > 1 ? `${fieldLabel(c.field)} (${ti + 1})` : fieldLabel(c.field),
+    }));
+  });
 }
 
 export function needsForm(a: TaskAction): boolean {
   if (a.type === 'log') return false;
-  return a.confirm || askedChanges(a).length > 0;
+  return a.confirm || actionInputs(a).length > 0;
 }
 
+/** Чи треба шукати MR перед запуском (режим «посилання на MR»). */
 export function needsMr(a: TaskAction): boolean {
   return a.changes.some((c) => c.value.kind === 'mrLinks');
 }
 
+/** Чи треба шукати MR, щоб заповнити форму ({input;type:mr}). */
+export function needsMrInput(a: TaskAction): boolean {
+  return actionInputs(a).some((i) => i.token.type === 'mr');
+}
+
+/** Значення для показу: плейсхолдери → ‹версія›. */
+export function describeText(text: string): string {
+  let out = '';
+  let pos = 0;
+  for (const t of parseInputs(text)) {
+    out += `${text.slice(pos, t.start)}‹${tr(INPUT_LABELS[t.type])}›`;
+    pos = t.end;
+  }
+  return out + text.slice(pos);
+}
+
 export function describeValue(v: ValueSpec): string {
   switch (v.kind) {
-    case 'value': return v.value || tr('(порожньо)');
+    case 'value': return v.value ? describeText(v.value) : tr('(порожньо)');
     case 'user': return v.name;
     case 'me': return tr('я');
-    case 'ask': return tr('спитати{0}', v.default ? ` (${v.default})` : '');
     case 'mrLinks': return tr('посилання на MR');
     case 'clear': return tr('очистити');
   }
@@ -169,23 +275,44 @@ export function splitByAssignee(issues: Issue[], meId: number): { mine: Issue[];
   return { mine, team: issues.filter((i) => i.assigned_to?.id !== meId) };
 }
 
+// ── Воркфлоу ────────────────────────────────────────────────
+
+const transitionError = (issue: Issue, to: string): string => tr('Redmine не дозволяє перехід «{0}» → «{1}»', issue.status.name, to);
+
+/**
+ * Чому екшен зараз не спрацює через воркфлоу (null — можна).
+ * allowed — `allowed_statuses` задачі; null/undefined — невідомо (старий Redmine), не блокуємо.
+ */
+export function blockedReason(a: TaskAction, issue: Issue, statuses: IssueStatus[], allowed: IssueStatus[] | null | undefined): string | null {
+  if (!allowed) return null;
+  const change = a.changes.find((c) => c.field.kind === 'std' && c.field.field === 'status');
+  if (change?.value.kind !== 'value' || parseInputs(change.value.value).length > 0) return null;
+  const target = change.value.value;
+  const s = statuses.find((x) => sameName(x.name, target));
+  if (!s || s.id === issue.status.id || allowed.some((x) => x.id === s.id)) return null;
+  return transitionError(issue, s.name);
+}
+
 // ── Побудова оновлення ──────────────────────────────────────
 
-export interface ResolveContext {
+export interface ResolveContext extends InputContext {
   me: IdName;
   statuses: IssueStatus[];
+  /** Дозволені воркфлоу статуси; null — невідомо */
+  allowed: IssueStatus[] | null;
   /** Учасники проєкту задачі */
   members: IdName[];
   versions: IdName[];
   priorities: IdName[];
-  /** Відповіді на «спитати» за індексом зміни */
-  asked: Record<number, string>;
-  /** Знайдені MR */
-  mrLinks: string[];
-  tpl: SubjectContext | null;
+  /** Відповіді з форми за ключем `${зміна}:${номер}` */
+  answers: Record<string, string>;
 }
 
+/** Що змінюється: стандартне поле або id кастомного — для перевірки після запису. */
+export type ChangeKey = StdField | number;
+
 export interface PlannedChange {
+  key: ChangeKey;
   label: string;
   to: string;
 }
@@ -193,18 +320,11 @@ export interface PlannedChange {
 export interface UpdatePlan {
   update: IssueUpdate;
   changes: PlannedChange[];
-  /** Попередження, які не зупиняють екшен (напр. MR не знайдено) */
+  /** Попередження, які не зупиняють екшен (напр. MR не знайдено, поля немає в задачі) */
   warnings: string[];
 }
 
 export class ActionError extends Error {}
-
-const fillTpl = (s: string, tpl: SubjectContext | null): string => (tpl ? renderSubject(s, tpl) : s);
-
-/** Значення «спитати» за замовчуванням із підставленими змінними. */
-export function askDefault(v: Extract<ValueSpec, { kind: 'ask' }>, tpl: SubjectContext | null): string {
-  return fillTpl(v.default, tpl);
-}
 
 function findByName(list: IdName[], name: string, what: string): IdName {
   const hit = list.find((x) => sameName(x.name, name) || String(x.id) === name.trim());
@@ -212,8 +332,8 @@ function findByName(list: IdName[], name: string, what: string): IdName {
   return hit;
 }
 
-function findUser(list: IdName[], name: string): IdName {
-  const hit = list.find((u) => sameUser(u.name, name) || String(u.id) === name.trim());
+function findUser(list: IdName[], name: string, id?: number): IdName {
+  const hit = list.find((u) => u.id === id) ?? list.find((u) => sameUser(u.name, name) || String(u.id) === name.trim());
   if (!hit) throw new ActionError(tr('Користувача «{0}» немає серед учасників проєкту', name));
   return hit;
 }
@@ -222,30 +342,28 @@ function findUser(list: IdName[], name: string): IdName {
 function textValue(v: Exclude<ValueSpec, { kind: 'mrLinks' }>, i: number, ctx: ResolveContext): { value: string; shown: string } {
   switch (v.kind) {
     case 'value': {
-      const t = fillTpl(v.value, ctx.tpl);
-      return { value: t, shown: t };
+      const t = renderValue(v.value, i, ctx.answers, ctx);
+      return { value: t, shown: t || tr('(порожньо)') };
     }
     case 'user': {
-      const u = findUser(ctx.members, v.name);
+      const u = findUser(ctx.members, v.name, v.id);
       return { value: String(u.id), shown: u.name };
     }
     case 'me': return { value: String(ctx.me.id), shown: ctx.me.name };
-    case 'ask': {
-      const t = (ctx.asked[i] ?? askDefault(v, ctx.tpl)).trim();
-      return { value: t, shown: t || tr('(порожньо)') };
-    }
     case 'clear': return { value: '', shown: tr('(очищено)') };
   }
 }
 
 /**
- * Кастомне поле за назвою: точний збіг, інакше єдине поле, що містить назву
+ * Кастомне поле: за id, інакше за назвою — точний збіг, інакше єдине поле, що містить назву
  * («Reviewer» → «Code Reviewer»). Кілька кандидатів — не вгадуємо.
  */
-export function findCustomField(fields: readonly CustomFieldValue[], name: string): CustomFieldValue | undefined {
-  const exact = fields.find((f) => sameName(f.name, name));
+export function findCustomField(fields: readonly CustomFieldValue[], ref: { name: string; id?: number }): CustomFieldValue | undefined {
+  const byId = fields.find((f) => f.id === ref.id);
+  if (byId) return byId;
+  const exact = fields.find((f) => sameName(f.name, ref.name));
   if (exact) return exact;
-  const n = normName(name);
+  const n = normName(ref.name);
   const partial = n ? fields.filter((f) => normName(f.name).includes(n)) : [];
   return partial.length === 1 ? partial[0] : undefined;
 }
@@ -265,13 +383,11 @@ export function buildUpdate(issue: Issue, action: TaskAction, ctx: ResolveContex
     const label = fieldLabel(c.field);
     if (c.field.kind === 'custom') {
       const name = c.field.name;
-      const all = issue.custom_fields ?? [];
-      const field = findCustomField(all, name);
+      const field = findCustomField(issue.custom_fields ?? [], c.field);
+      // Поле не ввімкнене для трекера/проєкту цієї задачі — решту екшену все одно робимо
       if (!field) {
-        throw new ActionError(
-          tr('У задачі #{0} немає поля «{1}» — перевір екшен «{2}» у налаштуваннях', issue.id, name, action.name)
-          + (all.length ? tr('. Поля задачі: {0}', all.map((f) => f.name).join(', ')) : ''),
-        );
+        warnings.push(tr('Поле «{0}» пропущено — його немає в задачі #{1}', name, issue.id));
+        return;
       }
       const cv = c.value;
       if (cv.kind === 'mrLinks') {
@@ -285,64 +401,66 @@ export function buildUpdate(issue: Issue, action: TaskAction, ctx: ResolveContex
           return;
         }
         customs.push({ id: field.id, value: next });
-        changes.push({ label, to: ctx.mrLinks.join('\n') });
+        changes.push({ key: field.id, label, to: ctx.mrLinks.join('\n') });
         return;
       }
       const { value, shown } = textValue(cv, i, ctx);
       customs.push({ id: field.id, value: field.multiple ? (value ? [value] : []) : value });
-      changes.push({ label, to: shown });
+      changes.push({ key: field.id, label, to: shown });
       return;
     }
     const v = c.value;
     if (v.kind === 'mrLinks') throw new ActionError(tr('«Посилання на MR» можна писати лише в кастомне поле, а не в «{0}»', label));
-    switch (c.field.field) {
+    const key = c.field.field;
+    switch (key) {
       case 'status': {
         const { value } = textValue(v, i, ctx);
         const s = findByName(ctx.statuses, value, tr('Статус'));
+        if (ctx.allowed && s.id !== issue.status.id && !ctx.allowed.some((x) => x.id === s.id)) throw new ActionError(transitionError(issue, s.name));
         update.status_id = s.id;
-        changes.push({ label, to: s.name });
+        changes.push({ key, label, to: s.name });
         break;
       }
       case 'assignee': {
         if (v.kind === 'clear') {
           update.assigned_to_id = '';
-          changes.push({ label, to: tr('(нікого)') });
+          changes.push({ key, label, to: tr('(нікого)') });
           break;
         }
-        const u = v.kind === 'me' ? ctx.me : findUser(ctx.members, v.kind === 'user' ? v.name : textValue(v, i, ctx).value);
+        const u = v.kind === 'me' ? ctx.me : v.kind === 'user' ? findUser(ctx.members, v.name, v.id) : findUser(ctx.members, textValue(v, i, ctx).value);
         update.assigned_to_id = u.id;
-        changes.push({ label, to: u.name });
+        changes.push({ key, label, to: u.name });
         break;
       }
       case 'doneRatio': {
         const n = Number(textValue(v, i, ctx).value || 0);
         if (!Number.isFinite(n) || n < 0 || n > 100) throw new ActionError(tr('% виконання — число від 0 до 100'));
         update.done_ratio = Math.round(n / 10) * 10;
-        changes.push({ label, to: `${update.done_ratio}%` });
+        changes.push({ key, label, to: `${update.done_ratio}%` });
         break;
       }
       case 'fixedVersion': {
         if (v.kind === 'clear') {
           update.fixed_version_id = '';
-          changes.push({ label, to: tr('(без версії)') });
+          changes.push({ key, label, to: tr('(без версії)') });
           break;
         }
         const ver = findByName(ctx.versions, textValue(v, i, ctx).value, tr('Версію'));
         update.fixed_version_id = ver.id;
-        changes.push({ label, to: ver.name });
+        changes.push({ key, label, to: ver.name });
         break;
       }
       case 'priority': {
         const p = findByName(ctx.priorities, textValue(v, i, ctx).value, tr('Пріоритет'));
         update.priority_id = p.id;
-        changes.push({ label, to: p.name });
+        changes.push({ key, label, to: p.name });
         break;
       }
       case 'notes': {
         const { value } = textValue(v, i, ctx);
         if (value) {
           update.notes = value;
-          changes.push({ label, to: value });
+          changes.push({ key, label, to: value });
         }
         break;
       }
@@ -361,28 +479,65 @@ export function appendLines(current: string, lines: string[]): string | null {
   return [...have, ...fresh].join('\n');
 }
 
+// ── Перевірка після запису ──────────────────────────────────
+
+const normCustom = (v: string | string[] | null | undefined): string =>
+  (Array.isArray(v) ? [...v].sort().join('\n') : (v ?? '')).replace(/\r\n/g, '\n').trim();
+
+function applied(key: ChangeKey, u: IssueUpdate, after: Issue): boolean {
+  switch (key) {
+    case 'status': return after.status.id === u.status_id;
+    case 'assignee': return (after.assigned_to?.id ?? '') === u.assigned_to_id;
+    case 'doneRatio': return after.done_ratio === u.done_ratio;
+    case 'fixedVersion': return (after.fixed_version?.id ?? '') === u.fixed_version_id;
+    case 'priority': return after.priority?.id === u.priority_id;
+    case 'notes': return true;
+    default: {
+      // key — id кастомного поля, яке є в update (так його й запланували)
+      const want = (u.custom_fields as { id: number; value: string | string[] }[]).find((f) => f.id === key)?.value;
+      return normCustom(want) === normCustom(after.custom_fields?.find((f) => f.id === key)?.value);
+    }
+  }
+}
+
+/**
+ * Назви полів, які Redmine мовчки не змінив (немає прав на поле, воркфлоу тощо):
+ * PUT повертає 204, а задача та сама.
+ */
+export function unappliedChanges(plan: UpdatePlan, after: Issue): string[] {
+  return plan.changes.filter((c) => !applied(c.key, plan.update, after)).map((c) => c.label);
+}
+
 // ── Нормалізація збережених екшенів ─────────────────────────
 
 const STD_FIELDS = Object.keys(STD_FIELD_LABELS) as StdField[];
+/** ask — старий режим «спитати», мігрує в {input…} */
 const VALUE_KINDS = ['value', 'user', 'me', 'ask', 'mrLinks', 'clear'] as const;
 
 type Plain = Record<string, unknown>;
 const isObj = (v: unknown): v is Plain => typeof v === 'object' && v !== null && !Array.isArray(v);
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
+const optId = (v: unknown): { id?: number } => (typeof v === 'number' && Number.isInteger(v) && v > 0 ? { id: v } : {});
+
+/** Старий «спитати» з default → плейсхолдер. `{version}.` (як було в пресеті) → версія. */
+export function askToInput(def: string): string {
+  if (/^\{\s*version\s*\}\.$/.test(def)) return inputToken('version');
+  return def ? `{input;type:text;default:${def}}` : inputToken('text');
+}
 
 function normField(raw: unknown): FieldRef | null {
   if (!isObj(raw)) return null;
   if (raw.kind === 'std' && STD_FIELDS.includes(raw.field as StdField)) return { kind: 'std', field: raw.field as StdField };
-  if (raw.kind === 'custom' && str(raw.name).trim()) return { kind: 'custom', name: str(raw.name) };
+  if (raw.kind === 'custom' && str(raw.name).trim()) return { kind: 'custom', name: str(raw.name), ...optId(raw.id) };
   return null;
 }
 
 function normValue(raw: unknown): ValueSpec | null {
   if (!isObj(raw) || !VALUE_KINDS.includes(raw.kind as (typeof VALUE_KINDS)[number])) return null;
-  switch (raw.kind as ValueSpec['kind']) {
+  switch (raw.kind as (typeof VALUE_KINDS)[number]) {
     case 'value': return { kind: 'value', value: str(raw.value) };
-    case 'user': return { kind: 'user', name: str(raw.name) };
-    case 'ask': return { kind: 'ask', default: str(raw.default) };
+    case 'user': return { kind: 'user', name: str(raw.name), ...optId(raw.id) };
+    case 'ask': return { kind: 'value', value: askToInput(str(raw.default)) };
     case 'me': return { kind: 'me' };
     case 'mrLinks': return { kind: 'mrLinks' };
     case 'clear': return { kind: 'clear' };

@@ -9,8 +9,9 @@ import { splitHours } from './rules';
 import { ruleVersions, versionsFromRedmine, type VersionDef } from './sprints';
 import { GitLabClient, isGitLabConfigured, workedIssueIds } from './gitlab';
 import { mrsForIssue, summarize, type MrComments } from './mrComments';
-import { buildUpdate, needsMr, type ResolveContext, type TaskAction, type UpdatePlan } from './taskActions';
+import { buildUpdate, needsMr, unappliedChanges, type ResolveContext, type TaskAction, type UpdatePlan } from './taskActions';
 import type { SubjectContext } from './quickTasks';
+import { tr } from './i18n';
 
 export async function getClient(settings?: Settings): Promise<RedmineClient> {
   const s = settings ?? (await loadSettings());
@@ -269,15 +270,40 @@ export async function getMrComments(s: Settings, issueIds: number[], force: Forc
   });
 }
 
+/** Кастомні поля задач проєкту (кеш на день) — для вибору в налаштуваннях екшенів. */
+export async function getProjectCustomFields(s: Settings, projectId: number): Promise<IdName[]> {
+  const client = await getClient(s);
+  return cached(`cfields:${projectId}`, DAY, false, () => client.projectCustomFields(projectId));
+}
+
 /**
- * Запуск екшену: свіжа задача → потрібні довідники → оновлення → PUT.
- * asked — відповіді на «спитати» за індексом зміни.
+ * Куди воркфлоу дозволяє перевести кожну задачу (id → статуси; null — Redmine не віддав, старіший за 5.0).
+ * Окремий запит на задачу, кеш як у тасок; збій однієї задачі — null, кнопки не блокуються.
+ */
+export async function getAllowedStatuses(s: Settings, issueIds: number[]): Promise<Record<number, IssueStatus[] | null>> {
+  const client = await getClient(s);
+  const out: Record<number, IssueStatus[] | null> = {};
+  await Promise.all(issueIds.map(async (id) => {
+    try {
+      out[id] = await cached(`tasks:allowed:${id}`, s.data.cacheMinutes * 60_000, false,
+        async () => (await client.issue(id, true)).allowed_statuses ?? null);
+    } catch {
+      out[id] = null;
+    }
+  }));
+  return out;
+}
+
+/**
+ * Запуск екшену: свіжа задача (з дозволеними переходами) → потрібні довідники → оновлення → PUT →
+ * перечитати й попередити про поля, які Redmine мовчки не змінив.
+ * answers — відповіді з форми за ключем `${зміна}:${номер}`.
  */
 export async function runAction(
-  s: Settings, issueId: number, action: TaskAction, asked: Record<number, string>, tpl: SubjectContext | null,
+  s: Settings, issueId: number, action: TaskAction, answers: Record<string, string>, tpl: SubjectContext | null,
 ): Promise<UpdatePlan> {
   const client = await getClient(s);
-  const issue = await client.issue(issueId);
+  const issue = await client.issue(issueId, true);
   const kinds = new Set(action.changes.map((c) => (c.field.kind === 'std' ? c.field.field : c.value.kind)));
   const [me, statuses, members, versions, priorities, mrLinks] = await Promise.all([
     getMe(s),
@@ -287,9 +313,15 @@ export async function runAction(
     kinds.has('priority') ? cached('priorities', DAY, false, () => client.priorities()) : [],
     needsMr(action) ? findMergeRequests(s, issueId) : [],
   ]);
-  const ctx: ResolveContext = { me, statuses, members, versions, priorities, asked, mrLinks, tpl };
+  const ctx: ResolveContext = {
+    me, statuses, members, versions, priorities, answers, mrLinks, tpl, allowed: issue.allowed_statuses ?? null,
+  };
   const plan = buildUpdate(issue, action, ctx);
-  if (plan.changes.length > 0) await client.updateIssue(issueId, plan.update);
+  if (plan.changes.length > 0) {
+    await client.updateIssue(issueId, plan.update);
+    const missed = unappliedChanges(plan, await client.issue(issueId));
+    if (missed.length) plan.warnings.push(tr('Redmine не змінив: {0} — перевір права чи воркфлоу', missed.join(', ')));
+  }
   await cacheClear('tasks:');
   return plan;
 }

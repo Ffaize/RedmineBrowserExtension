@@ -6,14 +6,14 @@ import App from '../entrypoints/popup/App';
 import Tasks from '../entrypoints/popup/Tasks';
 import type { Settings } from '../lib/settings';
 import { loadPopupTab, loadTeamOpen, savePopupTab, saveTeamOpen } from '../lib/storage';
-import { DEFAULT_ACTIONS, type TaskAction } from '../lib/taskActions';
+import type { TaskAction } from '../lib/taskActions';
 import { fakeBrowser } from './fakeBrowser';
 import { redmineServer, type Handler } from './fakeRedmine';
-import { TEAM, myIssue, note, tasksServer, type MR, type Note } from './fakeTasks';
+import { TEAM, TEAM_ACTIONS, myIssue, note, tasksServer, type MR, type Note } from './fakeTasks';
 import { CONFIGURED, freezeNow, renderWithToast, withServer } from './dom';
 import { makeCtx } from './popupCtx';
 
-const S: Settings = { ...CONFIGURED, gitlab: { url: 'https://gl.test', token: 'GLT', scope: 'created_by_me' } };
+const S: Settings = { ...CONFIGURED, gitlab: { url: 'https://gl.test', token: 'GLT', scope: 'created_by_me' }, tasks: { actions: TEAM_ACTIONS } };
 
 const ISSUES = [
   myIssue(58666, 'Transactions: usp_ParcelLockerOffGridDeviceUpdates_AddList', 2),
@@ -22,9 +22,11 @@ const ISSUES = [
   myIssue(58702, 'Імпорт', 1, [2, 'Dispatch'], '2026-12-02T10:00:00Z'),
 ];
 
-async function open(opts: { issues?: typeof ISSUES; mrs?: MR[]; notes?: Record<number, Note[]>; settings?: Settings; extra?: Record<string, Handler> } = {}) {
+async function open(opts: {
+  issues?: typeof ISSUES; mrs?: MR[]; notes?: Record<number, Note[]>; settings?: Settings; extra?: Record<string, Handler>; allowed?: Record<number, number[]>;
+} = {}) {
   freezeNow(new Date(2026, 11, 2, 11, 0));
-  const srv = tasksServer({ issues: opts.issues ?? ISSUES.map((i) => structuredClone(i)), mrs: opts.mrs, notes: opts.notes });
+  const srv = tasksServer({ issues: opts.issues ?? ISSUES.map((i) => structuredClone(i)), mrs: opts.mrs, notes: opts.notes, allowed: opts.allowed });
   const f = await withServer(opts.settings ?? S, { ...srv.routes, ...opts.extra });
   const user = userEvent.setup();
   const ctx = makeCtx({
@@ -131,8 +133,76 @@ describe('popup — таски', () => {
     expect(screen.getByLabelText('Server version')).toBeTruthy();
   });
 
+  it('воркфлоу не дозволяє перехід — кнопка сіра з підказкою, клік лише пояснює', async () => {
+    const { user, srv, f } = await open({ allowed: { 58666: [2, 6], 58700: [3, 4] } });
+    await screen.findByText('#58666');
+    const start = within(row(58666)).getByRole('button', { name: 'Взяти в роботу' });
+    await waitFor(() => expect(start.getAttribute('aria-disabled')).toBe('true'));
+    expect(start.title).toBe('Взяти в роботу — Redmine не дозволяє перехід «To Do» → «In Progress»');
+    expect(start.getAttribute('aria-expanded')).toBeNull();
+    await user.click(start);
+    expect(await screen.findByText('#58666 · Взяти в роботу: Redmine не дозволяє перехід «To Do» → «In Progress»')).toBeTruthy();
+    expect(srv.puts).toEqual([]);
+    // дозволений перехід — звичайна кнопка
+    expect(within(row(58700)).getByRole('button', { name: 'На код-рев’ю' }).getAttribute('aria-disabled')).toBeNull();
+    // «Перезавантажити всі дані» перепитує й дозволені переходи
+    const before = f.calls.length;
+    await user.click(screen.getByRole('button', { name: 'Ще' }));
+    await user.click(screen.getByRole('menuitem', { name: /Перезавантажити всі дані/ }));
+    await waitFor(() => expect(f.calls.slice(before).some((c) => c.url.searchParams.get('include') === 'allowed_statuses')).toBe(true));
+  });
+
+  it('{input} у тексті: поле з підставленим значенням, текст довкола — підказкою; MR — з GitLab у textarea', async () => {
+    const a: TaskAction = {
+      id: 'n', name: 'Нотатка', icon: 'send', type: 'update', fromStatuses: [], confirm: false, enabled: true,
+      changes: [
+        { field: { kind: 'std', field: 'notes' }, value: { kind: 'value', value: 'Зібрано в {input;type:version}, MR: {input;type:mr}' } },
+        { field: { kind: 'custom', name: 'Server version' }, value: { kind: 'value', value: '{input;type:sprint}' } },
+      ],
+    };
+    const { user, srv } = await open({
+      settings: { ...S, tasks: { actions: [a] } },
+      mrs: [{ iid: 1, title: 'Feature #58666', source_branch: 'a', web_url: 'https://gl.test/mr/1' }],
+    });
+    await screen.findByText('#58666');
+    await user.click(within(row(58666)).getByRole('button', { name: 'Нотатка' }));
+    const ver = screen.getByLabelText('Коментар (1)') as HTMLInputElement;
+    const mr = screen.getByLabelText('Коментар (2)') as HTMLTextAreaElement;
+    expect(mr.tagName).toBe('TEXTAREA');
+    expect(ver.value).toBe('3.9.96.');
+    await waitFor(() => expect(mr.value).toBe('https://gl.test/mr/1'));
+    // одне поле в значенні з текстом довкола — підказка; одне без тексту — без
+    expect((screen.getByLabelText('Server version') as HTMLInputElement).value).toBe('103');
+    expect(screen.getByLabelText('Server version').closest('label')?.textContent).toBe('Server version');
+    await user.type(ver, '15');
+    await user.type(mr, ' ');
+    await user.click(screen.getByRole('button', { name: 'Застосувати' }));
+    await screen.findByText(/#58666 · Нотатка/);
+    expect(srv.puts[0]?.body).toEqual({
+      issue: { notes: 'Зібрано в 3.9.96.15, MR: https://gl.test/mr/1', custom_fields: [{ id: 14, value: '103' }] },
+    });
+  });
+
+  it('одне {input} з текстом довкола — текст підказкою біля назви; GitLab не відповів — MR порожньо', async () => {
+    const a: TaskAction = {
+      id: 'n', name: 'Нотатка', icon: 'send', type: 'update', fromStatuses: [], confirm: false, enabled: true,
+      changes: [
+        { field: { kind: 'std', field: 'notes' }, value: { kind: 'value', value: 'Готово: {input;type:mr}' } },
+        { field: { kind: 'custom', name: 'Server version' }, value: { kind: 'value', value: '{input;type:mr;default:—}' } },
+      ],
+    };
+    const { user } = await open({ settings: { ...S, tasks: { actions: [a] } }, extra: { 'GET /api/v4/merge_requests': () => new Response('', { status: 500 }) } });
+    await screen.findByText('#58666');
+    await user.click(within(row(58666)).getByRole('button', { name: 'Нотатка' }));
+    const mr = screen.getByLabelText('Коментар') as HTMLTextAreaElement;
+    expect(mr.closest('label')?.textContent).toContain('· Готово: ‹MR›');
+    await waitFor(() => expect(mr.closest('label')?.querySelector('svg')).toBeNull());
+    expect(mr.value).toBe('');
+    expect((screen.getByLabelText('Server version') as HTMLTextAreaElement).value).toBe('—');
+  });
+
   it('екшен без змін — «змінювати нічого»', async () => {
-    const noop: TaskAction = { ...(DEFAULT_ACTIONS[0] as TaskAction), id: 'n', name: 'Нічого', fromStatuses: [], changes: [] };
+    const noop: TaskAction = { ...(TEAM_ACTIONS[0] as TaskAction), id: 'n', name: 'Нічого', fromStatuses: [], changes: [] };
     const { user } = await open({ settings: { ...S, tasks: { actions: [noop] } } });
     await screen.findByText('#58666');
     await user.click(within(row(58666)).getByRole('button', { name: 'Нічого' }));
@@ -183,14 +253,14 @@ describe('popup — таски', () => {
     expect(await screen.findByText('#58666')).toBeTruthy();
   });
 
-  it('без спринту «спитати» показує шаблон як є; кольори статусів', async () => {
+  it('без спринту поле версії порожнє; кольори статусів', async () => {
     freezeNow(new Date(2026, 11, 2, 11, 0));
     const issues = [myIssue(1, 'A', 4), { ...myIssue(2, 'B', 1), status: { id: 77, name: 'Blocked' } }, { ...myIssue(3, 'C', 1), status: { id: 78, name: 'Testing' } }];
     await withServer(S, tasksServer({ issues }).routes);
     const user = userEvent.setup();
     renderWithToast(<Tasks ctx={makeCtx({ settings: S })} />);
     await user.click(within(await screen.findByText('#1').then((e) => e.closest('.border-t') as HTMLElement)).getByRole('button', { name: 'Ready for testing' }));
-    expect((screen.getByLabelText('Server version') as HTMLInputElement).value).toBe('{version}.');
+    expect((screen.getByLabelText('Server version') as HTMLInputElement).value).toBe('');
     expect(screen.getByText('Blocked').className).toContain('text-urgent');
     expect(screen.getByText('Testing').className).toContain('text-good');
   });

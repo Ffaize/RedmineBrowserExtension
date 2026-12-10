@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { Issue } from '../types/redmine';
 import {
-  ActionError, DEFAULT_ACTIONS, appendLines, askDefault, askedChanges, buildUpdate, describeAction, describeValue,
-  fieldLabel, groupIssues, isActionAvailable, needsForm, needsMr, newActionId, normName, normalizeActions,
+  ActionError, DEFAULT_ACTIONS, actionInputs, appendLines, askToInput, blockedReason, buildUpdate, describeAction, describeText,
+  describeValue, fieldLabel, findCustomField, groupIssues, inputDefault, isActionAvailable, needsForm, needsMr, needsMrInput,
+  newActionId, normName, normalizeActions, parseInputs, renderValue, unappliedChanges,
   type ResolveContext, type TaskAction,
 } from '../lib/taskActions';
+import { TEAM_ACTIONS } from './fakeTasks';
 
 const STATUSES = [
   { id: 1, name: 'New' }, { id: 2, name: 'To Do' }, { id: 3, name: 'In Progress' },
@@ -28,15 +30,18 @@ const CF = [
   { id: 17, name: 'Links', value: ['a', 'b'] },
 ];
 
+const TPL = { sprint: 103, version: '3.9.96' };
+
 const ctx = (over: Partial<ResolveContext> = {}): ResolveContext => ({
   me: { id: 5, name: 'Іван Петренко' },
   statuses: STATUSES,
+  allowed: null,
   members: [{ id: 5, name: 'Іван Петренко' }, { id: 7, name: 'Vlad Gorshkov' }],
   versions: [{ id: 30, name: '3.9.96' }],
   priorities: [{ id: 2, name: 'Normal' }, { id: 3, name: 'High' }],
-  asked: {},
+  answers: {},
   mrLinks: [],
-  tpl: { sprint: 103, version: '3.9.96' },
+  tpl: TPL,
   ...over,
 });
 
@@ -44,6 +49,7 @@ const ISSUE = task(58666, [1, 'PortX'], 2, undefined, { custom_fields: CF });
 const act = (changes: TaskAction['changes'], over: Partial<TaskAction> = {}): TaskAction => ({
   id: 'x', name: 'X', icon: 'flag', type: 'update', fromStatuses: [], confirm: false, enabled: true, changes, ...over,
 });
+const [START, REVIEW, TESTING] = TEAM_ACTIONS as [TaskAction, TaskAction, TaskAction];
 
 describe('groupIssues', () => {
   it('групує за проєктом (за назвою), всередині — за порядком статусів Redmine, потім новіші', () => {
@@ -60,6 +66,16 @@ describe('groupIssues', () => {
   });
 });
 
+describe('стандартні екшени', () => {
+  it('лише статуси й виконавець — без вгаданих кастомних полів і людей', () => {
+    const custom = DEFAULT_ACTIONS.flatMap((a) => a.changes).filter((c) => c.field.kind === 'custom' || c.value.kind === 'user');
+    expect(custom).toEqual([]);
+    expect(DEFAULT_ACTIONS.map((a) => describeAction(a))).toEqual([
+      'Призначено → я · Статус → In Progress', 'Статус → Code Review', 'Статус → Ready for testing', 'відкриває форму логування часу',
+    ]);
+  });
+});
+
 describe('доступність і опис', () => {
   it('за статусом без урахування регістру й пробілів; порожньо — будь-який; вимкнений — ні', () => {
     const a = act([], { fromStatuses: ['In Progress'] });
@@ -70,36 +86,32 @@ describe('доступність і опис', () => {
     expect(isActionAvailable(act([], { enabled: false }), 'New')).toBe(false);
   });
 
-  it('форма потрібна при confirm або «спитати»; MR — при mrLinks', () => {
-    const [start, review, testing] = DEFAULT_ACTIONS as [TaskAction, TaskAction, TaskAction];
-    expect(needsForm(start)).toBe(false);
-    expect(needsForm(review)).toBe(false);
-    expect(needsForm(testing)).toBe(true);
+  it('форма потрібна при confirm або {input}; MR — при mrLinks чи {input;type:mr}', () => {
+    expect(needsForm(START)).toBe(false);
+    expect(needsForm(REVIEW)).toBe(false);
+    expect(needsForm(TESTING)).toBe(true);
     expect(needsForm(act([], { confirm: true }))).toBe(true);
-    expect(askedChanges(testing)).toEqual([1, 2]);
-    expect(needsMr(review)).toBe(true);
-    expect(needsMr(start)).toBe(false);
+    expect(needsForm(act([{ field: { kind: 'std', field: 'notes' }, value: { kind: 'value', value: 'MR: {input;type:mr}' } }]))).toBe(true);
+    expect(needsMr(REVIEW)).toBe(true);
+    expect(needsMr(START)).toBe(false);
+    expect(needsMrInput(TESTING)).toBe(false);
+    expect(needsMrInput(act([{ field: { kind: 'std', field: 'notes' }, value: { kind: 'value', value: '{input;type:mr}' } }]))).toBe(true);
     const log = DEFAULT_ACTIONS[3] as TaskAction;
     expect(log.type).toBe('log');
     expect(needsForm({ ...log, confirm: true })).toBe(false);
-    expect(describeAction(log)).toBe('відкриває форму логування часу');
     expect(isActionAvailable(log, 'Будь-який')).toBe(true);
   });
 
-  it('describeAction/Value — людською мовою', () => {
-    expect(describeAction(DEFAULT_ACTIONS[0] as TaskAction)).toBe('Призначено → я · Reviewer → Vlad Gorshkov · Developer → я · Статус → In Progress');
+  it('describeAction/Value — людською мовою, плейсхолдери як ‹тип›', () => {
+    expect(describeAction(START)).toBe('Призначено → я · Reviewer → Vlad Gorshkov · Developer → я · Статус → In Progress');
+    expect(describeAction(TESTING)).toBe('Статус → Ready for testing · Server version → ‹версія› · Parcel locker version → ‹версія›');
     expect(describeValue({ kind: 'value', value: '' })).toBe('(порожньо)');
-    expect(describeValue({ kind: 'ask', default: '' })).toBe('спитати');
-    expect(describeValue({ kind: 'ask', default: '{version}.' })).toBe('спитати ({version}.)');
+    expect(describeValue({ kind: 'value', value: 'Зібрано в {input;type:version}, S{input;type:sprint}' })).toBe('Зібрано в ‹версія›, S‹спринт›');
+    expect(describeText('{input;type:mr} і {input}')).toBe('‹MR› і ‹текст›');
     expect(describeValue({ kind: 'mrLinks' })).toBe('посилання на MR');
     expect(describeValue({ kind: 'clear' })).toBe('очистити');
     expect(fieldLabel({ kind: 'std', field: 'doneRatio' })).toBe('% виконання');
     expect(normName('In-Progress ')).toBe('inprogress');
-  });
-
-  it('askDefault підставляє версію; без спринту — як є', () => {
-    expect(askDefault({ kind: 'ask', default: '{version}.' }, { sprint: 103, version: '3.9.96' })).toBe('3.9.96.');
-    expect(askDefault({ kind: 'ask', default: '{version}.' }, null)).toBe('{version}.');
   });
 
   it('newActionId унікальний', () => {
@@ -107,9 +119,53 @@ describe('доступність і опис', () => {
   });
 });
 
-describe('buildUpdate — пресети', () => {
+describe('{input…}', () => {
+  it('parseInputs: тип, default з дужками всередині, невідомий тип → text, чужі й незакриті дужки', () => {
+    const text = 'A {input;type:version} B {input;type:text;default:S{sprint}} {inputs} {input;type:wat;bad} {input';
+    const toks = parseInputs(text);
+    expect(toks.map((t) => [t.type, t.default])).toEqual([['version', null], ['text', 'S{sprint}'], ['text', null]]);
+    expect(text.slice(toks[0]?.start, toks[0]?.end)).toBe('{input;type:version}');
+    expect(parseInputs('без плейсхолдерів')).toEqual([]);
+  });
+
+  it('inputDefault: версія з крапкою, спринт, MR, default; без контексту — порожньо', () => {
+    const [ver, spr, mr, txt, def] = parseInputs('{input;type:version}{input;type:sprint}{input;type:mr}{input}{input;default:v{version}}');
+    const full = { tpl: TPL, mrLinks: ['m1', 'm2'] };
+    const none = { tpl: null, mrLinks: [] };
+    expect([ver, spr, mr, txt, def].map((t) => inputDefault(t as NonNullable<typeof t>, full))).toEqual(['3.9.96.', '103', 'm1\nm2', '', 'v3.9.96']);
+    expect([ver, spr, def].map((t) => inputDefault(t as NonNullable<typeof t>, none))).toEqual(['', '', 'v{version}']);
+    expect(inputDefault(ver as NonNullable<typeof ver>, { tpl: { sprint: 1 }, mrLinks: [] })).toBe('');
+  });
+
+  it('renderValue: текст довкола лишається, відповіді обрізаються, без відповіді — default', () => {
+    const c = { tpl: TPL, mrLinks: [] };
+    expect(renderValue('Зібрано в {input;type:version} (S{sprint})', 2, { '2:0': ' 3.9.96.15 ' }, c)).toBe('Зібрано в 3.9.96.15 (S103)');
+    expect(renderValue('{input;type:version}/{input;type:sprint}', 0, {}, c)).toBe('3.9.96./103');
+    expect(renderValue('просто текст', 0, {}, c)).toBe('просто текст');
+  });
+
+  it('actionInputs: ключі «зміна:номер», підписи з номером, якщо в значенні кілька', () => {
+    const a = act([
+      { field: { kind: 'std', field: 'status' }, value: { kind: 'value', value: 'New' } },
+      { field: { kind: 'custom', name: 'Build' }, value: { kind: 'value', value: '{input;type:version} / {input;type:sprint}' } },
+      { field: { kind: 'std', field: 'notes' }, value: { kind: 'value', value: '{input}' } },
+      { field: { kind: 'custom', name: 'R' }, value: { kind: 'me' } },
+    ]);
+    expect(actionInputs(a).map((i) => [i.key, i.label, i.token.type])).toEqual([
+      ['1:0', 'Build (1)', 'version'], ['1:1', 'Build (2)', 'sprint'], ['2:0', 'Коментар', 'text'],
+    ]);
+  });
+
+  it('askToInput: старий «спитати» → плейсхолдер', () => {
+    expect(askToInput('{version}.')).toBe('{input;type:version}');
+    expect(askToInput('')).toBe('{input;type:text}');
+    expect(askToInput('S{sprint}')).toBe('{input;type:text;default:S{sprint}}');
+  });
+});
+
+describe('buildUpdate — екшени команди', () => {
   it('«Взяти в роботу»: я, рев’юер Vlad, девелопер я, In Progress', () => {
-    const p = buildUpdate(ISSUE, DEFAULT_ACTIONS[0] as TaskAction, ctx());
+    const p = buildUpdate(ISSUE, START, ctx());
     expect(p.update).toEqual({
       assigned_to_id: 5, status_id: 3,
       custom_fields: [{ id: 11, value: '7' }, { id: 12, value: '5' }],
@@ -117,35 +173,37 @@ describe('buildUpdate — пресети', () => {
     expect(p.changes.map((c) => `${c.label}=${c.to}`)).toEqual([
       'Призначено=Іван Петренко', 'Reviewer=Vlad Gorshkov', 'Developer=Іван Петренко', 'Статус=In Progress',
     ]);
+    expect(p.changes.map((c) => c.key)).toEqual(['assignee', 11, 12, 'status']);
     expect(p.warnings).toEqual([]);
   });
 
-  it('рев’юер за іменем у будь-якому порядку слів', () => {
+  it('рев’юер за іменем у будь-якому порядку слів; за id — навіть якщо ім’я змінилось', () => {
     const p = buildUpdate(ISSUE, act([{ field: { kind: 'custom', name: 'Reviewer' }, value: { kind: 'user', name: 'gorshkov vlad' } }]), ctx());
     expect(p.update.custom_fields).toEqual([{ id: 11, value: '7' }]);
+    const byId = buildUpdate(ISSUE, act([{ field: { kind: 'std', field: 'assignee' }, value: { kind: 'user', name: 'Старе ім’я', id: 7 } }]), ctx());
+    expect(byId.update).toEqual({ assigned_to_id: 7 });
   });
 
   it('«На код-рев’ю»: дописує нові MR з нового рядка, наявні не дублює', () => {
-    const p = buildUpdate(ISSUE, DEFAULT_ACTIONS[1] as TaskAction, ctx({ mrLinks: ['https://gl/mr/1', 'https://gl/mr/2'] }));
+    const p = buildUpdate(ISSUE, REVIEW, ctx({ mrLinks: ['https://gl/mr/1', 'https://gl/mr/2'] }));
     expect(p.update).toEqual({ status_id: 4, custom_fields: [{ id: 13, value: 'https://gl/mr/1\nhttps://gl/mr/2' }] });
-    expect(p.changes[1]).toEqual({ label: 'PR||MR', to: 'https://gl/mr/1\nhttps://gl/mr/2' });
+    expect(p.changes[1]).toEqual({ key: 13, label: 'PR||MR', to: 'https://gl/mr/1\nhttps://gl/mr/2' });
   });
 
   it('MR не знайдено / вже є — статус міняється, поле ні, є попередження', () => {
-    const none = buildUpdate(ISSUE, DEFAULT_ACTIONS[1] as TaskAction, ctx());
+    const none = buildUpdate(ISSUE, REVIEW, ctx());
     expect(none.update).toEqual({ status_id: 4 });
     expect(none.warnings).toEqual(['Відкритих MR не знайдено']);
-    const dup = buildUpdate(ISSUE, DEFAULT_ACTIONS[1] as TaskAction, ctx({ mrLinks: ['https://gl/mr/1'] }));
+    const dup = buildUpdate(ISSUE, REVIEW, ctx({ mrLinks: ['https://gl/mr/1'] }));
     expect(dup.update).toEqual({ status_id: 4 });
     expect(dup.warnings).toEqual(['MR уже є в полі «PR||MR»']);
   });
 
-  it('«Ready for testing»: версії з форми; без відповіді — дефолт з {version}', () => {
-    const t = DEFAULT_ACTIONS[2] as TaskAction;
-    const p = buildUpdate(ISSUE, t, ctx({ asked: { 1: ' 3.9.96.15 ' } }));
+  it('«Ready for testing»: версії з форми; без відповіді — поточна версія з крапкою', () => {
+    const p = buildUpdate(ISSUE, TESTING, ctx({ answers: { '1:0': ' 3.9.96.15 ' } }));
     expect(p.update).toEqual({ status_id: 5, custom_fields: [{ id: 14, value: '3.9.96.15' }, { id: 15, value: '3.9.96.' }] });
-    const empty = buildUpdate(ISSUE, t, ctx({ asked: { 1: '', 2: '' } }));
-    expect(empty.changes[1]).toEqual({ label: 'Server version', to: '(порожньо)' });
+    const empty = buildUpdate(ISSUE, TESTING, ctx({ answers: { '1:0': '', '2:0': '' } }));
+    expect(empty.changes[1]).toMatchObject({ label: 'Server version', to: '(порожньо)' });
   });
 });
 
@@ -162,23 +220,23 @@ describe('buildUpdate — поля і значення', () => {
     expect(cleared.changes[0]?.to).toBe('(очищено)');
   });
 
-  it('кастомне значення з підстановкою; поле без значення — порожній рядок', () => {
+  it('кастомне значення з підстановкою; без спринту — як є', () => {
     const p = buildUpdate(ISSUE, act([{ field: { kind: 'custom', name: 'parcel locker VERSION' }, value: { kind: 'value', value: 'S{sprint}' } }]), ctx());
     expect(p.update.custom_fields).toEqual([{ id: 15, value: 'S103' }]);
     const noTpl = buildUpdate(ISSUE, act([{ field: { kind: 'custom', name: 'Reviewer' }, value: { kind: 'value', value: '{version}' } }]), ctx({ tpl: null }));
     expect(noTpl.update.custom_fields).toEqual([{ id: 11, value: '{version}' }]);
   });
 
-  it('стандартні: призначено (значення/очистити), %, версія (значення/очистити), пріоритет, коментар', () => {
+  it('стандартні: призначено (значення/очистити), %, версія (значення/очистити), пріоритет, коментар з {input}', () => {
     const p = buildUpdate(ISSUE, act([
       { field: { kind: 'std', field: 'assignee' }, value: { kind: 'value', value: 'Vlad Gorshkov' } },
       { field: { kind: 'std', field: 'doneRatio' }, value: { kind: 'value', value: '47' } },
       { field: { kind: 'std', field: 'fixedVersion' }, value: { kind: 'value', value: '{version}' } },
       { field: { kind: 'std', field: 'priority' }, value: { kind: 'value', value: 'high' } },
-      { field: { kind: 'std', field: 'notes' }, value: { kind: 'ask', default: 'Готово' } },
-    ]), ctx());
-    expect(p.update).toEqual({ assigned_to_id: 7, done_ratio: 50, fixed_version_id: 30, priority_id: 3, notes: 'Готово' });
-    expect(p.changes.map((c) => c.to)).toEqual(['Vlad Gorshkov', '50%', '3.9.96', 'High', 'Готово']);
+      { field: { kind: 'std', field: 'notes' }, value: { kind: 'value', value: 'Готово в {input;type:version}' } },
+    ]), ctx({ answers: { '4:0': '3.9.96.7' } }));
+    expect(p.update).toEqual({ assigned_to_id: 7, done_ratio: 50, fixed_version_id: 30, priority_id: 3, notes: 'Готово в 3.9.96.7' });
+    expect(p.changes.map((c) => c.to)).toEqual(['Vlad Gorshkov', '50%', '3.9.96', 'High', 'Готово в 3.9.96.7']);
 
     const clear = buildUpdate(ISSUE, act([
       { field: { kind: 'std', field: 'assignee' }, value: { kind: 'clear' } },
@@ -198,22 +256,84 @@ describe('buildUpdate — поля і значення', () => {
     expect(p.update).toEqual({ assigned_to_id: 7, status_id: 5 });
   });
 
-  it('кастомне поле: часткова назва («Reviewer» → «Code Reviewer»), кілька кандидатів — не вгадує', () => {
-    const issue = { ...ISSUE, custom_fields: [{ id: 21, name: 'Code Reviewer', value: '' }, { id: 22, name: 'Server version', value: '' }, { id: 23, name: 'Locker version', value: '' }] };
-    const p = buildUpdate(issue, act([{ field: { kind: 'custom', name: 'Reviewer' }, value: { kind: 'me' } }]), ctx());
-    expect(p.update.custom_fields).toEqual([{ id: 21, value: '5' }]);
-    expect(() => buildUpdate(issue, act([{ field: { kind: 'custom', name: 'version' }, value: { kind: 'me' } }]), ctx())).toThrow('Поля задачі: Code Reviewer, Server version, Locker version');
-    expect(() => buildUpdate(issue, act([{ field: { kind: 'custom', name: '!!' }, value: { kind: 'me' } }]), ctx())).toThrow('немає поля');
+  it('кастомне поле: за id, часткова назва («Reviewer» → «Code Reviewer»), кілька кандидатів — не вгадує', () => {
+    const fields = [{ id: 21, name: 'Code Reviewer', value: '' }, { id: 22, name: 'Server version', value: '' }, { id: 23, name: 'Locker version', value: '' }];
+    expect(findCustomField(fields, { name: 'Перейменоване', id: 22 })?.id).toBe(22);
+    expect(findCustomField(fields, { name: 'Reviewer' })?.id).toBe(21);
+    expect(findCustomField(fields, { name: 'version' })).toBeUndefined();
+    expect(findCustomField(fields, { name: '!!' })).toBeUndefined();
   });
 
-  it('помилки: немає статусу / користувача / поля / % поза межами / MR у стандартне поле', () => {
+  it('поля немає в задачі — пропускається з попередженням, решта екшену працює', () => {
+    const p = buildUpdate(ISSUE, act([
+      { field: { kind: 'custom', name: 'QA' }, value: { kind: 'me' } },
+      { field: { kind: 'std', field: 'status' }, value: { kind: 'value', value: 'In Progress' } },
+    ]), ctx());
+    expect(p.update).toEqual({ status_id: 3 });
+    expect(p.warnings).toEqual(['Поле «QA» пропущено — його немає в задачі #58666']);
+    const noFields = buildUpdate({ ...ISSUE, custom_fields: undefined }, act([{ field: { kind: 'custom', name: 'Reviewer' }, value: { kind: 'me' } }]), ctx());
+    expect(noFields.changes).toEqual([]);
+  });
+
+  it('воркфлоу: заборонений перехід — помилка до запису; поточний статус чи дозволений — ок', () => {
+    const toReview = act([{ field: { kind: 'std', field: 'status' }, value: { kind: 'value', value: 'Code Review' } }]);
+    expect(() => buildUpdate(ISSUE, toReview, ctx({ allowed: [{ id: 3, name: 'In Progress' }] })))
+      .toThrow('Redmine не дозволяє перехід «To Do» → «Code Review»');
+    expect(buildUpdate(ISSUE, toReview, ctx({ allowed: [{ id: 4, name: 'Code Review' }] })).update).toEqual({ status_id: 4 });
+    const same = act([{ field: { kind: 'std', field: 'status' }, value: { kind: 'value', value: 'To Do' } }]);
+    expect(buildUpdate(ISSUE, same, ctx({ allowed: [] })).update).toEqual({ status_id: 2 });
+  });
+
+  it('помилки: немає статусу / користувача / % поза межами / MR у стандартне поле', () => {
     const run = (a: TaskAction): unknown => buildUpdate(ISSUE, a, ctx());
     expect(() => run(act([{ field: { kind: 'std', field: 'status' }, value: { kind: 'value', value: 'Done' } }]))).toThrow('Статус «Done» не знайдено');
     expect(() => run(act([{ field: { kind: 'custom', name: 'Reviewer' }, value: { kind: 'user', name: 'Хтось' } }]))).toThrow('Користувача «Хтось» немає серед учасників проєкту');
-    expect(() => run(act([{ field: { kind: 'custom', name: 'QA' }, value: { kind: 'me' } }], { name: 'Тест' }))).toThrow('У задачі #58666 немає поля «QA» — перевір екшен «Тест» у налаштуваннях. Поля задачі: Reviewer, Developer, PR||MR');
     expect(() => run(act([{ field: { kind: 'std', field: 'doneRatio' }, value: { kind: 'value', value: '120' } }]))).toThrow('% виконання — число від 0 до 100');
     expect(() => run(act([{ field: { kind: 'std', field: 'notes' }, value: { kind: 'mrLinks' } }]))).toThrow(ActionError);
-    expect(() => buildUpdate({ ...ISSUE, custom_fields: undefined }, act([{ field: { kind: 'custom', name: 'Reviewer' }, value: { kind: 'me' } }]), ctx())).toThrow('немає поля');
+  });
+});
+
+describe('blockedReason', () => {
+  const issue = task(1, [1, 'P'], 2);
+  it('блокує лише відомий заборонений перехід', () => {
+    expect(blockedReason(START, issue, STATUSES, [{ id: 4, name: 'Code Review' }])).toBe('Redmine не дозволяє перехід «To Do» → «In Progress»');
+    expect(blockedReason(START, issue, STATUSES, [{ id: 3, name: 'In Progress' }])).toBeNull();
+    expect(blockedReason(START, issue, STATUSES, null)).toBeNull();
+    expect(blockedReason(START, issue, STATUSES, undefined)).toBeNull();
+    // без зміни статусу, статус з {input}, невідомий статус, той самий статус
+    expect(blockedReason(act([]), issue, STATUSES, [])).toBeNull();
+    expect(blockedReason(act([{ field: { kind: 'std', field: 'status' }, value: { kind: 'value', value: '{input}' } }]), issue, STATUSES, [])).toBeNull();
+    expect(blockedReason(act([{ field: { kind: 'std', field: 'status' }, value: { kind: 'value', value: 'Nope' } }]), issue, STATUSES, [])).toBeNull();
+    expect(blockedReason(act([{ field: { kind: 'std', field: 'status' }, value: { kind: 'value', value: 'to do' } }]), issue, STATUSES, [])).toBeNull();
+  });
+});
+
+describe('unappliedChanges', () => {
+  it('порівнює заплановане з перечитаною задачею', () => {
+    const plan = buildUpdate(ISSUE, act([
+      { field: { kind: 'std', field: 'status' }, value: { kind: 'value', value: 'In Progress' } },
+      { field: { kind: 'std', field: 'assignee' }, value: { kind: 'me' } },
+      { field: { kind: 'std', field: 'doneRatio' }, value: { kind: 'value', value: '50' } },
+      { field: { kind: 'std', field: 'fixedVersion' }, value: { kind: 'value', value: '3.9.96' } },
+      { field: { kind: 'std', field: 'priority' }, value: { kind: 'value', value: 'High' } },
+      { field: { kind: 'std', field: 'notes' }, value: { kind: 'value', value: 'ok' } },
+      { field: { kind: 'custom', name: 'Testers' }, value: { kind: 'me' } },
+      { field: { kind: 'custom', name: 'Links' }, value: { kind: 'value', value: 'x\r\ny' } },
+    ]), ctx());
+    const ok: Issue = {
+      ...ISSUE, status: { id: 3, name: 'In Progress' }, assigned_to: { id: 5, name: 'I' }, done_ratio: 50,
+      fixed_version: { id: 30, name: '3.9.96' }, priority: { id: 3, name: 'High' },
+      custom_fields: [{ id: 16, name: 'Testers', value: ['5'] }, { id: 17, name: 'Links', value: 'x\ny' }],
+    };
+    expect(unappliedChanges(plan, ok)).toEqual([]);
+    expect(unappliedChanges(plan, { ...ISSUE, custom_fields: undefined })).toEqual([
+      'Статус', 'Призначено', '% виконання', 'Версія', 'Пріоритет', 'Testers', 'Links',
+    ]);
+    const cleared = buildUpdate(ISSUE, act([
+      { field: { kind: 'std', field: 'assignee' }, value: { kind: 'clear' } },
+      { field: { kind: 'std', field: 'fixedVersion' }, value: { kind: 'clear' } },
+    ]), ctx());
+    expect(unappliedChanges(cleared, ISSUE)).toEqual([]);
   });
 });
 
@@ -230,7 +350,7 @@ describe('normalizeActions', () => {
     expect(normalizeActions(undefined)).toBe(DEFAULT_ACTIONS);
   });
 
-  it('відкидає биті записи й зміни, підставляє дефолти', () => {
+  it('відкидає биті записи й зміни, підставляє дефолти; «спитати» → {input}; id полів і людей зберігаються', () => {
     const out = normalizeActions([
       null,
       { name: 'без id' },
@@ -242,8 +362,10 @@ describe('normalizeActions', () => {
           { field: { kind: 'std', field: 'nope' }, value: { kind: 'me' } },
           { field: { kind: 'custom', name: ' ' }, value: { kind: 'me' } },
           { field: 'x', value: { kind: 'me' } },
-          { field: { kind: 'custom', name: 'R' }, value: { kind: 'user', name: 'V' } },
+          { field: { kind: 'custom', name: 'R', id: 11 }, value: { kind: 'user', name: 'V', id: 7 } },
+          { field: { kind: 'custom', name: 'R', id: -1 }, value: { kind: 'user', name: 'V', id: 'x' } },
           { field: { kind: 'custom', name: 'R' }, value: { kind: 'ask', default: 1 } },
+          { field: { kind: 'custom', name: 'R' }, value: { kind: 'ask', default: '{version}.' } },
           { field: { kind: 'custom', name: 'R' }, value: { kind: 'me' } },
           { field: { kind: 'custom', name: 'R' }, value: { kind: 'mrLinks' } },
           { field: { kind: 'custom', name: 'R' }, value: { kind: 'clear' } },
@@ -258,8 +380,10 @@ describe('normalizeActions', () => {
         id: 'a', name: '', icon: 'play', type: 'update', fromStatuses: ['New'], confirm: false, enabled: false,
         changes: [
           { field: { kind: 'std', field: 'status' }, value: { kind: 'value', value: 'Done' } },
+          { field: { kind: 'custom', name: 'R', id: 11 }, value: { kind: 'user', name: 'V', id: 7 } },
           { field: { kind: 'custom', name: 'R' }, value: { kind: 'user', name: 'V' } },
-          { field: { kind: 'custom', name: 'R' }, value: { kind: 'ask', default: '' } },
+          { field: { kind: 'custom', name: 'R' }, value: { kind: 'value', value: '{input;type:text}' } },
+          { field: { kind: 'custom', name: 'R' }, value: { kind: 'value', value: '{input;type:version}' } },
           { field: { kind: 'custom', name: 'R' }, value: { kind: 'me' } },
           { field: { kind: 'custom', name: 'R' }, value: { kind: 'mrLinks' } },
           { field: { kind: 'custom', name: 'R' }, value: { kind: 'clear' } },

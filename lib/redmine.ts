@@ -4,7 +4,7 @@
  */
 import type {
   ActivitiesResponse, Activity, CurrentUserResponse, IdName, Issue, IssueResponse, IssueStatus, IssueStatusesResponse,
-  IssuesResponse, IssueUpdate, MembershipsResponse, PrioritiesResponse,
+  IssuesResponse, IssueUpdate, MembershipsResponse, PrioritiesResponse, ProjectResponse,
   RedmineErrorsResponse, RedmineUser, RedmineVersion, TimeEntriesResponse, TimeEntry, TimeEntryCreate,
   TimeEntryCreateResponse, TimeEntryUpdate, Tracker, TrackersResponse, VersionsResponse,
 } from '../types/redmine';
@@ -188,9 +188,17 @@ export class RedmineClient {
     return r.trackers;
   }
 
-  async issue(id: number): Promise<Issue> {
-    const r = await this.request<IssueResponse>('GET', `/issues/${id}.json`, undefined, tr('Задачу #{0}', id));
+  /** allowedStatuses — додати переходи, дозволені воркфлоу (Redmine 5+; старіші поле просто не віддають). */
+  async issue(id: number, allowedStatuses = false): Promise<Issue> {
+    const q = allowedStatuses ? '?include=allowed_statuses' : '';
+    const r = await this.request<IssueResponse>('GET', `/issues/${id}.json${q}`, undefined, tr('Задачу #{0}', id));
     return r.issue;
+  }
+
+  /** Кастомні поля задач, увімкнені в проєкті (доступно без прав адміна). */
+  async projectCustomFields(projectId: number): Promise<IdName[]> {
+    const r = await this.request<ProjectResponse>('GET', `/projects/${projectId}.json?include=issue_custom_fields`, undefined, tr('Проєкт'));
+    return r.project.issue_custom_fields ?? [];
   }
 
   async issues(query: IssueQuery): Promise<Issue[]> {

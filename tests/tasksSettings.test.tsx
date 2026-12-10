@@ -9,7 +9,7 @@ import { loadSettings } from '../lib/storage';
 import { DEFAULT_ACTIONS, type TaskAction } from '../lib/taskActions';
 import { fakeBrowser } from './fakeBrowser';
 import type { Handler } from './fakeRedmine';
-import { myIssue, tasksServer } from './fakeTasks';
+import { TEAM_ACTIONS, myIssue, tasksServer } from './fakeTasks';
 import { CONFIGURED, renderWithToast, withServer } from './dom';
 
 async function open(settings: Settings = CONFIGURED, extra: Record<string, Handler> = {}) {
@@ -21,17 +21,26 @@ async function open(settings: Settings = CONFIGURED, extra: Record<string, Handl
   return { f, user, onBack };
 }
 
+const TEAM: Settings = { ...CONFIGURED, tasks: { actions: TEAM_ACTIONS } };
+/** Рядок зміни (поле → значення) разом із кнопками вставки й попередженням */
+const changeRow = (i: number): HTMLElement => (screen.getAllByLabelText('Поле')[i] as HTMLElement).closest('.rounded-xl') as HTMLElement;
+
 const actionRow = (name: string): HTMLElement => screen.getByText(name, { selector: 'div.font-semibold' }).closest('button') as HTMLElement;
 const saved = async (): Promise<Settings> => loadSettings();
 
 describe('опції — екшени', () => {
   it('список стандартних екшенів з описом; редактор першого', async () => {
     await open();
-    expect(actionRow('Взяти в роботу').textContent).toContain('з New, To Do · Призначено → я · Reviewer → Vlad Gorshkov');
-    expect(actionRow('На код-рев’ю').textContent).toContain('PR||MR → посилання на MR');
+    expect(actionRow('Взяти в роботу').textContent).toContain('з New, To Do · Призначено → я · Статус → In Progress');
+    expect(actionRow('На код-рев’ю').textContent).toContain('з In Progress · Статус → Code Review');
     expect((screen.getByLabelText('Назва екшену') as HTMLInputElement).value).toBe('Взяти в роботу');
   });
 
+  it('екшени команди: опис з полями, людьми й ‹версією›', async () => {
+    await open(TEAM);
+    expect(actionRow('Взяти в роботу').textContent).toContain('Reviewer → Vlad Gorshkov');
+    expect(actionRow('Ready for testing').textContent).toContain('Server version → ‹версія›');
+  });
   it('статуси з Redmine — чипи-перемикачі; зберігається', async () => {
     const { user } = await open();
     const inProgress = await screen.findByRole('button', { name: 'In Progress', pressed: false });
@@ -76,77 +85,123 @@ describe('опції — екшени', () => {
     expect(a).toMatchObject({ name: 'Старт', icon: 'pause', enabled: false, confirm: true });
   });
 
-  it('поля: зміна поля, режиму і значення; нове поле; видалення', async () => {
-    const { user } = await open();
-    const rows = (): HTMLElement[] => screen.getAllByLabelText('Поле').map((s) => s.parentElement as HTMLElement);
+  it('поля: зміна поля, режиму і значення; люди зі списку Redmine; вставка {input}; нове поле; видалення', async () => {
+    const { user } = await open(TEAM);
     // 4-те поле — Статус → In Progress; міняю на % виконання
-    const status = rows()[3] as HTMLElement;
-    await user.selectOptions(within(status).getByLabelText('Поле'), 'std:doneRatio');
-    const val = within(status).getByLabelText('Значення: % виконання') as HTMLInputElement;
+    await user.selectOptions(within(changeRow(3)).getByLabelText('Поле'), 'std:doneRatio');
+    const val = within(changeRow(3)).getByLabelText('Значення: % виконання') as HTMLInputElement;
     expect(val.value).toBe('In Progress');
     await user.clear(val);
     await user.type(val, '50');
-    // Reviewer: користувач → спитати
-    const reviewer = rows()[1] as HTMLElement;
-    await user.selectOptions(within(reviewer).getByLabelText('Режим'), 'ask');
-    expect((within(reviewer).getByLabelText('Значення: Reviewer') as HTMLInputElement).value).toBe('Vlad Gorshkov');
-    // Developer: я → посилання на MR (без поля значення)
-    const dev = rows()[2] as HTMLElement;
-    await user.selectOptions(within(dev).getByLabelText('Режим'), 'mrLinks');
-    expect(within(dev).queryByLabelText(/Значення/)).toBeNull();
-    // Призначено: я → значення (порожнє) → очистити
-    const asg = rows()[0] as HTMLElement;
-    await user.selectOptions(within(asg).getByLabelText('Режим'), 'value');
-    expect((within(asg).getByLabelText('Значення: Призначено') as HTMLInputElement).value).toBe('');
-    await user.selectOptions(within(asg).getByLabelText('Режим'), 'clear');
+    // Reviewer: людина зі списку учасників проєктів (з id)
+    const who = within(changeRow(1)).getByLabelText('Значення: Reviewer') as HTMLSelectElement;
+    await waitFor(() => expect(who.tagName).toBe('SELECT'));
+    expect(who.value).toBe('7');
+    await user.selectOptions(who, '5');
+    // Developer: я → значення з полем вводу версії
+    await user.selectOptions(within(changeRow(2)).getByLabelText('Режим'), 'value');
+    await user.type(within(changeRow(2)).getByLabelText('Значення: Developer'), 'Збірка ');
+    await user.click(within(changeRow(2)).getByRole('button', { name: '+ версія' }));
+    expect((within(changeRow(2)).getByLabelText('Значення: Developer') as HTMLInputElement).value).toBe('Збірка {input;type:version}');
+    // Призначено: я → користувач (ще не вибраний) → очистити
+    await user.selectOptions(within(changeRow(0)).getByLabelText('Режим'), 'user');
+    expect((within(changeRow(0)).getByLabelText('Значення: Призначено') as HTMLSelectElement).value).toBe('');
+    expect(within(changeRow(0)).getByRole('option', { name: '— вибери людину —' })).toBeTruthy();
+    await user.selectOptions(within(changeRow(0)).getByLabelText('Режим'), 'clear');
     // нове поле і видалення
     await user.click(screen.getByRole('button', { name: 'Поле' }));
-    expect(rows()).toHaveLength(5);
-    await user.click(within(rows()[4] as HTMLElement).getByRole('button', { name: 'Прибрати поле' }));
+    expect(screen.getAllByLabelText('Поле')).toHaveLength(5);
+    await user.click(within(changeRow(4)).getByRole('button', { name: 'Прибрати поле' }));
     await user.click(screen.getByRole('button', { name: 'Зберегти' }));
     await screen.findByText('Збережено');
     expect((await saved()).tasks.actions[0]?.changes).toEqual([
       { field: { kind: 'std', field: 'assignee' }, value: { kind: 'clear' } },
-      { field: { kind: 'custom', name: 'Reviewer' }, value: { kind: 'ask', default: 'Vlad Gorshkov' } },
-      { field: { kind: 'custom', name: 'Developer' }, value: { kind: 'mrLinks' } },
+      { field: { kind: 'custom', name: 'Reviewer' }, value: { kind: 'user', name: 'Іван Петренко', id: 5 } },
+      { field: { kind: 'custom', name: 'Developer' }, value: { kind: 'value', value: 'Збірка {input;type:version}' } },
       { field: { kind: 'std', field: 'doneRatio' }, value: { kind: 'value', value: '50' } },
     ]);
   });
-
-  it('кастомне поле: з виявлених у тасках, а також «інше поле…» за назвою', async () => {
-    const { user } = await open();
+  it('кастомне поле: зі списку полів Redmine (з id), а також «інше поле…» за назвою; статус — зі списку', async () => {
+    const { user } = await open(TEAM);
     const first = screen.getAllByLabelText('Поле')[0] as HTMLSelectElement;
     await waitFor(() => expect(within(first).getByRole('option', { name: 'Server version' })).toBeTruthy());
     // стандартне → кастомне, режим «я» лишається (є серед режимів кастомного)
     await user.selectOptions(first, 'cf:Server version');
-    expect((within(first.parentElement as HTMLElement).getByLabelText('Режим') as HTMLSelectElement).value).toBe('me');
-    // кастомне з режимом mrLinks → стандартне Статус: режим скидається на «значення»
-    const dev = screen.getAllByLabelText('Поле')[2] as HTMLSelectElement;
-    await user.selectOptions(within(dev.parentElement as HTMLElement).getByLabelText('Режим'), 'mrLinks');
-    await user.selectOptions(dev, 'std:status');
-    expect((within(dev.parentElement as HTMLElement).getByLabelText('Режим') as HTMLSelectElement).value).toBe('value');
-    expect(within(dev.parentElement as HTMLElement).getByLabelText('Значення: Статус').getAttribute('list')).toBe('dl-std:status');
+    expect((within(changeRow(0)).getByLabelText('Режим') as HTMLSelectElement).value).toBe('me');
+    // кастомне з режимом mrLinks → стандартне Статус: лише «значення», вибір зі статусів Redmine
+    await user.selectOptions(within(changeRow(2)).getByLabelText('Режим'), 'mrLinks');
+    await user.selectOptions(within(changeRow(2)).getByLabelText('Поле'), 'std:status');
+    expect(within(changeRow(2)).queryByLabelText('Режим')).toBeNull();
+    const st = within(changeRow(2)).getByLabelText('Значення: Статус') as HTMLSelectElement;
+    expect(st.value).toBe('');
+    expect(within(st).getByRole('option', { name: '— вибери статус —' })).toBeTruthy();
+    await user.selectOptions(st, 'Code Review');
+    expect(within(st).queryByRole('option', { name: '— вибери статус —' })).toBeNull();
     // інше поле
     await user.selectOptions(first, '__other');
-    expect(within(first.parentElement as HTMLElement).queryByLabelText('Значення: поле')).toBeNull();
-    await user.selectOptions(within(first.parentElement as HTMLElement).getByLabelText('Режим'), 'value');
-    expect(within(first.parentElement as HTMLElement).getByLabelText('Значення: поле')).toBeTruthy();
-    const nameInput = within(first.parentElement as HTMLElement).getByLabelText('Назва поля');
-    await user.type(nameInput, 'QA engineer');
+    expect(within(changeRow(0)).queryByLabelText('Значення: поле')).toBeNull();
+    await user.selectOptions(within(changeRow(0)).getByLabelText('Режим'), 'value');
+    expect(within(changeRow(0)).getByLabelText('Значення: поле')).toBeTruthy();
+    await user.type(within(changeRow(0)).getByLabelText('Назва поля'), 'QA engineer');
     expect(first.value).toBe('__other');
     await user.selectOptions(first, 'std:notes');
-    expect(within(first.parentElement as HTMLElement).queryByLabelText('Назва поля')).toBeNull();
-    expect(within(first.parentElement as HTMLElement).queryByRole('option', { name: 'QA engineer' })).toBeNull();
+    expect(within(changeRow(0)).queryByLabelText('Назва поля')).toBeNull();
+    expect(within(first).queryByRole('option', { name: 'QA engineer' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Зберегти' }));
+    await screen.findByText('Збережено');
+    expect((await saved()).tasks.actions[0]?.changes[2]).toEqual({ field: { kind: 'std', field: 'status' }, value: { kind: 'value', value: 'Code Review' } });
+    await user.selectOptions(first, 'cf:Server version');
+    await user.click(screen.getByRole('button', { name: 'Зберегти' }));
+    await waitFor(async () => expect((await saved()).tasks.actions[0]?.changes[0]?.field).toEqual({ kind: 'custom', name: 'Server version', id: 14 }));
   });
-
-  it('кастомне поле, якого немає в тасках, показується в списку', async () => {
-    const a: TaskAction = { ...(DEFAULT_ACTIONS[0] as TaskAction), changes: [{ field: { kind: 'custom', name: 'Tester' }, value: { kind: 'user', name: 'X' } }] };
+  it('чого немає в Redmine — у списку і з попередженням: поле, статус, людина', async () => {
+    const a: TaskAction = {
+      ...(TEAM_ACTIONS[0] as TaskAction), changes: [
+        { field: { kind: 'custom', name: 'Tester' }, value: { kind: 'user', name: 'X' } },
+        { field: { kind: 'std', field: 'status' }, value: { kind: 'value', value: 'Done' } },
+        { field: { kind: 'std', field: 'assignee' }, value: { kind: 'user', name: 'Хтось' } },
+        { field: { kind: 'custom', name: 'Reviewer' }, value: { kind: 'user', name: 'gorshkov vlad' } },
+      ],
+    };
     await open({ ...CONFIGURED, tasks: { actions: [a] } });
-    const sel = screen.getByLabelText('Поле') as HTMLSelectElement;
-    expect(sel.value).toBe('cf:Tester');
-    expect((screen.getByLabelText('Значення: Tester') as HTMLInputElement).placeholder).toBe('Ім’я Прізвище');
+    expect((screen.getAllByLabelText('Поле')[0] as HTMLSelectElement).value).toBe('cf:Tester');
+    expect(await within(changeRow(0)).findByText('Такого поля немає в проєктах твоїх тасок — екшен його пропустить')).toBeTruthy();
+    expect(within(changeRow(1)).getByText('Такого статусу в Redmine немає')).toBeTruthy();
+    expect((within(changeRow(1)).getByLabelText('Значення: Статус') as HTMLSelectElement).value).toBe('Done');
+    expect(within(changeRow(2)).getByText('Цього користувача немає в проєктах твоїх тасок')).toBeTruthy();
+    expect(within(changeRow(2)).getByRole('option', { name: 'Хтось' })).toBeTruthy();
+    // ім'я в іншому порядку — та сама людина, без попередження
+    expect((within(changeRow(3)).getByLabelText('Значення: Reviewer') as HTMLSelectElement).value).toBe('7');
+    expect(within(changeRow(3)).queryByText(/немає/)).toBeNull();
   });
 
+  it('«інше поле…» з людиною зі списку; вибір введеної назви — без id', async () => {
+    const { user } = await open(TEAM);
+    await waitFor(() => expect(within(changeRow(1)).getByLabelText('Значення: Reviewer').tagName).toBe('SELECT'));
+    await user.selectOptions(within(changeRow(1)).getByLabelText('Поле'), '__other');
+    expect(within(changeRow(1)).getByLabelText('Значення: поле').tagName).toBe('SELECT');
+    await user.type(within(changeRow(1)).getByLabelText('Назва поля'), 'QA');
+    await user.selectOptions(within(changeRow(1)).getByLabelText('Поле'), 'cf:QA');
+    await user.click(screen.getByRole('button', { name: 'Зберегти' }));
+    await screen.findByText('Збережено');
+    expect((await saved()).tasks.actions[0]?.changes[1]?.field).toEqual({ kind: 'custom', name: 'QA' });
+  });
+
+  it('Redmine не віддав списків — ручне введення без попереджень', async () => {
+    const a: TaskAction = { ...(TEAM_ACTIONS[0] as TaskAction), changes: [{ field: { kind: 'custom', name: 'Tester' }, value: { kind: 'user', name: 'X' } }] };
+    await open({ ...CONFIGURED, tasks: { actions: [a] } }, { 'GET /issues.json': () => new Response('', { status: 500 }) });
+    expect((screen.getByLabelText('Поле') as HTMLSelectElement).value).toBe('cf:Tester');
+    expect((screen.getByLabelText('Значення: Tester') as HTMLInputElement).placeholder).toBe('Ім’я Прізвище');
+    expect(screen.queryByText(/немає в проєктах/)).toBeNull();
+  });
+
+  it('проєкт не віддав поля чи учасників — береться, що є', async () => {
+    await open(TEAM, { 'GET /projects/*': () => new Response('', { status: 403 }) });
+    const first = screen.getAllByLabelText('Поле')[0] as HTMLSelectElement;
+    // поля — з самих задач
+    await waitFor(() => expect(within(first).getByRole('option', { name: 'Server version' })).toBeTruthy());
+    expect((within(changeRow(1)).getByLabelText('Значення: Reviewer') as HTMLInputElement).tagName).toBe('INPUT');
+  });
   it('додати, перемістити, видалити, стандартні; «Скасувати»', async () => {
     const { user } = await open();
     await user.click(screen.getByRole('button', { name: 'Екшен' }));
@@ -290,25 +345,25 @@ describe('опції — дрібниці редактора полів', () => 
   });
 
   it('режими: версія має «очистити», кастомне — «користувач»; текст переноситься між режимами', async () => {
-    const a: TaskAction = { ...(DEFAULT_ACTIONS[0] as TaskAction), changes: [{ field: { kind: 'custom', name: 'Tester' }, value: { kind: 'user', name: 'Vlad' } }] };
+    const a: TaskAction = { ...(TEAM_ACTIONS[0] as TaskAction), changes: [{ field: { kind: 'custom', name: 'Tester' }, value: { kind: 'user', name: 'Vlad' } }] };
     const { user } = await open({ ...CONFIGURED, tasks: { actions: [a] } }, {
       'GET /issues.json': () => new Response('', { status: 500 }),
     });
-    const row = (screen.getByLabelText('Поле') as HTMLSelectElement).parentElement as HTMLElement;
-    const mode = within(row).getByLabelText('Режим') as HTMLSelectElement;
-    await user.selectOptions(mode, 'value');
-    expect((within(row).getByLabelText('Значення: Tester') as HTMLInputElement).value).toBe('Vlad');
-    await user.selectOptions(mode, 'user');
-    expect((within(row).getByLabelText('Значення: Tester') as HTMLInputElement).value).toBe('Vlad');
-    await user.selectOptions(mode, 'ask');
-    await user.selectOptions(mode, 'user');
-    expect((within(row).getByLabelText('Значення: Tester') as HTMLInputElement).value).toBe('Vlad');
-    await user.selectOptions(mode, 'me');
-    expect(within(row).queryByLabelText('Значення: Tester')).toBeNull();
-    await user.selectOptions(within(row).getByLabelText('Поле'), 'std:fixedVersion');
-    expect(Array.from(mode.options).map((o) => o.value)).toEqual(['value', 'ask', 'clear']);
+    const mode = (): HTMLSelectElement => within(changeRow(0)).getByLabelText('Режим') as HTMLSelectElement;
+    await user.selectOptions(mode(), 'value');
+    expect((within(changeRow(0)).getByLabelText('Значення: Tester') as HTMLInputElement).value).toBe('Vlad');
+    await user.selectOptions(mode(), 'user');
+    expect((within(changeRow(0)).getByLabelText('Значення: Tester') as HTMLInputElement).value).toBe('Vlad');
+    await user.selectOptions(mode(), 'mrLinks');
+    await user.selectOptions(mode(), 'user');
+    expect((within(changeRow(0)).getByLabelText('Значення: Tester') as HTMLInputElement).value).toBe('');
+    await user.selectOptions(mode(), 'me');
+    expect(within(changeRow(0)).queryByLabelText('Значення: Tester')).toBeNull();
+    await user.selectOptions(within(changeRow(0)).getByLabelText('Поле'), 'std:fixedVersion');
+    expect(Array.from(mode().options).map((o) => o.value)).toEqual(['value', 'clear']);
+    // для стандартних, крім коментаря, кнопок вставки {input} немає
+    expect(within(changeRow(0)).queryByRole('button', { name: '+ версія' })).toBeNull();
   });
-
   it('задачі без кастомних полів — у списку лише «інше поле…»', async () => {
     const plain = { ...myIssue(1, 'A', 2), custom_fields: undefined };
     await withServer(CONFIGURED, tasksServer({ issues: [plain] }).routes);

@@ -4,7 +4,7 @@ import { EN } from '../lib/i18n.en';
 import { daysWord, plural } from '../lib/format';
 import { formatDayHuman, formatDayShort, monthTitle, weekdayLabels } from '../lib/dates';
 import { NO_ISSUE_LABEL } from '../lib/stats';
-import { STD_FIELD_LABELS } from '../lib/taskActions';
+import { INPUT_LABELS, STD_FIELD_LABELS } from '../lib/taskActions';
 import { ICON_LABELS, MODE_LABELS } from '../entrypoints/options/TasksSettings';
 import { STEPS } from '../entrypoints/options/Wizard';
 import { migrateSettings } from '../lib/settings';
@@ -30,6 +30,7 @@ const DYNAMIC = [
   ...Object.values(ICON_LABELS),
   ...Object.values(MODE_LABELS),
   ...Object.values(STD_FIELD_LABELS),
+  ...Object.values(INPUT_LABELS),
   ...STEPS.flatMap((s) => [s.title, s.text]),
   NO_ISSUE_LABEL,
   'день', 'дні', 'днів', 'днях',

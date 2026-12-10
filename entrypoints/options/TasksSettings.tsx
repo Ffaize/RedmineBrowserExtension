@@ -1,18 +1,18 @@
 import { useEffect, useMemo, useState, type ReactElement, type ReactNode } from 'react';
-import type { IssueStatus } from '../../types/redmine';
+import type { IdName, IssueStatus } from '../../types/redmine';
 import { ACTION_ICON } from '../../components/actionIcons';
 import { ChevronDown, ChevronLeft, ListTodo, Plus, Trash, X } from '../../components/icons';
 import { EmptyState } from '../../components/States';
 import { useToast } from '../../components/Toast';
 import { Button, IconButton, SectionLabel, Segmented, Spinner, Switch, cx } from '../../components/ui';
-import { getMyTasks, getStatuses } from '../../lib/data';
+import { getMyTasks, getProjectCustomFields, getProjectMembers, getStatuses } from '../../lib/data';
 import { sendMessage } from '../../lib/messages';
 import { errorMessage } from '../../lib/redmine';
 import type { Settings } from '../../lib/settings';
 import { cacheClear, saveSettings } from '../../lib/storage';
 import {
-  ACTION_ICONS, DEFAULT_ACTIONS, STD_FIELD_LABELS, describeAction, fieldLabel, newActionId, normName,
-  type FieldChange, type FieldRef, type StdField, type TaskAction, type ValueSpec,
+  ACTION_ICONS, DEFAULT_ACTIONS, INPUT_LABELS, INPUT_TYPES, STD_FIELD_LABELS, describeAction, fieldLabel, inputToken, newActionId,
+  normName, sameUser, type FieldChange, type FieldRef, type StdField, type TaskAction, type ValueSpec,
 } from '../../lib/taskActions';
 import { connectGitLab } from './connect';
 import { Row, SelectField } from './fields';
@@ -26,25 +26,24 @@ export const ICON_LABELS: Record<TaskAction['icon'], string> = {
 type Mode = ValueSpec['kind'];
 
 export const MODE_LABELS: Record<Mode, string> = {
-  value: 'значення', user: 'користувач', me: 'я', ask: 'спитати', mrLinks: 'посилання на MR', clear: 'очистити',
+  value: 'значення', user: 'користувач', me: 'я', mrLinks: 'посилання на MR', clear: 'очистити',
 };
 
 /** Які режими значення має сенс пропонувати для поля. */
 function modesFor(f: FieldRef): Mode[] {
-  if (f.kind === 'custom') return ['value', 'user', 'me', 'ask', 'mrLinks', 'clear'];
+  if (f.kind === 'custom') return ['value', 'user', 'me', 'mrLinks', 'clear'];
   switch (f.field) {
-    case 'assignee': return ['me', 'value', 'ask', 'clear'];
-    case 'fixedVersion': return ['value', 'ask', 'clear'];
-    default: return ['value', 'ask'];
+    case 'assignee': return ['me', 'user', 'clear'];
+    case 'fixedVersion': return ['value', 'clear'];
+    default: return ['value'];
   }
 }
 
 function defaultValue(mode: Mode, prev: ValueSpec): ValueSpec {
-  const text = prev.kind === 'value' ? prev.value : prev.kind === 'user' ? prev.name : prev.kind === 'ask' ? prev.default : '';
+  const text = prev.kind === 'value' ? prev.value : prev.kind === 'user' ? prev.name : '';
   switch (mode) {
     case 'value': return { kind: 'value', value: text };
     case 'user': return { kind: 'user', name: text };
-    case 'ask': return { kind: 'ask', default: text };
     case 'me': return { kind: 'me' };
     case 'mrLinks': return { kind: 'mrLinks' };
     case 'clear': return { kind: 'clear' };
@@ -61,14 +60,22 @@ export default function TasksSettings({ settings, onBack }: { settings: Settings
   const [saving, setSaving] = useState(false);
   const [rev, setRev] = useState(0);
   const [statuses, setStatuses] = useState<IssueStatus[]>([]);
-  const [customNames, setCustomNames] = useState<string[]>([]);
+  const [fields, setFields] = useState<IdName[]>([]);
+  const [users, setUsers] = useState<IdName[]>([]);
   const dirty = JSON.stringify(draft) !== JSON.stringify(settings);
 
   useEffect(() => {
     getStatuses(settings).then(setStatuses).catch(() => setStatuses([]));
-    getMyTasks(settings)
-      .then((list) => setCustomNames([...new Set(list.flatMap((i) => (i.custom_fields ?? []).map((f) => f.name)))].sort((a, b) => a.localeCompare(b))))
-      .catch(() => setCustomNames([]));
+    // Поля й люди — з проєктів моїх тасок: поля проєкту + поля самих задач, учасники проєктів
+    void (async () => {
+      const list = await getMyTasks(settings).catch(() => []);
+      const projects = [...new Set(list.map((i) => i.project.id))];
+      const all = <T,>(load: (id: number) => Promise<T[]>): Promise<T[]> =>
+        Promise.all(projects.map((id) => load(id).catch(() => [] as T[]))).then((x) => x.flat());
+      const [pf, members] = await Promise.all([all((id) => getProjectCustomFields(settings, id)), all((id) => getProjectMembers(settings, id))]);
+      setFields(uniqueById([...pf, ...list.flatMap((i) => (i.custom_fields ?? []).map((f) => ({ id: f.id, name: f.name })))]));
+      setUsers(uniqueById(members));
+    })();
   }, [settings]);
 
   const actions = draft.tasks.actions;
@@ -148,7 +155,8 @@ export default function TasksSettings({ settings, onBack }: { settings: Settings
             key={`${selected.id}:${rev}`}
             action={selected}
             statuses={statuses}
-            customNames={customNames}
+            fields={fields}
+            users={users}
             onChange={(p) => update(selected.id, p)}
             onDelete={() => { setActions(actions.filter((a) => a.id !== selected.id)); setSel(null); }}
             onMove={(dir) => {
@@ -208,8 +216,8 @@ function GitLabCard({ gitlab, onChange }: { gitlab: Settings['gitlab']; onChange
   );
 }
 
-function ActionEditor({ action, statuses, customNames, onChange, onDelete, onMove }: {
-  action: TaskAction; statuses: IssueStatus[]; customNames: string[];
+function ActionEditor({ action, statuses, fields, users, onChange, onDelete, onMove }: {
+  action: TaskAction; statuses: IssueStatus[]; fields: IdName[]; users: IdName[];
   onChange: (p: Partial<TaskAction>) => void; onDelete: () => void; onMove: (dir: -1 | 1) => void;
 }): ReactElement {
   const [newStatus, setNewStatus] = useState('');
@@ -287,7 +295,7 @@ function ActionEditor({ action, statuses, customNames, onChange, onDelete, onMov
           <Field label={tr('Що змінити')}>
             <div className="flex flex-col gap-1.5">
               {action.changes.map((c, i) => (
-                <ChangeRow key={i} change={c} statuses={statuses} customNames={customNames}
+                <ChangeRow key={i} change={c} statuses={statuses} fields={fields} users={users}
                   onChange={(nc) => setChange(i, nc)} onDelete={() => onChange({ changes: action.changes.filter((_, j) => j !== i) })} />
               ))}
               <Button size="sm" className="self-start" onClick={() => onChange({ changes: [...action.changes, { field: { kind: 'std', field: 'status' }, value: { kind: 'value', value: '' } }] })}>
@@ -295,12 +303,14 @@ function ActionEditor({ action, statuses, customNames, onChange, onDelete, onMov
               </Button>
               <div className="text-[12px] text-muted">
                 {trx('У значеннях: {0} {1} — поточна версія і спринт.', <Code key="v">{'{version}'}</Code>, <Code key="s">{'{sprint}'}</Code>)}{' '}
+                {trx('{0} — поле вводу перед запуском (тип version, sprint, text або mr; можна {1}), текст довкола лишається.',
+                  <Code key="i">{'{input;type:version}'}</Code>, <Code key="d">{'default:…'}</Code>)}{' '}
                 {tr('«Посилання на MR» дописує відкриті MR з GitLab з нового рядка.')}
               </div>
             </div>
           </Field>
 
-          <Row label={tr('Перед запуском показати форму')} hint={tr('Що зміниться + поля «спитати». Якщо є «спитати», форма буде завжди')}>
+          <Row label={tr('Перед запуском показати форму')} hint={tr('Що зміниться + поля вводу. Якщо в значеннях є {input}, форма буде завжди')}>
             <Switch label={tr('Підтвердження')} checked={action.confirm} onChange={(confirm) => onChange({ confirm })} />
           </Row>
         </>
@@ -313,18 +323,23 @@ function ActionEditor({ action, statuses, customNames, onChange, onDelete, onMov
   );
 }
 
-function ChangeRow({ change, statuses, customNames, onChange, onDelete }: {
-  change: FieldChange; statuses: IssueStatus[]; customNames: string[];
+function ChangeRow({ change, statuses, fields, users, onChange, onDelete }: {
+  change: FieldChange; statuses: IssueStatus[]; fields: IdName[]; users: IdName[];
   onChange: (c: FieldChange) => void; onDelete: () => void;
 }): ReactElement {
   const f = change.field;
   const v = change.value;
   const [editing, setEditing] = useState(false);
   const other = f.kind === 'custom' && (f.name === '' || editing);
-  const names = useMemo(() => (f.kind === 'custom' && !customNames.includes(f.name) && f.name ? [...customNames, f.name] : customNames), [customNames, f]);
+  // Збережене поле, якого немає серед полів Redmine, теж лишаємо в списку — щоб було видно, що вибрано
+  const known = f.kind === 'custom' ? fields.find((x) => x.id === f.id) ?? fields.find((x) => normName(x.name) === normName(f.name)) : undefined;
+  const names = useMemo(() => {
+    const list = [...new Set(fields.map((x) => x.name))].sort((a, b) => a.localeCompare(b));
+    return f.kind === 'custom' && f.name && !known ? [...list, f.name] : list;
+  }, [fields, f, known]);
   const sel = 'h-[34px] rounded-lg border-0 bg-input px-2 text-[13px] outline-none cursor-pointer';
-  const text = v.kind === 'value' ? v.value : v.kind === 'user' ? v.name : v.kind === 'ask' ? v.default : null;
-  const listId = `dl-${fieldKey(f)}`;
+  const isStatus = f.kind === 'std' && f.field === 'status';
+  const textual = f.kind === 'custom' || (f.kind === 'std' && f.field === 'notes');
 
   const setField = (key: string): void => {
     if (key === OTHER) {
@@ -333,50 +348,103 @@ function ChangeRow({ change, statuses, customNames, onChange, onDelete }: {
       return;
     }
     setEditing(false);
-    const nf: FieldRef = key.startsWith('std:') ? { kind: 'std', field: key.slice(4) as StdField } : { kind: 'custom', name: key.slice(3) };
+    const nf: FieldRef = key.startsWith('std:')
+      ? { kind: 'std', field: key.slice(4) as StdField }
+      : { kind: 'custom', name: key.slice(3), ...idOf(fields.find((x) => x.name === key.slice(3))) };
     const modes = modesFor(nf);
     onChange({ field: nf, value: modes.includes(v.kind) ? v : defaultValue(modes[0] as Mode, v) });
   };
 
+  // Попередження: що з цього Redmine не знає (списки завантажились, а значення там немає)
+  const warn = f.kind === 'custom' && f.name && fields.length > 0 && !known
+    ? tr('Такого поля немає в проєктах твоїх тасок — екшен його пропустить')
+    : isStatus && v.kind === 'value' && v.value && statuses.length > 0 && !statuses.some((x) => normName(x.name) === normName(v.value))
+      ? tr('Такого статусу в Redmine немає')
+      : v.kind === 'user' && v.name && users.length > 0 && !users.some((u) => u.id === v.id || sameUser(u.name, v.name))
+        ? tr('Цього користувача немає в проєктах твоїх тасок')
+        : null;
+
+  let valueInput: ReactElement | null = null;
+  if (v.kind === 'value' && isStatus && statuses.length > 0) {
+    const has = statuses.some((x) => x.name === v.value);
+    valueInput = (
+      <select aria-label={tr('Значення: {0}', fieldLabel(f))} value={v.value} onChange={(e) => onChange({ field: f, value: { kind: 'value', value: e.target.value } })} className={cx(sel, 'grow')}>
+        {!has && <option value={v.value}>{v.value || tr('— вибери статус —')}</option>}
+        {statuses.map((x) => <option key={x.id} value={x.name}>{x.name}</option>)}
+      </select>
+    );
+  } else if (v.kind === 'user' && users.length > 0) {
+    const hit = users.find((u) => u.id === v.id) ?? users.find((u) => sameUser(u.name, v.name));
+    valueInput = (
+      <select aria-label={tr('Значення: {0}', fieldLabel(f) || tr('поле'))} value={hit ? String(hit.id) : ''}
+        onChange={(e) => {
+          const u = users.find((x) => String(x.id) === e.target.value) as IdName; // option лише з users
+          onChange({ field: f, value: { kind: 'user', name: u.name, id: u.id } });
+        }} className={cx(sel, 'grow')}>
+        {!hit && <option value="">{v.name || tr('— вибери людину —')}</option>}
+        {[...users].sort((a, b) => a.name.localeCompare(b.name)).map((u) => <option key={u.id} value={String(u.id)}>{u.name}</option>)}
+      </select>
+    );
+  } else if (v.kind === 'value' || v.kind === 'user') {
+    const text = v.kind === 'value' ? v.value : v.name;
+    valueInput = (
+      <input
+        aria-label={tr('Значення: {0}', fieldLabel(f) || tr('поле'))}
+        placeholder={v.kind === 'user' ? tr('Ім’я Прізвище') : tr('значення')}
+        value={text}
+        onChange={(e) => onChange({ field: f, value: defaultValue(v.kind, { kind: 'value', value: e.target.value }) })}
+        className="h-[34px] min-w-[140px] grow rounded-lg border-0 bg-input px-2 text-[13px] outline-none"
+      />
+    );
+  }
+
   return (
-    <div className="flex flex-wrap items-center gap-1.5 rounded-xl bg-bg/60 p-2">
-      <select aria-label={tr('Поле')} value={other ? OTHER : fieldKey(f)} onChange={(e) => setField(e.target.value)} className={cx(sel, 'max-w-[180px]')}>
-        <optgroup label={tr('Стандартні')}>
-          {(Object.keys(STD_FIELD_LABELS) as StdField[]).map((k) => <option key={k} value={`std:${k}`}>{tr(STD_FIELD_LABELS[k])}</option>)}
-        </optgroup>
-        <optgroup label={tr('Кастомні')}>
-          {names.map((n) => <option key={n} value={`cf:${n}`}>{n}</option>)}
-          <option value={OTHER}>{tr('інше поле…')}</option>
-        </optgroup>
-      </select>
-      {other && (
-        <input aria-label={tr('Назва поля')} placeholder={tr('Назва поля в Redmine')} value={(f as Extract<FieldRef, { kind: 'custom' }>).name /* other ⇒ кастомне поле */}
-          onChange={(e) => onChange({ field: { kind: 'custom', name: e.target.value }, value: v })}
-          className="h-[34px] w-[150px] rounded-lg border-0 bg-input px-2 text-[13px] outline-none" />
+    <div className="flex flex-col gap-1.5 rounded-xl bg-bg/60 p-2">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <select aria-label={tr('Поле')} value={other ? OTHER : fieldKey(f)} onChange={(e) => setField(e.target.value)} className={cx(sel, 'max-w-[180px]')}>
+          <optgroup label={tr('Стандартні')}>
+            {(Object.keys(STD_FIELD_LABELS) as StdField[]).map((k) => <option key={k} value={`std:${k}`}>{tr(STD_FIELD_LABELS[k])}</option>)}
+          </optgroup>
+          <optgroup label={tr('Кастомні')}>
+            {names.map((n) => <option key={n} value={`cf:${n}`}>{n}</option>)}
+            <option value={OTHER}>{tr('інше поле…')}</option>
+          </optgroup>
+        </select>
+        {other && (
+          <input aria-label={tr('Назва поля')} placeholder={tr('Назва поля в Redmine')} value={(f as Extract<FieldRef, { kind: 'custom' }>).name /* other ⇒ кастомне поле */}
+            onChange={(e) => onChange({ field: { kind: 'custom', name: e.target.value }, value: v })}
+            className="h-[34px] w-[150px] rounded-lg border-0 bg-input px-2 text-[13px] outline-none" />
+        )}
+        <span className="text-muted">→</span>
+        {modesFor(f).length > 1 && (
+          <select aria-label={tr('Режим')} value={v.kind} onChange={(e) => onChange({ field: f, value: defaultValue(e.target.value as Mode, v) })} className={sel}>
+            {modesFor(f).map((m) => <option key={m} value={m}>{tr(MODE_LABELS[m])}</option>)}
+          </select>
+        )}
+        {valueInput}
+        <span className="grow" />
+        <IconButton label={tr('Прибрати поле')} onClick={onDelete}><Trash size={14} /></IconButton>
+      </div>
+      {v.kind === 'value' && textual && (
+        <div className="flex flex-wrap items-center gap-1 pl-0.5">
+          <span className="text-[12px] text-muted">{tr('Вставити поле вводу:')}</span>
+          {INPUT_TYPES.map((t) => (
+            <button key={t} type="button" onClick={() => onChange({ field: f, value: { kind: 'value', value: v.value + inputToken(t) } })}
+              className="press h-6 rounded-full bg-chip px-2 text-[12px] font-semibold text-muted hover:text-fg cursor-pointer">
+              + {tr(INPUT_LABELS[t])}
+            </button>
+          ))}
+        </div>
       )}
-      <span className="text-muted">→</span>
-      <select aria-label={tr('Режим')} value={v.kind} onChange={(e) => onChange({ field: f, value: defaultValue(e.target.value as Mode, v) })} className={sel}>
-        {modesFor(f).map((m) => <option key={m} value={m}>{tr(MODE_LABELS[m])}</option>)}
-      </select>
-      {text !== null && (
-        <>
-          <input
-            aria-label={tr('Значення: {0}', fieldLabel(f) || tr('поле'))}
-            list={f.kind === 'std' && f.field === 'status' ? listId : undefined}
-            placeholder={v.kind === 'ask' ? tr('за замовчуванням (необов’язково)') : v.kind === 'user' ? tr('Ім’я Прізвище') : tr('значення')}
-            value={text}
-            onChange={(e) => onChange({ field: f, value: defaultValue(v.kind, { kind: 'value', value: e.target.value }) })}
-            className="h-[34px] min-w-[140px] grow rounded-lg border-0 bg-input px-2 text-[13px] outline-none"
-          />
-          {f.kind === 'std' && f.field === 'status' && (
-            <datalist id={listId}>{statuses.map((s) => <option key={s.id} value={s.name} />)}</datalist>
-          )}
-        </>
-      )}
-      <span className="grow" />
-      <IconButton label={tr('Прибрати поле')} onClick={onDelete}><Trash size={14} /></IconButton>
+      {warn && <div className="pl-0.5 text-[12px] text-warn">{warn}</div>}
     </div>
   );
+}
+
+const idOf = (x: IdName | undefined): { id?: number } => (x ? { id: x.id } : {});
+
+function uniqueById(list: IdName[]): IdName[] {
+  return [...new Map(list.map((x) => [x.id, x])).values()];
 }
 
 function Field({ label, children }: { label: string; children: ReactNode }): ReactElement {
