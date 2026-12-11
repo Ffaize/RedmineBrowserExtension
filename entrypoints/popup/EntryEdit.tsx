@@ -3,7 +3,7 @@ import type { Activity, Issue, TimeEntry, TimeEntryUpdate } from '../../types/re
 import { StatusBadge } from '../../components/StatusBadge';
 import { useToast } from '../../components/Toast';
 import { Button, Spinner, cx } from '../../components/ui';
-import { createEntries, deleteEntries, getActivities, getIssuesByIds, updateEntry } from '../../lib/data';
+import { createEntries, deleteEntries, entryValues, getActivities, getIssuesByIds, updateEntry } from '../../lib/data';
 import { todayISO } from '../../lib/dates';
 import { formatHours, round2 } from '../../lib/format';
 import { sendMessage } from '../../lib/messages';
@@ -20,7 +20,9 @@ import { trx } from '../../components/trx';
  * Змінити або видалити запис часу. Відкривається кліком по сегменту дня
  * лише для відкритих днів, тож дата запису — серед `openDates`.
  */
-export default function EntryEdit({ ctx, entry }: { ctx: PopupCtx; entry: TimeEntry }): ReactElement {
+export default function EntryEdit({ ctx, entry, fromDay }: { ctx: PopupCtx; entry: TimeEntry; fromDay?: boolean }): ReactElement {
+  // Відкрито з екрана дня — туди й повертаємось (на день, з якого відкрили)
+  const back = fromDay ? () => ctx.go.day(entry.spent_on) : ctx.go.overview;
   const s = ctx.settings;
   const toast = useToast();
   const now = new Date();
@@ -73,14 +75,12 @@ export default function EntryEdit({ ctx, entry }: { ctx: PopupCtx; entry: TimeEn
     try {
       await updateEntry(s, entry.id, patch);
       await done();
-      ctx.go.overview();
+      back();
       toast({
         text: tr('Запис змінено'),
         duration: s.form.undoSeconds * 1000,
         undo: async () => {
-          await updateEntry(s, entry.id, {
-            hours: entry.hours, spent_on: entry.spent_on, activity_id: entry.activity.id, comments: entry.comments,
-          });
+          await updateEntry(s, entry.id, entryValues(entry));
           await done();
         },
       });
@@ -96,7 +96,7 @@ export default function EntryEdit({ ctx, entry }: { ctx: PopupCtx; entry: TimeEn
     try {
       await deleteEntries(s, [entry.id]);
       await done();
-      ctx.go.overview();
+      back();
       toast({
         text: tr('Видалено {0} год', formatHours(entry.hours)),
         duration: s.form.undoSeconds * 1000,
@@ -116,7 +116,7 @@ export default function EntryEdit({ ctx, entry }: { ctx: PopupCtx; entry: TimeEn
 
   return (
     <>
-      <ScreenHeader title={tr('Змінити запис')} sub={tr('{0} год · {1}', formatHours(entry.hours), dayLabel(entry.spent_on, today))} onBack={ctx.go.overview} />
+      <ScreenHeader title={tr('Змінити запис')} sub={tr('{0} год · {1}', formatHours(entry.hours), dayLabel(entry.spent_on, today))} onBack={back} />
       <div className="scroll-thin flex grow flex-col gap-4 overflow-y-auto px-4 pb-4">
         <div className="rounded-2xl bg-card px-3.5 py-3">
           <div className="truncate text-[13px] font-semibold">

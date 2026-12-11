@@ -104,7 +104,8 @@ export default function Overview({ ctx }: { ctx: PopupCtx }): ReactElement {
           weeks.map((w, i) => (
             <WeekCard
               key={w.from} week={w} today={today} issueTitles={titles} issueStatuses={statuses} style={{ animationDelay: `${i * 50}ms` }}
-              onDayClick={(d) => ctx.go.pick(d.date)} onEntryClick={ctx.go.edit}
+              // День із записами — екран дня (перегляд, масові зміни); порожній — одразу логування
+              onDayClick={(d) => (d.entries.length > 0 ? ctx.go.day(d.date) : ctx.go.pick(d.date))} onEntryClick={(e) => ctx.go.edit(e)}
               onDayCopy={(d) => ctx.go.daily(d.date)}
             />
           ))

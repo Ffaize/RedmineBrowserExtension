@@ -164,6 +164,24 @@ describe('popup — огляд (головне)', () => {
   });
 });
 
+describe('popup — екран дня', () => {
+  it('день із записами → екран дня → запис → «Назад» знову на день → «Назад» на огляд; «Залогувати» з дня — назад на день', async () => {
+    const { user } = await openPopup();
+    await user.click(screen.getAllByTitle('Переглянути й змінити записи дня')[1] as HTMLElement); // вт 01.12 (нові дні зверху)
+    expect(await screen.findByText('6 / 8 год · записів: 1')).toBeTruthy();
+    await user.click(await screen.findByText('Імпорт CSV'));
+    expect(await screen.findByText('Змінити запис')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Назад' }));
+    expect(await screen.findByText('6 / 8 год · записів: 1')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Залогувати' }));
+    expect(await screen.findByText('На що логуємо?')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Назад' }));
+    expect(await screen.findByText('6 / 8 год · записів: 1')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Назад' }));
+    expect(await screen.findByText('01.12 – 06.12')).toBeTruthy();
+  });
+});
+
 describe('popup — логування (2 кроки)', () => {
   it('крок 1: «Вже логував сьогодні» з годинами', async () => {
     const { user } = await openPopup();

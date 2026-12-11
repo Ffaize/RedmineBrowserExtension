@@ -22,11 +22,14 @@ export interface PopupCtx {
   freshOnce: (key: string) => boolean;
   go: {
     overview: () => void;
-    pick: (date?: string) => void;
-    /** from — куди повертатись після логування (за замовчуванням — до вибору задачі / огляду) */
-    details: (issue: Issue, date?: string, from?: 'tasks') => void;
+    /** fromDay — відкрито з екрана дня: «Назад» і після збереження — туди */
+    pick: (date?: string, fromDay?: boolean) => void;
+    /** from — куди повертатись після логування (за замовчуванням — до огляду) */
+    details: (issue: Issue, date?: string, from?: 'tasks' | 'day') => void;
     /** Змінити / видалити запис */
-    edit: (entry: TimeEntry) => void;
+    edit: (entry: TimeEntry, fromDay?: boolean) => void;
+    /** Екран дня: усі записи з галочками і масовими діями */
+    day: (date: string) => void;
     /** Скопіювати логи дня у форматі AsyncDaily */
     daily: (date: string) => void;
     meetings: () => void;

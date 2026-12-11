@@ -99,14 +99,13 @@ export async function getIssuesByIds(s: Settings, ids: number[]): Promise<Issue[
   return cached(key, s.data.cacheMinutes * 60_000, false, () => client.issues({ ids, limit: 100 }));
 }
 
-/** Задачі, оновлені сьогодні: мої (призначені) та створені мною. */
-export async function getUpdatedToday(s: Settings, force: Force = false): Promise<Issue[]> {
+/** Задачі, оновлені починаючи з дня `from` (за замовчуванням — сьогодні): мої (призначені) та створені мною. */
+export async function getUpdatedSince(s: Settings, from: ISODate = todayISO(), force: Force = false): Promise<Issue[]> {
   const client = await getClient(s);
-  const today = todayISO();
-  return cached(`updated:${today}`, s.data.cacheMinutes * 60_000, force, async () => {
+  return cached(`updated:${from}`, s.data.cacheMinutes * 60_000, force, async () => {
     const [a, b] = await Promise.all([
-      client.issues({ assignedToMe: true, updatedFrom: today, limit: 50 }),
-      client.issues({ authorMe: true, updatedFrom: today, limit: 50 }),
+      client.issues({ assignedToMe: true, updatedFrom: from, limit: 50 }),
+      client.issues({ authorMe: true, updatedFrom: from, limit: 50 }),
     ]);
     const map = new Map<number, Issue>();
     for (const i of [...a, ...b]) map.set(i.id, i);
@@ -185,6 +184,31 @@ export async function updateEntry(s: Settings, id: number, patch: TimeEntryUpdat
   } finally {
     await invalidateEntries();
   }
+}
+
+/**
+ * Змінити кілька записів однаково (дата / активність / коментар).
+ * Збій посередині — вже змінені повертаються до старих значень, помилка летить далі.
+ */
+export async function updateEntries(s: Settings, entries: TimeEntry[], patch: TimeEntryUpdate): Promise<void> {
+  const client = await getClient(s);
+  const done: TimeEntry[] = [];
+  try {
+    for (const e of entries) {
+      await client.updateTimeEntry(e.id, patch);
+      done.push(e);
+    }
+  } catch (err) {
+    for (const e of done) await client.updateTimeEntry(e.id, entryValues(e)).catch(() => undefined);
+    throw err;
+  } finally {
+    await invalidateEntries();
+  }
+}
+
+/** Поля запису, які повертає «Скасувати» після зміни. */
+export function entryValues(e: TimeEntry): TimeEntryUpdate {
+  return { hours: e.hours, spent_on: e.spent_on, activity_id: e.activity.id, comments: e.comments };
 }
 
 export async function deleteEntries(s: Settings, ids: number[]): Promise<void> {

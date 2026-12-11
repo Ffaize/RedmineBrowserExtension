@@ -16,7 +16,9 @@ const REPORTS = issue(100, 'Сторінка звітів', [1, 'Bug']);
 const CSV = issue(101, 'Імпорт CSV', [1, 'Bug']);
 const CRM: Issue = { ...issue(200, 'CRM інтеграція', [1, 'Bug']), assigned_to: { id: 5, name: 'Іван Петренко' } };
 const TEAM: Issue = { ...issue(300, 'Задача команди', [1, 'Bug']), assigned_to: { id: 40, name: 'Developers' } };
-const ALL = [REPORTS, CSV, CRM];
+const OLD = issue(102, 'Стара задача', [1, 'Bug']);
+const ALL = [REPORTS, CSV, CRM, OLD];
+const MINE = (i: Issue): Issue => ({ ...i, assigned_to: { id: 5, name: 'Іван Петренко' } });
 
 function deferred(): { promise: Promise<void>; release: () => void } {
   let release!: () => void;
@@ -24,10 +26,14 @@ function deferred(): { promise: Promise<void>; release: () => void } {
   return { promise, release };
 }
 
-/** issues.json: «оновлені сьогодні» (assigned/author) → лише CRM; решта — як у фейковому сервері. */
-function issuesRoute(base: Handler, updated: Issue[] = [CRM]): Handler {
+/**
+ * issues.json: мої відкриті (`status_id=open`) → assigned; «оновлені з дня» (assigned/author) → updated (за замовчуванням CRM);
+ * решта — як у фейковому сервері.
+ */
+function issuesRoute(base: Handler, updated: Issue[] = [CRM], assigned: Issue[] = []): Handler {
   return (call) => {
     const p = call.url.searchParams;
+    if (p.get('status_id') === 'open') return json({ issues: assigned, total_count: assigned.length, offset: 0, limit: 100 });
     if (p.has('assigned_to_id') || p.has('author_id')) return json({ issues: updated, total_count: updated.length, offset: 0, limit: 50 });
     return base(call);
   };
@@ -50,36 +56,95 @@ const RECENT: TimeEntry[] = [
 const group = (title: string): HTMLElement => (screen.getByText(title).parentElement as HTMLElement);
 
 describe('LogPick — списки', () => {
-  it('три групи без дублів: сьогодні → оновлені → нещодавні; клік відкриває крок 2 з датою', async () => {
-    const { user } = await server();
-    const ctx = makeCtx({ recent: RECENT });
-    renderWithToast(<LogPick ctx={ctx} date="2026-12-01" />);
+  it('сьогодні: логував → на мені → оновлені → нещодавні, без дублів; клік — крок 2', async () => {
+    const base = redmineServer({ issues: ALL }).routes['GET /issues.json'] as Handler;
+    const { user } = await server({ 'GET /issues.json': issuesRoute(base, [CRM], [MINE(CSV)]) });
+    const ctx = makeCtx({ recent: [...RECENT, entry('2026-11-30', 1, { issue: 102 })] });
+    renderWithToast(<LogPick ctx={ctx} />);
     await screen.findByText('Нещодавні');
+    const order = ['Вже логував сьогодні', 'На мені', 'Оновлені сьогодні', 'Нещодавні'].map((t) => screen.getByText(t));
+    for (let i = 1; i < order.length; i++) {
+      expect((order[i - 1] as HTMLElement).compareDocumentPosition(order[i] as HTMLElement) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
     expect(within(group('Вже логував сьогодні')).getByText('2 год')).toBeTruthy();
+    expect(within(group('На мені')).getByText('Імпорт CSV')).toBeTruthy();
     expect(within(group('Оновлені сьогодні')).getByText('CRM інтеграція')).toBeTruthy();
     // статус задачі — бейджем у кожному рядку
     expect(within(group('Нещодавні')).getByText('New').className).toContain('rounded-full');
-    // CRM уже в «оновлених» — у нещодавніх лише CSV
-    expect(within(group('Нещодавні')).queryByText('CRM інтеграція')).toBeNull();
-    await user.click(within(group('Нещодавні')).getByText('Імпорт CSV'));
-    expect(ctx.go.details).toHaveBeenLastCalledWith(expect.objectContaining({ id: 101 }), '2026-12-01');
-    await user.click(within(group('Оновлені сьогодні')).getByText('CRM інтеграція'));
-    expect(ctx.go.details).toHaveBeenLastCalledWith(expect.objectContaining({ id: 200 }), '2026-12-01');
-    await user.click(within(group('Вже логував сьогодні')).getByText('Сторінка звітів'));
-    expect(ctx.go.details).toHaveBeenLastCalledWith(expect.objectContaining({ id: 100 }), '2026-12-01');
+    // CSV уже «на мені», CRM — в «оновлених»: у нещодавніх лише стара задача
+    expect(within(group('Нещодавні')).getAllByRole('button', { name: /^(?!Закріпити)/ })).toHaveLength(1);
+    expect(within(group('Нещодавні')).getByText('Стара задача')).toBeTruthy();
+    await user.click(within(group('На мені')).getByText('Імпорт CSV'));
+    expect(ctx.go.details).toHaveBeenLastCalledWith(expect.objectContaining({ id: 101 }), undefined);
   });
 
-  it('оновлені сьогодні на команду — окремим згорнутим блоком', async () => {
+  it('вчора: «Логував вчора» з годинами того дня, «Оновлені з …» від того дня; клік — крок 2 з датою', async () => {
+    const { user, f } = await server();
+    const ctx = makeCtx({ recent: [...RECENT, entry('2026-12-01', 1.5, { issue: 101 })] });
+    renderWithToast(<LogPick ctx={ctx} date="2026-12-01" />);
+    const updated = (await screen.findByText(/^Оновлені з /)).parentElement as HTMLElement;
+    expect(within(updated).getByText('CRM інтеграція')).toBeTruthy();
+    expect(screen.queryByText('Вже логував сьогодні')).toBeNull();
+    expect(within(group('Логував вчора')).getByText('1.5 год')).toBeTruthy();
+    expect(f.calls.some((c) => c.url.searchParams.get('updated_on') === '>=2026-12-01')).toBe(true);
+    await user.click(within(group('Логував вчора')).getByText('Імпорт CSV'));
+    expect(ctx.go.details).toHaveBeenLastCalledWith(expect.objectContaining({ id: 101 }), '2026-12-01');
+  });
+
+  it('давніший день — «Логував» з датою дня', async () => {
+    await server();
+    renderWithToast(<LogPick ctx={makeCtx({ recent: [entry('2026-11-30', 2, { issue: 102 })] })} date="2026-11-30" />);
+    const logged = (await screen.findByText(/^Логував пн/)).parentElement as HTMLElement;
+    expect(within(logged).getByText('Стара задача')).toBeTruthy();
+    expect(within(logged).getByText('2 год')).toBeTruthy();
+  });
+
+  it('на команду (з моїх відкритих і оновлених, без дублів) — окремим згорнутим блоком', async () => {
     const base = redmineServer({ issues: ALL }).routes['GET /issues.json'] as Handler;
-    const { user } = await server({ 'GET /issues.json': issuesRoute(base, [CRM, TEAM]) });
+    const TEAM2: Issue = { ...issue(301, 'Ще для команди', [1, 'Bug']), assigned_to: { id: 40, name: 'Developers' } };
+    const { user } = await server({ 'GET /issues.json': issuesRoute(base, [CRM, TEAM], [TEAM, TEAM2]) });
     const ctx = makeCtx();
     renderWithToast(<LogPick ctx={ctx} />);
-    const toggle = await screen.findByRole('button', { name: /Оновлені сьогодні · на команду/ });
-    expect(within(group('Оновлені сьогодні')).queryByText('Задача команди')).toBeNull();
+    const toggle = await screen.findByRole('button', { name: /На команду/ });
+    expect(within(toggle).getByText('2')).toBeTruthy();
     expect(screen.queryByText('Задача команди')).toBeNull();
     await user.click(toggle);
     await user.click(screen.getByText('Задача команди'));
     expect(ctx.go.details).toHaveBeenLastCalledWith(expect.objectContaining({ id: 300 }), undefined);
+  });
+
+  it('«На мені»: перші 8, «Показати всі (N)» розкриває решту', async () => {
+    const base = redmineServer({ issues: ALL }).routes['GET /issues.json'] as Handler;
+    const many = Array.from({ length: 10 }, (_, i) => MINE(issue(400 + i, `Моя задача ${i}`, [1, 'Bug'])));
+    const { user } = await server({ 'GET /issues.json': issuesRoute(base, [], many) });
+    renderWithToast(<LogPick ctx={makeCtx()} />);
+    await screen.findByText('На мені');
+    expect(within(group('На мені')).getAllByText(/^Моя задача/)).toHaveLength(8);
+    await user.click(screen.getByRole('button', { name: 'Показати всі (10)' }));
+    expect(within(group('На мені')).getAllByText(/^Моя задача/)).toHaveLength(10);
+    expect(screen.queryByRole('button', { name: /Показати всі/ })).toBeNull();
+  });
+
+  it('відкрито з екрана дня: «Назад» — на день, вибір задачі пам’ятає це', async () => {
+    const { user } = await server();
+    const ctx = makeCtx();
+    renderWithToast(<LogPick ctx={ctx} date="2026-12-01" fromDay />);
+    await user.click(screen.getByRole('button', { name: /Назад/ }));
+    expect(ctx.go.day).toHaveBeenCalledWith('2026-12-01');
+    expect(ctx.go.overview).not.toHaveBeenCalled();
+    await user.click(await screen.findByText('CRM інтеграція'));
+    expect(ctx.go.details).toHaveBeenLastCalledWith(expect.objectContaining({ id: 200 }), '2026-12-01', 'day');
+  });
+
+  it('помилка «моїх задач» — без блоку, решта працює', async () => {
+    const base = redmineServer({ issues: ALL }).routes['GET /issues.json'] as Handler;
+    const route = issuesRoute(base);
+    await server({
+      'GET /issues.json': (c) => (c.url.searchParams.get('status_id') === 'open' ? new Response('', { status: 500 }) : route(c)),
+    });
+    renderWithToast(<LogPick ctx={makeCtx()} />);
+    expect(await screen.findByText('Оновлені сьогодні')).toBeTruthy();
+    expect(screen.queryByText('На мені')).toBeNull();
   });
 
   it('помилка «оновлених» — просто без цього блоку', async () => {
@@ -329,6 +394,22 @@ describe('LogDetails', () => {
     expect(ctx.go.pick).toHaveBeenCalledTimes(2);
     expect(ctx.go.pick).toHaveBeenNthCalledWith(1, '2026-12-01');
     expect(ctx.go.pick).toHaveBeenNthCalledWith(2, '2026-12-01');
+  });
+
+  it('відкрито з екрана дня: «Назад» і картка задачі — вибір задачі для дня, збереження — назад на день', async () => {
+    const { user, f } = await server();
+    const ctx = makeCtx();
+    renderWithToast(<LogDetails ctx={ctx} issue={REPORTS} date="2026-12-01" from="day" />);
+    await user.click(screen.getByRole('button', { name: /Назад/ }));
+    await user.click(screen.getByTitle('Змінити задачу'));
+    expect(ctx.go.pick).toHaveBeenCalledTimes(2);
+    expect(ctx.go.pick).toHaveBeenNthCalledWith(1, '2026-12-01', true);
+    expect(ctx.go.pick).toHaveBeenNthCalledWith(2, '2026-12-01', true);
+    await user.click(screen.getByRole('button', { name: 'Зберегти' }));
+    await screen.findByText('Залоговано 1 год на #100');
+    expect(posts(f.calls)[0]).toMatchObject({ spent_on: '2026-12-01' });
+    expect(ctx.go.day).toHaveBeenCalledWith('2026-12-01');
+    expect(ctx.go.overview).not.toHaveBeenCalled();
   });
 
   it('бейдж статусу в шапці задачі', async () => {

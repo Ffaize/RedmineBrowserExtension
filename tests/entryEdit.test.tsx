@@ -182,3 +182,33 @@ describe('EntryEdit — видалити запис', () => {
     expect((screen.getByRole('button', { name: 'Видалити' }) as HTMLButtonElement).disabled).toBe(false);
   });
 });
+
+describe('EntryEdit — з екрана дня', () => {
+  it('«Назад» і збереження повертають на день запису', async () => {
+    freezeNow(new Date(2026, 11, 2, 11, 0));
+    const e = entry('2026-12-01', 2, { issue: 100 });
+    const srv = redmineServer({ entries: [e], issues: [REPORTS] });
+    await withServer(CONFIGURED, srv.routes);
+    const ctx = makeCtx({ recent: [e] });
+    const user = userEvent.setup();
+    renderWithToast(<EntryEdit ctx={ctx} entry={e} fromDay />);
+    await user.click(screen.getByRole('button', { name: 'Назад' }));
+    await user.click(screen.getByRole('button', { name: 'Більше' }));
+    await user.click(saveBtn());
+    await screen.findByText('Запис змінено');
+    expect(ctx.go.day).toHaveBeenCalledTimes(2);
+    expect(ctx.go.day).toHaveBeenCalledWith('2026-12-01');
+    expect(ctx.go.overview).not.toHaveBeenCalled();
+  });
+
+  it('видалення теж повертає на день', async () => {
+    freezeNow(new Date(2026, 11, 2, 11, 0));
+    const e = entry('2026-12-01', 2, { issue: 100 });
+    await withServer(CONFIGURED, redmineServer({ entries: [e], issues: [REPORTS] }).routes);
+    const ctx = makeCtx({ recent: [e] });
+    renderWithToast(<EntryEdit ctx={ctx} entry={e} fromDay />);
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Видалити' }));
+    await screen.findByText('Видалено 2 год');
+    expect(ctx.go.day).toHaveBeenCalledWith('2026-12-01');
+  });
+});

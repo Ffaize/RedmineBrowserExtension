@@ -15,14 +15,16 @@ import Meetings from './Meetings';
 import EntryEdit from './EntryEdit';
 import AsyncDaily from './AsyncDaily';
 import CopyDay from './CopyDay';
+import DayEntries from './DayEntries';
 import Tasks from './Tasks';
 import type { PopupCtx } from './types';
 
 type Screen =
   | { name: 'overview' }
-  | { name: 'pick'; date?: string }
-  | { name: 'details'; issue: Issue; date?: string; from?: 'tasks' }
-  | { name: 'edit'; entry: TimeEntry }
+  | { name: 'pick'; date?: string; fromDay?: boolean }
+  | { name: 'details'; issue: Issue; date?: string; from?: 'tasks' | 'day' }
+  | { name: 'edit'; entry: TimeEntry; fromDay?: boolean }
+  | { name: 'day'; date: string }
   | { name: 'daily'; date: string }
   | { name: 'meetings' }
   | { name: 'copy' }
@@ -131,9 +133,10 @@ export default function App(): ReactElement {
     freshOnce,
     go: {
       overview: () => { setScreen({ name: 'overview' }); void savePopupTab('time'); },
-      pick: (date?: string) => setScreen({ name: 'pick', date }),
-      details: (issue: Issue, date?: string, from?: 'tasks') => setScreen({ name: 'details', issue, date, from }),
-      edit: (entry: TimeEntry) => setScreen({ name: 'edit', entry }),
+      pick: (date?: string, fromDay?: boolean) => setScreen({ name: 'pick', date, fromDay }),
+      details: (issue: Issue, date?: string, from?: 'tasks' | 'day') => setScreen({ name: 'details', issue, date, from }),
+      edit: (entry: TimeEntry, fromDay?: boolean) => setScreen({ name: 'edit', entry, fromDay }),
+      day: (date: string) => setScreen({ name: 'day', date }),
       daily: (date: string) => setScreen({ name: 'daily', date }),
       meetings: () => setScreen({ name: 'meetings' }),
       copy: () => setScreen({ name: 'copy' }),
@@ -145,9 +148,10 @@ export default function App(): ReactElement {
     <Shell>
       <div key={screen.name} className="anim-screen flex min-h-0 grow flex-col">
         {screen.name === 'overview' && <Overview ctx={ctx} />}
-        {screen.name === 'pick' && <LogPick ctx={ctx} date={screen.date} />}
+        {screen.name === 'pick' && <LogPick ctx={ctx} date={screen.date} fromDay={screen.fromDay} />}
         {screen.name === 'details' && <LogDetails ctx={ctx} issue={screen.issue} date={screen.date} from={screen.from} />}
-        {screen.name === 'edit' && <EntryEdit ctx={ctx} entry={screen.entry} />}
+        {screen.name === 'edit' && <EntryEdit ctx={ctx} entry={screen.entry} fromDay={screen.fromDay} />}
+        {screen.name === 'day' && <DayEntries ctx={ctx} date={screen.date} />}
         {screen.name === 'daily' && <AsyncDaily ctx={ctx} date={screen.date} />}
         {screen.name === 'meetings' && <Meetings ctx={ctx} />}
         {screen.name === 'copy' && <CopyDay ctx={ctx} />}

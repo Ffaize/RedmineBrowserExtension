@@ -10,7 +10,7 @@ export function makeCtx(over: Partial<PopupCtx> = {}): PopupCtx {
     sprint: null, meta: { lastActivityId: null, bestStreak: 0 }, refreshing: false, error: null,
     reload: vi.fn(async () => undefined),
     freshOnce: () => true,
-    go: { overview: vi.fn(), pick: vi.fn(), details: vi.fn(), edit: vi.fn(), daily: vi.fn(), meetings: vi.fn(), copy: vi.fn(), tasks: vi.fn() },
+    go: { overview: vi.fn(), pick: vi.fn(), details: vi.fn(), edit: vi.fn(), day: vi.fn(), daily: vi.fn(), meetings: vi.fn(), copy: vi.fn(), tasks: vi.fn() },
     ...over,
   };
 }

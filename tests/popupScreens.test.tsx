@@ -126,7 +126,17 @@ describe('Overview', () => {
     expect(screen.getByText('Цей місяць ще не почався')).toBeTruthy();
   });
 
-  it('клік по дню в тижні — логування на цей день; записи без задачі не ламають підписи', async () => {
+  it('клік по дню з записами — екран дня; підказка рядка про це', async () => {
+    const { user } = await server(WED);
+    const ctx = makeCtx({ monthEntries: [entry('2026-12-01', 2, { issue: 100 })] });
+    renderWithToast(<Overview ctx={ctx} />);
+    const row = screen.getByTitle('Переглянути й змінити записи дня');
+    await user.click(row);
+    expect(ctx.go.day).toHaveBeenCalledWith('2026-12-01');
+    expect(ctx.go.pick).not.toHaveBeenCalled();
+  });
+
+  it('клік по порожньому дню — логування на цей день; записи без задачі не ламають підписи', async () => {
     const { user } = await server(WED, { 'GET /issues.json': () => new Response('', { status: 500 }) });
     const ctx = makeCtx({ monthEntries: [entry('2026-12-01', 2, { project: [3, 'Internal'] }), entry('2026-12-01', 1, { issue: 100 })] });
     renderWithToast(<Overview ctx={ctx} />);

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  createEntries, deleteEntries, getActivities, getEntries, getIssuesByIds, getRecentEntries, getUpdatedToday, getVersions,
-  recentRange, resolveQuickIssue, searchIssues, updateEntry,
+  createEntries, deleteEntries, getActivities, getEntries, getIssuesByIds, getRecentEntries, getUpdatedSince, getVersions,
+  recentRange, resolveQuickIssue, searchIssues, updateEntries, updateEntry,
 } from '../lib/data';
 import { DEFAULT_SETTINGS, type Settings } from '../lib/settings';
 import { ruleVersions } from '../lib/sprints';
@@ -169,7 +169,7 @@ describe('data: задачі', () => {
     setup({
       'GET /issues.json': (c) => json({ issues: c.url.searchParams.get('assigned_to_id') === 'me' ? [a, b] : [b], total_count: 2, offset: 0, limit: 50 }),
     });
-    expect((await getUpdatedToday(S)).map((i) => i.id)).toEqual([2, 1]);
+    expect((await getUpdatedSince(S)).map((i) => i.id)).toEqual([2, 1]);
   });
 
   it('задачі за id: порожній список — без запиту', async () => {
@@ -201,5 +201,38 @@ describe('data: версії', () => {
     expect((await getVersions(s)).map((v) => [v.name, v.firstSprint, v.lastSprint])).toEqual([['3.9.96', 104, 104], ['3.9.97', 105, 107]]);
     setup({});
     expect(await getVersions(s, true)).toEqual(ruleVersions(S.sprints.versionRule));
+  });
+});
+
+describe('data: масова зміна записів', () => {
+  it('усі записи отримують однаковий patch; кеш записів скидається', async () => {
+    const list = [entry('2026-12-01', 2), entry('2026-12-01', 1)];
+    const srv = redmineServer({ entries: list });
+    const f = setup(srv.routes);
+    await getEntries(S, '2026-12-01', '2026-12-31');
+    await updateEntries(S, list, { spent_on: '2026-12-02' });
+    expect(srv.entries.map((e) => e.spent_on)).toEqual(['2026-12-02', '2026-12-02']);
+    await getEntries(S, '2026-12-01', '2026-12-31');
+    expect(count(f.calls, 'GET', '/time_entries.json')).toBe(2);
+  });
+
+  it('збій посередині — змінені повертаються; збій відкату не ховає першу помилку', async () => {
+    const list = [entry('2026-12-01', 2, { comments: 'a' }), entry('2026-12-01', 1, { comments: 'b' }), entry('2026-12-01', 1)];
+    const srv = redmineServer({ entries: list });
+    const base = srv.routes['PUT /time_entries/*'] as Handler;
+    let puts = 0;
+    setup({
+      ...srv.routes,
+      // 1-й і 2-й — ок, 3-й — 422, відкат 1-го — ок, відкат 2-го — збій мережі
+      'PUT /time_entries/*': (c) => {
+        puts++;
+        if (puts === 3) return json({ errors: ['Дата закрита'] }, 422);
+        if (puts === 5) throw new TypeError('offline');
+        return base(c);
+      },
+    });
+    await expect(updateEntries(S, list, { comments: 'x' })).rejects.toBeInstanceOf(ValidationError);
+    expect(puts).toBe(5);
+    expect(srv.entries.map((e) => e.comments)).toEqual(['a', 'x', '']);
   });
 });

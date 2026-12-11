@@ -8,7 +8,7 @@ import { EmptyState } from '../../components/States';
 import { StatusBadge } from '../../components/StatusBadge';
 import { useToast } from '../../components/Toast';
 import { Button, Spinner, cx } from '../../components/ui';
-import { createEntries, deleteEntries, getActivities, getGitLabTodayIds, getIssuesByIds, getMe, getUpdatedToday, searchIssues } from '../../lib/data';
+import { createEntries, deleteEntries, getActivities, getGitLabTodayIds, getIssuesByIds, getMe, getMyTasks, getUpdatedSince, searchIssues } from '../../lib/data';
 import { addDays, formatDayShort, todayISO } from '../../lib/dates';
 import { formatHours, round2 } from '../../lib/format';
 import { sendMessage } from '../../lib/messages';
@@ -24,16 +24,23 @@ import { trx } from '../../components/trx';
 
 /* ---------------- Крок 1: на що логуємо ---------------- */
 
-export function LogPick({ ctx, date }: { ctx: PopupCtx; date?: string }): ReactElement {
+/** Скільки задач «На мені» показувати до «Показати всі» */
+const MINE_LIMIT = 8;
+
+export function LogPick({ ctx, date, fromDay }: { ctx: PopupCtx; date?: string; fromDay?: boolean }): ReactElement {
   const s = ctx.settings;
   const today = todayISO();
+  // День, на який логуємо: від нього залежать «логував» і «оновлені»
+  const day = date ?? today;
   const [query, setQuery] = useState('');
   const q = useDebounced(query, 300);
   const [found, setFound] = useState<Issue[] | null>(null);
   const [searching, setSearching] = useState(false);
   const [known, setKnown] = useState<Map<number, Issue>>(new Map());
+  const [assigned, setAssigned] = useState<{ mine: Issue[]; team: Issue[] } | null>(null);
   const [updated, setUpdated] = useState<{ mine: Issue[]; team: Issue[] } | null>(null);
   const [gitlab, setGitlab] = useState<Issue[]>([]);
+  const [allMine, setAllMine] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const { pinned, toggle: togglePin } = usePinned();
   const pinnedIssues = usePinnedIssues(s, pinned);
@@ -42,31 +49,40 @@ export function LogPick({ ctx, date }: { ctx: PopupCtx; date?: string }): ReactE
   useEffect(() => inputRef.current?.focus(), []);
 
   const recent = ctx.recent ?? [];
-  const todayHours = useMemo(() => issueHoursOnDay(recent, today), [recent, today]);
+  const dayHours = useMemo(() => issueHoursOnDay(recent, day), [recent, day]);
   const recentIds = useMemo(
     () => recentIssueIds(inRange(recent, addDays(today, -s.form.recentDays), today)),
     [recent, today, s.form.recentDays],
   );
+  // Задачі дня можуть бути старшими за «нещодавні» — підтягуємо й їх
+  const knownIds = useMemo(() => [...new Set([...dayHours.keys(), ...recentIds])].slice(0, 100), [dayHours, recentIds]);
 
   useEffect(() => {
-    getIssuesByIds(s, recentIds.slice(0, 100))
+    getIssuesByIds(s, knownIds)
       .then((list) => setKnown(new Map(list.map((i) => [i.id, i]))))
       .catch(() => undefined);
-    // Задачі на мою команду (групу) — окремим згорнутим блоком
-    Promise.all([getUpdatedToday(s), getMe(s)])
+  }, [s, knownIds]);
+
+  // Відкриті задачі на мені; на мою команду (групу) — окремим згорнутим блоком
+  useEffect(() => {
+    Promise.all([getMyTasks(s), getMe(s)])
+      .then(([list, me]) => setAssigned(splitByAssignee(list, me.id)))
+      .catch(() => setAssigned({ mine: [], team: [] }));
+    Promise.all([getUpdatedSince(s, day), getMe(s)])
       .then(([list, me]) => setUpdated(splitByAssignee(list, me.id)))
       .catch(() => setUpdated({ mine: [], team: [] }));
-  }, [s, recentIds]);
+  }, [s, day]);
 
-  // Над чим сьогодні працював у GitLab (коміти, MR, рев’ю); збій GitLab — без групи
+  // Над чим сьогодні працював у GitLab (коміти, MR, рев’ю) — лише для сьогодні; збій GitLab — без групи
   useEffect(() => {
+    if (day !== today) return;
     getGitLabTodayIds(s)
       .then(async (ids) => {
         const byId = new Map((await getIssuesByIds(s, ids)).map((i) => [i.id, i]));
         setGitlab(ids.flatMap((id) => byId.get(id) ?? []));
       })
       .catch(() => setGitlab([]));
-  }, [s]);
+  }, [s, day, today]);
 
   useEffect(() => {
     if (q.trim() === '') {
@@ -84,26 +100,34 @@ export function LogPick({ ctx, date }: { ctx: PopupCtx; date?: string }): ReactE
     };
   }, [q, s]);
 
-  const pick = (i: Issue): void => ctx.go.details(i, date);
+  const pick = (i: Issue): void => (fromDay ? ctx.go.details(i, date, 'day') : ctx.go.details(i, date));
   const row = (i: Issue, hours?: number): ReactElement => (
     <IssueRow key={i.id} issue={i} hours={hours} onClick={() => pick(i)} pinned={pinnedSet.has(i.id)} onPin={togglePin} />
   );
 
-  // Закріплені — першими, далі без дублів
+  // Порядок: закріплені → логував цього дня → на мені → на команду → активність (GitLab, оновлені, нещодавні); без дублів
   const shown = new Set(pinnedIssues.map((i) => i.id));
-  const loggedToday = [...todayHours.keys()].map((id) => known.get(id)).filter((i): i is Issue => Boolean(i) && !shown.has((i as Issue).id));
-  loggedToday.forEach((i) => shown.add(i.id));
-  // З GitLab — лише те, що сьогодні ще не логував
-  const gitlabList = gitlab.filter((i) => !shown.has(i.id) && !todayHours.has(i.id));
-  gitlabList.forEach((i) => shown.add(i.id));
-  const updatedList = (updated?.mine ?? []).filter((i) => !shown.has(i.id));
-  const teamList = (updated?.team ?? []).filter((i) => !shown.has(i.id));
-  [...updatedList, ...teamList].forEach((i) => shown.add(i.id));
-  const recentList = recentIds.map((id) => known.get(id)).filter((i): i is Issue => Boolean(i) && !shown.has((i as Issue).id));
+  const take = (list: Issue[]): Issue[] => {
+    const out = list.filter((i) => !shown.has(i.id));
+    out.forEach((i) => shown.add(i.id));
+    return out;
+  };
+  const loggedOnDay = take([...dayHours.keys()].flatMap((id) => known.get(id) ?? []));
+  const mineList = take(assigned?.mine ?? []);
+  const unique = (list: Issue[]): Issue[] => [...new Map(list.map((i) => [i.id, i])).values()];
+  const teamList = take(unique([...(assigned?.team ?? []), ...(updated?.team ?? [])]));
+  // З GitLab — лише те, що цього дня ще не логував
+  const gitlabList = take(gitlab.filter((i) => !dayHours.has(i.id)));
+  const updatedList = take(updated?.mine ?? []);
+  const recentList = take(recentIds.flatMap((id) => known.get(id) ?? []));
+  const loading = assigned === null || updated === null;
 
   return (
     <>
-      <ScreenHeader title={tr('На що логуємо?')} sub={date && date !== today ? tr('на {0}', formatDayShort(date)) : undefined} onBack={ctx.go.overview} />
+      <ScreenHeader
+        title={tr('На що логуємо?')} sub={day !== today ? tr('на {0}', formatDayShort(day)) : undefined}
+        onBack={fromDay ? () => ctx.go.day(day) : ctx.go.overview}
+      />
       <div className="px-4 pb-2">
         <label className="flex h-11 items-center gap-2 rounded-xl bg-input px-3.5 ring-accent/20 transition-shadow duration-200 focus-within:ring-4">
           <Search size={17} className="text-muted" />
@@ -122,45 +146,57 @@ export function LogPick({ ctx, date }: { ctx: PopupCtx; date?: string }): ReactE
         {found !== null ? (
           <Group title={tr('Знайдено')}>
             {found.length === 0 && !searching && <EmptyState icon={<Search size={18} />} title={tr('Нічого не знайдено')} text={tr('Спробуй номер задачі або інше слово з назви.')} className="py-4" />}
-            {found.map((i) => row(i, todayHours.get(i.id)))}
+            {found.map((i) => row(i, dayHours.get(i.id)))}
           </Group>
         ) : (
           <>
             {pinnedIssues.length > 0 && (
               <Group title={tr('Закріплені')}>
-                {pinnedIssues.map((i) => row(i, todayHours.get(i.id)))}
+                {pinnedIssues.map((i) => row(i, dayHours.get(i.id)))}
               </Group>
             )}
-            {loggedToday.length > 0 && (
-              <Group title={tr('Вже логував сьогодні')}>
-                {loggedToday.map((i) => row(i, todayHours.get(i.id)))}
+            {loggedOnDay.length > 0 && (
+              <Group title={loggedTitle(day, today)}>
+                {loggedOnDay.map((i) => row(i, dayHours.get(i.id)))}
               </Group>
+            )}
+            {loading && <div className="flex justify-center py-4"><Spinner /></div>}
+            {mineList.length > 0 && (
+              <Group title={tr('На мені')}>
+                {(allMine ? mineList : mineList.slice(0, MINE_LIMIT)).map((i) => row(i))}
+                {!allMine && mineList.length > MINE_LIMIT && (
+                  <button
+                    type="button" onClick={() => setAllMine(true)}
+                    className="w-full border-t border-line py-2 text-[12px] font-semibold text-accent hover:bg-hover cursor-pointer"
+                  >
+                    {tr('Показати всі ({0})', mineList.length)}
+                  </button>
+                )}
+              </Group>
+            )}
+            {teamList.length > 0 && (
+              <TeamSection count={teamList.length}>
+                <Group title="">
+                  {teamList.slice(0, MINE_LIMIT).map((i) => row(i))}
+                </Group>
+              </TeamSection>
             )}
             {gitlabList.length > 0 && (
               <Group title={tr('З GitLab сьогодні')}>
                 {gitlabList.slice(0, 8).map((i) => row(i))}
               </Group>
             )}
-            {updated === null ? (
-              <div className="flex justify-center py-4"><Spinner /></div>
-            ) : updatedList.length > 0 && (
-              <Group title={tr('Оновлені сьогодні')}>
+            {updatedList.length > 0 && (
+              <Group title={day === today ? tr('Оновлені сьогодні') : tr('Оновлені з {0}', formatDayShort(day))}>
                 {updatedList.slice(0, 8).map((i) => row(i))}
               </Group>
-            )}
-            {teamList.length > 0 && (
-              <TeamSection count={teamList.length} title={tr('Оновлені сьогодні · на команду')}>
-                <Group title="">
-                  {teamList.slice(0, 8).map((i) => row(i))}
-                </Group>
-              </TeamSection>
             )}
             {recentList.length > 0 && (
               <Group title={tr('Нещодавні')}>
                 {recentList.slice(0, 10).map((i) => row(i))}
               </Group>
             )}
-            {updated !== null && pinnedIssues.length + loggedToday.length + gitlabList.length + updatedList.length + teamList.length + recentList.length === 0 && (
+            {!loading && pinnedIssues.length + loggedOnDay.length + mineList.length + gitlabList.length + updatedList.length + teamList.length + recentList.length === 0 && (
               <div className="py-6 text-center text-[13px] text-muted">{tr('Знайди задачу за назвою або номером')}</div>
             )}
           </>
@@ -168,6 +204,12 @@ export function LogPick({ ctx, date }: { ctx: PopupCtx; date?: string }): ReactE
       </div>
     </>
   );
+}
+
+/** «Вже логував сьогодні» / «Логував вчора» / «Логував пн 30.11» */
+function loggedTitle(day: string, today: string): string {
+  if (day === today) return tr('Вже логував сьогодні');
+  return day === addDays(today, -1) ? tr('Логував вчора') : tr('Логував {0}', formatDayShort(day));
 }
 
 function Group({ title, children }: { title: string; children: ReactNode }): ReactElement {
@@ -201,9 +243,11 @@ function IssueRow({ issue, hours, onClick, pinned, onPin }: {
 
 /* ---------------- Крок 2: скільки і що робив ---------------- */
 
-export function LogDetails({ ctx, issue, date, from }: { ctx: PopupCtx; issue: Issue; date?: string; from?: 'tasks' }): ReactElement {
+export function LogDetails({ ctx, issue, date, from }: { ctx: PopupCtx; issue: Issue; date?: string; from?: 'tasks' | 'day' }): ReactElement {
+  // Вибір задачі пам’ятає, що відкрито з екрана дня
+  const toPick = (): void => (from === 'day' ? ctx.go.pick(date, true) : ctx.go.pick(date));
   // Відкрито з вкладки «Таски» — туди й повертаємось
-  const back = from === 'tasks' ? ctx.go.tasks : () => ctx.go.pick(date);
+  const back = from === 'tasks' ? ctx.go.tasks : toPick;
   const s = ctx.settings;
   const toast = useToast();
   const now = new Date();
@@ -249,6 +293,7 @@ export function LogDetails({ ctx, issue, date, from }: { ctx: PopupCtx; issue: I
       await sendMessage({ type: 'entriesChanged' });
       await ctx.reload(false);
       if (from === 'tasks') ctx.go.tasks();
+      else if (from === 'day') ctx.go.day(date as string); // з екрана дня дата є завжди
       else ctx.go.overview();
       toast({
         text: tr('Залоговано {0} год на #{1}', formatHours(hours), issue.id),
@@ -270,7 +315,7 @@ export function LogDetails({ ctx, issue, date, from }: { ctx: PopupCtx; issue: I
       <ScreenHeader title={tr('Скільки і що робив?')} onBack={back} />
       <div className="scroll-thin flex grow flex-col gap-4 overflow-y-auto px-4 pb-4">
         <div className="group/pin flex items-center rounded-2xl bg-card pr-2 hover:bg-hover">
-          <button type="button" onClick={() => ctx.go.pick(date)} className="min-w-0 grow px-3.5 py-3 text-left cursor-pointer" title={tr('Змінити задачу')}>
+          <button type="button" onClick={toPick} className="min-w-0 grow px-3.5 py-3 text-left cursor-pointer" title={tr('Змінити задачу')}>
             <div className="truncate text-[13px] font-semibold">{issue.subject}</div>
             <div className="mt-0.5 flex items-center gap-1.5 text-[12px] text-muted">
               <StatusBadge name={issue.status.name} />

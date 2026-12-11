@@ -96,7 +96,7 @@ function DayRow({
     <div
       className={cx('group flex h-7 items-center gap-2.5 rounded-lg px-1.5 -mx-1.5 transition-colors duration-200', onClick && 'cursor-pointer hover:bg-hover')}
       onClick={onClick}
-      title={onClick ? (rest ? tr('Вихідний · можна залогувати') : tr('Залогувати на цей день')) : rest ? tr('Вихідний') : undefined}
+      title={onClick ? (rest ? tr('Вихідний · можна залогувати') : day.entries.length > 0 ? tr('Переглянути й змінити записи дня') : tr('Залогувати на цей день')) : rest ? tr('Вихідний') : undefined}
     >
       <span className={cx('w-[54px] shrink-0 text-[12px]', isToday ? 'font-semibold text-fg' : 'text-muted', !day.workday && 'opacity-70')}>
         {isToday ? tr('сьогодні') : formatDayShort(day.date)}
