@@ -16,6 +16,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 | `npx vitest run tests/logflow.test.tsx` | Один файл |
 | `npx vitest run -t "назва тесту"` | Тести за назвою (назви українською) |
 | `npm run test:coverage` | Покриття v8, звіт у `coverage/` |
+| `npm run demo` | Demo-режим (`scripts/demo/`): сторінки розширення у вкладці з фейковим `browser` і вигаданим Redmine, `localhost:5199/scripts/demo/popup.html` |
+| `npm run screenshots` | Перезняти `docs/screenshots/{uk,en}/{light,dark}/*.png` для README (headless Chrome/Edge через CDP) — після змін UI |
 
 Перевірка перед здачею: `npm run compile`, `npm test`, `npm run build`, `npm run build:firefox`. CI (`.github/workflows/ci.yml`) робить те саме (плюс `web-ext lint`) на push у `main` і PR.
 

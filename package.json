@@ -13,6 +13,8 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "icons": "node scripts/make-icons.mjs",
+    "demo": "vite --config scripts/demo/vite.config.ts",
+    "screenshots": "node scripts/demo/capture.mjs",
     "postinstall": "wxt prepare",
     "build:firefox": "wxt build -b firefox",
     "zip:firefox": "wxt zip -b firefox",
