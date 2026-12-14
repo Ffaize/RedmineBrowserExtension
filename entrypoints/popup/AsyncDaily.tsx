@@ -1,26 +1,34 @@
-import { useEffect, useMemo, useState, type ReactElement } from 'react';
+import { useEffect, useState, type ReactElement } from 'react';
 import type { Issue } from '../../types/redmine';
 import { useToast } from '../../components/Toast';
 import { Check, Copy, ListTodo } from '../../components/icons';
 import { EmptyState } from '../../components/States';
 import { Button, Spinner, cx } from '../../components/ui';
-import { buildDaily, dailyItems, isInProgress, issueTitle, type DailyItem } from '../../lib/asyncDaily';
+import { buildDaily, dailyItems, defaultStatus, isInProgress, issueTitle, type DailyItem } from '../../lib/asyncDaily';
 import { getEntries, getIssuesByIds, getMe, getMyTasks } from '../../lib/data';
 import { formatDayShort } from '../../lib/dates';
 import { formatHours, plural } from '../../lib/format';
 import { errorMessage } from '../../lib/redmine';
+import { loadDailyDraft, saveDailyDraft, type DailyDraft } from '../../lib/storage';
 import { splitByAssignee } from '../../lib/taskActions';
 import { Footer, ScreenHeader } from './parts';
 import type { PopupCtx } from './types';
 import { tr } from '../../lib/i18n';
 
-/** Копіювати логи дня у форматі AsyncDaily: задачі з коментарями + план (мої задачі In Progress). */
+const EMPTY: DailyDraft = { status: {}, blockers: {}, plan: {} };
+const FIELD = 'w-full rounded-xl border-0 bg-input px-3 py-2 text-[12px] text-fg outline-none placeholder:text-muted/70 focus:ring-4 focus:ring-accent/20';
+
+/**
+ * AsyncDaily за день у форматі команди: «Задача / Статус / Блокери» по вибраних задачах
+ * + «План на сьогодні» (мої задачі In Progress з описом). Статус, блокери й план редагуються тут.
+ */
 export default function AsyncDaily({ ctx, date }: { ctx: PopupCtx; date: string }): ReactElement {
   const s = ctx.settings;
   const toast = useToast();
   const [items, setItems] = useState<DailyItem[] | null>(null);
   const [on, setOn] = useState<Set<number>>(new Set());
   const [plan, setPlan] = useState<Issue[]>([]);
+  const [draft, setDraft] = useState<DailyDraft | null>(null);
   const [error, setError] = useState<unknown>(null);
 
   useEffect(() => {
@@ -29,6 +37,7 @@ export default function AsyncDaily({ ctx, date }: { ctx: PopupCtx; date: string 
       const ids = [...new Set(entries.flatMap((e) => (e.issue ? [e.issue.id] : [])))];
       const issues = await getIssuesByIds(s, ids);
       const list = dailyItems(entries, date, new Map(issues.map((i) => [i.id, i])), s.quickTasks);
+      setDraft(await loadDailyDraft(date));
       setItems(list);
       // Мітинги за замовчуванням вимкнені
       setOn(new Set(list.filter((i) => !i.meeting).map((i) => i.issue.id)));
@@ -40,8 +49,21 @@ export default function AsyncDaily({ ctx, date }: { ctx: PopupCtx; date: string 
       .catch(() => setPlan([]));
   }, [s, date]);
 
-  const selected = useMemo(() => (items ?? []).filter((i) => on.has(i.issue.id)), [items, on]);
-  const report = useMemo(() => buildDaily(selected, plan, s.url), [selected, plan, s.url]);
+  const d = draft ?? EMPTY;
+  const statusOf = (it: DailyItem): string => d.status[it.issue.id] ?? defaultStatus(it);
+
+  const selected = (items ?? []).filter((i) => on.has(i.issue.id));
+  const report = buildDaily(
+    selected.map((it) => ({ issue: it.issue, status: statusOf(it), blockers: d.blockers[it.issue.id] ?? '' })),
+    plan.map((issue) => ({ issue, text: d.plan[issue.id] ?? '' })),
+    s.url,
+  );
+
+  const edit = (field: keyof DailyDraft, id: number, value: string): void => {
+    const next = { ...d, [field]: { ...d[field], [id]: value } };
+    setDraft(next);
+    void saveDailyDraft(date, next);
+  };
 
   const toggle = (id: number): void => {
     const next = new Set(on);
@@ -77,25 +99,59 @@ export default function AsyncDaily({ ctx, date }: { ctx: PopupCtx; date: string 
           // shrink-0: інакше flex стискає картку до висоти екрана й обрізає рядки замість прокрутки
           <div className="anim-rise shrink-0 overflow-hidden rounded-2xl bg-card">
             {items.map((it) => {
-              const checked = on.has(it.issue.id);
+              const id = it.issue.id;
+              const checked = on.has(id);
               return (
-                <button
-                  key={it.issue.id} type="button" role="checkbox" aria-checked={checked} aria-label={`#${it.issue.id}`}
-                  onClick={() => toggle(it.issue.id)}
-                  className="flex w-full cursor-pointer items-start gap-3 border-t border-line px-3.5 py-2.5 text-left first:border-t-0 hover:bg-hover"
-                >
-                  <span className={cx('mt-0.5 flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-md transition-colors', checked ? 'bg-accent text-white' : 'ring-1 ring-line')}>
-                    {checked && <Check size={12} />}
-                  </span>
-                  <span className="min-w-0 grow">
-                    <span className="block truncate text-[13px] font-medium">{issueTitle(it.issue)}</span>
-                    <span className="mt-0.5 block text-[12px] text-muted">
-                      {tr('{0} год', formatHours(it.hours))}{it.meeting ? tr(' · мітинг') : ''}{it.comments.length ? ` · ${it.comments.join('; ')}` : ''}
+                <div key={id} className="border-t border-line first:border-t-0">
+                  <button
+                    type="button" role="checkbox" aria-checked={checked} aria-label={`#${id}`}
+                    onClick={() => toggle(id)}
+                    className="flex w-full cursor-pointer items-start gap-3 px-3.5 py-2.5 text-left hover:bg-hover"
+                  >
+                    <span className={cx('mt-0.5 flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-md transition-colors', checked ? 'bg-accent text-white' : 'ring-1 ring-line')}>
+                      {checked && <Check size={12} />}
                     </span>
-                  </span>
-                </button>
+                    <span className="min-w-0 grow">
+                      <span className="block truncate text-[13px] font-medium">{issueTitle(it.issue)}</span>
+                      <span className="mt-0.5 block text-[12px] text-muted">
+                        {tr('{0} год', formatHours(it.hours))}{it.meeting ? tr(' · мітинг') : ''}{it.comments.length ? ` · ${it.comments.join('; ')}` : ''}
+                      </span>
+                    </span>
+                  </button>
+                  {checked && (
+                    <div className="flex flex-col gap-1.5 px-3.5 pb-3 pl-[44px]">
+                      <textarea
+                        rows={2} value={statusOf(it)} onChange={(e) => edit('status', id, e.target.value)}
+                        aria-label={tr('Статус #{0}', id)} placeholder={tr('Коротко про статус')}
+                        className={cx(FIELD, 'resize-y')}
+                      />
+                      <input
+                        value={d.blockers[id] ?? ''} onChange={(e) => edit('blockers', id, e.target.value)}
+                        aria-label={tr('Блокери #{0}', id)} placeholder={tr('Блокери, якщо є')}
+                        className={cx(FIELD, 'h-8')}
+                      />
+                    </div>
+                  )}
+                </div>
               );
             })}
+          </div>
+        )}
+        {plan.length > 0 && (
+          <div className="shrink-0">
+            <div className="mb-1.5 px-1 text-[12px] font-medium text-muted">{tr('План на сьогодні')}</div>
+            <div className="flex flex-col gap-2.5 rounded-2xl bg-card px-3.5 py-3">
+              {plan.map((issue) => (
+                <div key={issue.id} className="flex flex-col gap-1.5">
+                  <span className="truncate text-[13px] font-medium">{issueTitle(issue)}</span>
+                  <input
+                    value={d.plan[issue.id] ?? ''} onChange={(e) => edit('plan', issue.id, e.target.value)}
+                    aria-label={tr('План #{0}', issue.id)} placeholder={tr('Що робитиму')}
+                    className={cx(FIELD, 'h-8')}
+                  />
+                </div>
+              ))}
+            </div>
           </div>
         )}
         {report.text && (

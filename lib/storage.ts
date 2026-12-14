@@ -13,6 +13,7 @@ const CACHE_PREFIX = 'cache:';
 const KEY_POPUP_TAB = 'popupTab';
 const KEY_MR_SEEN = 'mrSeen';
 const KEY_PINNED = 'pinned';
+const KEY_DAILY_DRAFT = 'asyncDailyDraft';
 
 export type PopupTab = 'time' | 'tasks';
 
@@ -46,6 +47,24 @@ export async function togglePinned(id: number): Promise<number[]> {
   const next = list.includes(id) ? list.filter((x) => x !== id) : [...list, id];
   await browser.storage.local.set({ [KEY_PINNED]: next });
   return next;
+}
+
+/** Чернетка AsyncDaily (id задачі → текст): popup закривається при переході в іншу програму, введене не губиться. */
+export interface DailyDraft {
+  status: Record<number, string>;
+  blockers: Record<number, string>;
+  plan: Record<number, string>;
+}
+
+/** Чернетка за цей день; від іншого дня — порожня (зберігається лише одна, остання). */
+export async function loadDailyDraft(date: ISODate): Promise<DailyDraft> {
+  const raw = (await getRaw(KEY_DAILY_DRAFT)) as (Partial<DailyDraft> & { date?: unknown }) | undefined;
+  if (raw?.date !== date) return { status: {}, blockers: {}, plan: {} };
+  return { status: { ...raw.status }, blockers: { ...raw.blockers }, plan: { ...raw.plan } };
+}
+
+export async function saveDailyDraft(date: ISODate, draft: DailyDraft): Promise<void> {
+  await browser.storage.local.set({ [KEY_DAILY_DRAFT]: { date, ...draft } });
 }
 
 /** Коли востаннє відкривали MR (url → ISO) — для «нових» коментарів. */

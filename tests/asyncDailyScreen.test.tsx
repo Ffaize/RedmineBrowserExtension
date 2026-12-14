@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { cleanup, screen, waitFor } from '@testing-library/react';
+import { browser } from 'wxt/browser';
 import userEvent from '@testing-library/user-event';
 import AsyncDaily from '../entrypoints/popup/AsyncDaily';
 import type { Issue, TimeEntry } from '../types/redmine';
@@ -58,7 +59,7 @@ describe('AsyncDaily — екран', () => {
     expect(screen.getByRole('checkbox', { name: '#200' }).getAttribute('aria-checked')).toBe('false');
     expect(screen.getByRole('checkbox', { name: '#100' }).getAttribute('aria-checked')).toBe('true');
     expect(screen.getByText(/0.5 год · мітинг · Daily/)).toBeTruthy();
-    await waitFor(() => expect(preview()).toContain('План на сьогодні: Feature #300: Роутер - APM - Redmine'));
+    await waitFor(() => expect(preview()).toContain('План на сьогодні:\n#300 Роутер'));
     expect(preview()).not.toContain('Командна');
     expect(preview()).not.toContain('Daily Meetings');
     expect(preview()).toContain('Статус: вичитувала умову');
@@ -68,7 +69,7 @@ describe('AsyncDaily — екран', () => {
     await screen.findByText('AsyncDaily скопійовано');
     const item = write.mock.calls[0]![0][0]!;
     expect(await item.items['text/plain']!.text()).toBe(preview());
-    expect(await item.items['text/html']!.text()).toContain('<a href="https://r.test/issues/100">');
+    expect(await item.items['text/html']!.text()).toContain('<a href="https://r.test/issues/100">#100</a> Звіти');
 
     // увімкнути мітинг, вимкнути задачу
     await user.click(screen.getByLabelText('#200'));
@@ -81,6 +82,36 @@ describe('AsyncDaily — екран', () => {
     expect(preview()).not.toContain('Daily Meetings');
     await user.click(screen.getByRole('button', { name: 'Назад' }));
     expect(ctx.go.overview).toHaveBeenCalled();
+  });
+
+  it('статус, блокери й план редагуються; чернетка дня зберігається й повертається; чужий день — без чернетки', async () => {
+    const { user } = await open();
+    const status = (await screen.findByLabelText('Статус #100')) as HTMLTextAreaElement;
+    expect(status.value).toBe('вичитувала умову');
+    // вимкнена задача — без полів
+    expect(screen.queryByLabelText('Статус #200')).toBeNull();
+    await user.clear(status);
+    await user.type(status, 'Я вичитав умову');
+    await user.type(screen.getByLabelText('Блокери #100'), 'немає доступу');
+    await user.type(await screen.findByLabelText('План #300'), 'доробити');
+    expect(preview()).toBe([
+      'Задача: #100 Звіти', 'Статус: Я вичитав умову', 'Блокери: немає доступу',
+      '---', 'План на сьогодні:', '#300 Роутер — доробити',
+    ].join('\n'));
+    await waitFor(async () => expect((await browser.storage.local.get('asyncDailyDraft')).asyncDailyDraft).toEqual({
+      date: '2026-12-01', status: { 100: 'Я вичитав умову' }, blockers: { 100: 'немає доступу' }, plan: { 300: 'доробити' },
+    }));
+
+    cleanup();
+    renderWithToast(<AsyncDaily ctx={makeCtx()} date="2026-12-01" />);
+    expect(((await screen.findByLabelText('Статус #100')) as HTMLTextAreaElement).value).toBe('Я вичитав умову');
+    expect((screen.getByLabelText('Блокери #100') as HTMLInputElement).value).toBe('немає доступу');
+    expect(((await screen.findByLabelText('План #300')) as HTMLInputElement).value).toBe('доробити');
+
+    cleanup();
+    renderWithToast(<AsyncDaily ctx={makeCtx()} date="2026-11-30" />);
+    expect(await screen.findByText('За цей день немає записів на задачі')).toBeTruthy();
+    expect(((await screen.findByLabelText('План #300')) as HTMLInputElement).value).toBe('');
   });
 
   it('нічого не обрано і плану немає — копіювати нічого', async () => {

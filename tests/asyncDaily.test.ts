@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { setLang } from '../lib/i18n';
-import { SEPARATOR, buildDaily, dailyItems, isInProgress, issueTitle } from '../lib/asyncDaily';
+import { SEPARATOR, buildDaily, dailyItems, defaultStatus, isInProgress, issueTitle } from '../lib/asyncDaily';
 import { DEFAULT_QUICK_TASKS, isMeetingSubject } from '../lib/quickTasks';
 import type { Issue } from '../types/redmine';
 import { entry } from './helpers';
@@ -45,58 +45,73 @@ describe('dailyItems', () => {
 });
 
 describe('buildDaily', () => {
-  const items = [
-    { issue: A, hours: 2, comments: ['не змогла перевірити', 'лист прийшов'], meeting: false },
-    { issue: B, hours: 1, comments: [], meeting: false },
+  const blocks = [
+    { issue: A, status: ' не змогла перевірити; лист прийшов ', blockers: '' },
+    { issue: B, status: '', blockers: ' чекаю доступ ' },
   ];
-  const plan = [iss(58206, 'Перевірка <PinPad> & роутера', 'Feature', 'APM solution', 'In Progress')];
+  const P = iss(58206, 'Перевірка <PinPad> & роутера', 'Feature', 'APM solution', 'In Progress');
+  const Q = iss(58300, 'Роутер');
+  const plan = [{ issue: P, text: ' підключити ' }, { issue: Q, text: '' }];
 
-  it('текст: «Задача / Статус», розділювач, план без статусу', () => {
-    const { text } = buildDaily(items, plan, 'https://r.test');
+  it('текст: «Задача / Статус / Блокери» через «---», план — кожна задача з нового рядка', () => {
+    const { text } = buildDaily(blocks, plan, 'https://r.test');
     expect(text).toBe([
-      "Задача: Feature #56874: Code with access to Suppa - Sainsbury's - Redmine",
+      'Задача: #56874 Code with access to Suppa',
       'Статус: не змогла перевірити; лист прийшов',
       SEPARATOR,
-      'Задача: Feature #51814: [P4] StatisticController — integration-тести - APM solution - Redmine',
+      'Задача: #51814 [P4] StatisticController — integration-тести',
       'Статус: ',
+      'Блокери: чекаю доступ',
       SEPARATOR,
-      'План на сьогодні: Feature #58206: Перевірка <PinPad> & роутера - APM solution - Redmine',
+      'План на сьогодні:',
+      '#58206 Перевірка <PinPad> & роутера — підключити',
+      '#58300 Роутер',
     ].join('\n'));
+    expect(SEPARATOR).toBe('---');
   });
 
-  it('HTML: жирні мітки, задачі — посиланнями, екранування', () => {
-    const { html } = buildDaily(items.slice(0, 1), plan, 'https://r.test');
+  it('HTML: жирні мітки, номер задачі — посиланням, екранування, переноси — <br>', () => {
+    const { html } = buildDaily([{ issue: A, status: 'рядок 1\nрядок "2"', blockers: 'a\nb' }], plan.slice(0, 1), 'https://r.test');
     expect(html).toBe([
-      "<b>Задача:</b> <a href=\"https://r.test/issues/56874\">Feature #56874: Code with access to Suppa - Sainsbury's - Redmine</a>",
-      '<b>Статус:</b> не змогла перевірити; лист прийшов',
+      '<b>Задача:</b> <a href="https://r.test/issues/56874">#56874</a> Code with access to Suppa',
+      '<b>Статус:</b> рядок 1<br>рядок &quot;2&quot;',
+      '<b>Блокери:</b> a<br>b',
       SEPARATOR,
-      '<b>План на сьогодні:</b> <a href="https://r.test/issues/58206">Feature #58206: Перевірка &lt;PinPad&gt; &amp; роутера - APM solution - Redmine</a>',
+      '<b>План на сьогодні:</b>',
+      '<a href="https://r.test/issues/58206">#58206</a> Перевірка &lt;PinPad&gt; &amp; роутера — підключити',
     ].join('<br>'));
-    expect(buildDaily([{ ...items[0]!, comments: ['"x"'] }], [], 'u').html).toContain('&quot;x&quot;');
+    expect(buildDaily([], [{ issue: Q, text: '' }], 'u').html).toBe('<b>План на сьогодні:</b><br><a href="u/issues/58300">#58300</a> Роутер');
   });
 
   it('без плану — без хвостового розділювача; лише план — без розділювача; нічого — порожньо', () => {
-    expect(buildDaily(items.slice(0, 1), [], 'u').text.endsWith(SEPARATOR)).toBe(false);
+    expect(buildDaily(blocks.slice(0, 1), [], 'u').text.endsWith(SEPARATOR)).toBe(false);
     expect(buildDaily([], plan, 'u').text.startsWith('План на сьогодні:')).toBe(true);
     expect(buildDaily([], [], 'u')).toEqual({ text: '', html: '' });
   });
 
   it('англійською: мітки звіту перекладені', () => {
     setLang('en');
-    const { text, html } = buildDaily(items.slice(0, 1), plan, 'https://r.test');
+    const { text, html } = buildDaily(blocks, plan.slice(0, 1), 'https://r.test');
     expect(text.split('\n')).toEqual([
-      "Issue: Feature #56874: Code with access to Suppa - Sainsbury's - Redmine",
+      'Issue: #56874 Code with access to Suppa',
       'Status: не змогла перевірити; лист прийшов',
       SEPARATOR,
-      'Plan for today: Feature #58206: Перевірка <PinPad> & роутера - APM solution - Redmine',
+      'Issue: #51814 [P4] StatisticController — integration-тести',
+      'Status: ',
+      'Blockers: чекаю доступ',
+      SEPARATOR,
+      'Plan for today:',
+      '#58206 Перевірка <PinPad> & роутера — підключити',
     ]);
     expect(html).toContain('<b>Issue:</b> <a href=');
+    expect(html).toContain('<b>Blockers:</b>');
     expect(html).toContain('<b>Plan for today:</b>');
   });
 
-  it('issueTitle / isInProgress', () => {
+  it('issueTitle / isInProgress / defaultStatus', () => {
     expect(issueTitle(B)).toBe('Feature #51814: [P4] StatisticController — integration-тести - APM solution - Redmine');
     expect(isInProgress(iss(1, 'x', 'Bug', 'P', ' in progress '))).toBe(true);
     expect(isInProgress(iss(1, 'x', 'Bug', 'P', 'Testing'))).toBe(false);
+    expect(defaultStatus({ issue: A, hours: 1, comments: ['a', 'b'], meeting: false })).toBe('a; b');
   });
 });
