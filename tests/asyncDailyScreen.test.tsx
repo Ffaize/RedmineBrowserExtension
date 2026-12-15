@@ -19,6 +19,7 @@ const WORK = iss(100, 'Звіти');
 const DAILY = iss(200, 'Daily Meetings S103');
 const PROGRESS = iss(300, 'Роутер', 'In Progress');
 const TEAM_PROGRESS = iss(301, 'Командна', 'In Progress', 40);
+const OTHER = iss(400, 'Чужа задача', 'Testing', 40);
 
 const ENTRIES: TimeEntry[] = [
   { ...entry('2026-12-01', 2, { issue: 100, comments: 'вичитувала умову' }), created_on: '2026-12-01T08:00:00Z' },
@@ -31,7 +32,7 @@ class FakeClipboardItem {
 
 async function open(opts: { routes?: Record<string, Handler>; entries?: TimeEntry[] } = {}) {
   freezeNow(new Date(2026, 11, 2, 11, 0));
-  const srv = redmineServer({ entries: opts.entries ?? ENTRIES, issues: [WORK, DAILY] });
+  const srv = redmineServer({ entries: opts.entries ?? ENTRIES, issues: [WORK, DAILY, PROGRESS, OTHER] });
   const base = srv.routes['GET /issues.json'] as Handler;
   await withServer(CONFIGURED, {
     ...srv.routes,
@@ -100,6 +101,7 @@ describe('AsyncDaily — екран', () => {
     ].join('\n'));
     await waitFor(async () => expect((await browser.storage.local.get('asyncDailyDraft')).asyncDailyDraft).toEqual({
       date: '2026-12-01', status: { 100: 'Я вичитав умову' }, blockers: { 100: 'немає доступу' }, plan: { 300: 'доробити' },
+      picked: {}, planPicked: {}, added: [], planAdded: [],
     }));
 
     cleanup();
@@ -112,6 +114,76 @@ describe('AsyncDaily — екран', () => {
     renderWithToast(<AsyncDaily ctx={makeCtx()} date="2026-11-30" />);
     expect(await screen.findByText('За цей день немає записів на задачі')).toBeTruthy();
     expect(((await screen.findByLabelText('План #300')) as HTMLInputElement).value).toBe('');
+  });
+
+  it('пошук додає будь-яку задачу в звіт і в план; копіювання між блоками; галочки плану; прибрати додану', async () => {
+    const { user } = await open();
+    await screen.findByLabelText('Статус #100');
+    const toReport = screen.getByLabelText('Додати задачу в звіт');
+    // задачі, що вже є в блоці, у результатах не показуються
+    await user.type(toReport, 'Звіти');
+    expect(await screen.findByText('Нічого не знайдено')).toBeTruthy();
+    await user.clear(toReport);
+    expect(screen.queryByText('Нічого не знайдено')).toBeNull();
+    // чужа задача за номером → у звіт, статус порожній
+    await user.type(toReport, '#400');
+    await user.click(await screen.findByRole('button', { name: 'Feature #400: Чужа задача - APM - Redmine' }));
+    expect((toReport as HTMLInputElement).value).toBe('');
+    expect((screen.getByLabelText('Статус #400') as HTMLTextAreaElement).value).toBe('');
+    await user.type(screen.getByLabelText('Статус #400'), 'Я допоміг');
+    expect(preview()).toContain('Задача: #400 Чужа задача\nСтатус: Я допоміг');
+
+    // зі звіту в план (копія: у звіті лишається)
+    await user.click(screen.getByRole('button', { name: 'Додати #400 у план' }));
+    await user.type(screen.getByLabelText('План #400'), 'дописати');
+    expect(preview()).toContain('Статус: Я допоміг');
+    expect(preview()).toContain('#300 Роутер\n#400 Чужа задача — дописати');
+    // In Progress можна зняти галочкою — без поля й без рядка в плані
+    await user.click(screen.getAllByRole('checkbox', { name: '#300' })[0]!);
+    expect(screen.queryByLabelText('План #300')).toBeNull();
+    expect(preview()).not.toContain('#300');
+    // з плану в задачі: In Progress задача з’являється у звіті вибраною
+    await user.click(screen.getByRole('button', { name: 'Додати #300 у задачі' }));
+    expect(preview()).toContain('Задача: #300 Роутер\nСтатус: ');
+    // повторна копія вже наявної задачі — без дубля, галочка знову стоїть
+    await user.click(screen.getByLabelText('Статус #100'));
+    await user.click(screen.getByRole('checkbox', { name: '#100' }));
+    await user.click(screen.getByRole('button', { name: 'Додати #100 у план' }));
+    await user.click(screen.getByRole('button', { name: 'Додати #300 у план' }));
+    expect(screen.getAllByRole('checkbox', { name: '#300' })).toHaveLength(2);
+    expect(screen.getAllByRole('checkbox', { name: '#300' })[1]!.getAttribute('aria-checked')).toBe('true');
+
+    // у план пошуком за назвою; прибрати додану хрестиком
+    await user.type(screen.getByLabelText('Додати задачу в план'), 'Daily');
+    await user.click(await screen.findByRole('button', { name: 'Feature #200: Daily Meetings S103 - APM - Redmine' }));
+    expect(screen.getAllByRole('checkbox', { name: '#200' })).toHaveLength(2);
+    await user.click(screen.getAllByRole('button', { name: 'Прибрати #400' })[0]!);
+    expect(screen.queryByLabelText('Статус #400')).toBeNull();
+    expect(screen.getByLabelText('План #400')).toBeTruthy();
+    await user.click(screen.getAllByRole('button', { name: 'Прибрати #400' })[0]!);
+    expect(screen.queryByLabelText('План #400')).toBeNull();
+    // In Progress у плані прибрати не можна (лише галочкою); копія #300 у звіті — можна
+    expect(screen.getAllByRole('button', { name: 'Прибрати #300' })).toHaveLength(1);
+  });
+
+  it('збій пошуку — «Нічого не знайдено»; стара чернетка без нових полів читається', async () => {
+    await browser.storage.local.set({ asyncDailyDraft: { date: '2026-12-01', status: { 100: 'старий' }, blockers: {}, plan: {} } });
+    // пошук за назвою падає; решта запитів задач — як звичайно
+    const { user } = await open({ routes: { 'GET /issues.json': ({ url }) => (url.searchParams.has('subject')
+      ? new Response('', { status: 500 })
+      : json({ issues: [WORK, DAILY], total_count: 2 })) } });
+    expect(((await screen.findByLabelText('Статус #100')) as HTMLTextAreaElement).value).toBe('старий');
+    await user.type(screen.getByLabelText('Додати задачу в план'), 'роутер');
+    expect(await screen.findByText('Нічого не знайдено')).toBeTruthy();
+  });
+
+  it('день без записів — задачу можна додати пошуком', async () => {
+    const { user } = await open({ entries: [] });
+    await screen.findByText('За цей день немає записів на задачі');
+    await user.type(screen.getByLabelText('Додати задачу в звіт'), '400');
+    await user.click(await screen.findByRole('button', { name: 'Feature #400: Чужа задача - APM - Redmine' }));
+    expect(screen.queryByText('За цей день немає записів на задачі')).toBeNull();
+    expect(preview()).toContain('Задача: #400 Чужа задача');
   });
 
   it('нічого не обрано і плану немає — копіювати нічого', async () => {

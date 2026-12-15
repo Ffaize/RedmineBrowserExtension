@@ -3,6 +3,7 @@ import { browser } from 'wxt/browser';
 import { migrateSettings, normalizeUrl, type OkMark, type OkMarks, type Settings } from './settings';
 import type { ISODate } from './dates';
 import type { MrSeen } from './mrComments';
+import type { Issue } from '../types/redmine';
 import { resolveLang, setLang, tr } from './i18n';
 
 const KEY_SETTINGS = 'settings';
@@ -49,18 +50,31 @@ export async function togglePinned(id: number): Promise<number[]> {
   return next;
 }
 
-/** Чернетка AsyncDaily (id задачі → текст): popup закривається при переході в іншу програму, введене не губиться. */
+/**
+ * Чернетка AsyncDaily (id задачі → значення): popup закривається при переході в іншу програму, введене не губиться.
+ * `picked` / `planPicked` — лише змінені вручну галочки (решта — за замовчуванням);
+ * `added` / `planAdded` — задачі, додані пошуком або копіюванням з іншого блоку.
+ */
 export interface DailyDraft {
   status: Record<number, string>;
   blockers: Record<number, string>;
   plan: Record<number, string>;
+  picked: Record<number, boolean>;
+  planPicked: Record<number, boolean>;
+  added: Issue[];
+  planAdded: Issue[];
 }
 
-/** Чернетка за цей день; від іншого дня — порожня (зберігається лише одна, остання). */
+export const emptyDailyDraft = (): DailyDraft => ({
+  status: {}, blockers: {}, plan: {}, picked: {}, planPicked: {}, added: [], planAdded: [],
+});
+
+/** Чернетка за цей день; від іншого дня — порожня (зберігається лише одна, остання). Поля старих версій доповнюються. */
 export async function loadDailyDraft(date: ISODate): Promise<DailyDraft> {
   const raw = (await getRaw(KEY_DAILY_DRAFT)) as (Partial<DailyDraft> & { date?: unknown }) | undefined;
-  if (raw?.date !== date) return { status: {}, blockers: {}, plan: {} };
-  return { status: { ...raw.status }, blockers: { ...raw.blockers }, plan: { ...raw.plan } };
+  if (raw?.date !== date) return emptyDailyDraft();
+  const { date: _, ...rest } = raw;
+  return { ...emptyDailyDraft(), ...rest };
 }
 
 export async function saveDailyDraft(date: ISODate, draft: DailyDraft): Promise<void> {
