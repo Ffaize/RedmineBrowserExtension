@@ -9,6 +9,7 @@
  * - `{version}`, `{sprint}`, `{sprint±N}` — підставляються мовчки;
  * - `{input;type:version|sprint|text|mr;default:…}` — поле вводу у формі перед запуском,
  *   заповнене поточною версією / спринтом / default / посиланнями на MR; текст довкола лишається як є.
+ *   Якщо кастомне поле чи версія в задачі вже заповнені — не питаємо й не чіпаємо.
  */
 import type { CustomFieldValue, IdName, Issue, IssueStatus, IssueUpdate } from '../types/redmine';
 import { renderSubject, type SubjectContext } from './quickTasks';
@@ -25,6 +26,8 @@ export type ValueSpec =
   /** Користувач (для кастомних полів типу «користувач»): id з Redmine, ім'я — запасний пошук */
   | { kind: 'user'; name: string; id?: number }
   | { kind: 'me' }
+  /** Виконавець — людина з кастомного поля самої задачі (напр. тестувальник) */
+  | { kind: 'field'; name: string; id?: number }
   /** Посилання на відкриті MR у GitLab, з нового рядка до наявних */
   | { kind: 'mrLinks' }
   | { kind: 'clear' };
@@ -83,6 +86,35 @@ export const DEFAULT_ACTIONS: TaskAction[] = [
     changes: [{ field: std('status'), value: { kind: 'value', value: 'Ready for testing' } }],
   },
   { id: 'log', name: 'Залогувати час', icon: 'log', type: 'log', fromStatuses: [], changes: [], confirm: false, enabled: true },
+];
+
+const status = (value: string): FieldChange => ({ field: std('status'), value: { kind: 'value', value } });
+const custom = (name: string, value: ValueSpec): FieldChange => ({ field: { kind: 'custom', name }, value });
+const ask = (type: InputType, def?: string): ValueSpec => ({ kind: 'value', value: def ? `{input;type:${type};default:${def}}` : `{input;type:${type}}` });
+const fromField = (name: string): FieldChange => ({ field: std('assignee'), value: { kind: 'field', name } });
+
+const teamAction = (id: string, name: string, icon: ActionIcon, fromStatuses: string[], changes: FieldChange[]): TaskAction =>
+  ({ id, name, icon, type: 'update', fromStatuses, changes, confirm: false, enabled: true });
+
+/** Набір під воркфлоу команди (кнопка «Команда»): поля шукаються за назвою в задачі. */
+export const TEAM_PRESET: TaskAction[] = [
+  teamAction('team-start', 'Взяти в роботу', 'play', ['Todo', 'To Do', 'Backlog', 'Reopened', 'Code Review Feedback', 'On hold', 'QA Blocked'], [
+    { field: std('assignee'), value: { kind: 'me' } },
+    custom('Developer', { kind: 'me' }),
+    custom('Dev Estimate', ask('text')),
+    { field: std('fixedVersion'), value: ask('version', '{version}') },
+    status('In Progress'),
+  ]),
+  teamAction('team-review', 'На код-рев’ю', 'review', ['In Progress'], [status('Code Review'), custom('PRs || MRs', { kind: 'mrLinks' })]),
+  teamAction('team-approve', 'Рев’ю пройдено', 'check', ['Code Review'], [status('Code Review Approved')]),
+  teamAction('team-feedback', 'Є зауваження', 'undo', ['Code Review'], [
+    status('Code Review Feedback'), fromField('Developer'), { field: std('notes'), value: ask('text') },
+  ]),
+  teamAction('team-testing', 'Ready for testing', 'test', ['Code Review Approved'], [
+    status('Ready for testing'), fromField('QA'), custom('Deployed Version', ask('version')),
+  ]),
+  teamAction('team-hold', 'На паузу', 'pause', ['In Progress', 'Code Review'], [status('On hold'), { field: std('notes'), value: ask('text') }]),
+  DEFAULT_ACTIONS[3] as TaskAction,
 ];
 
 /** «In Progress» = «InProgress» = «in-progress». */
@@ -203,19 +235,28 @@ export function actionInputs(a: TaskAction): ActionInput[] {
   });
 }
 
-export function needsForm(a: TaskAction): boolean {
+/** Значення питається у формі, а поле вже заповнене — не питаємо й не чіпаємо. */
+export function keepsValue(c: FieldChange, issue: Issue): boolean {
+  if (c.value.kind !== 'value' || parseInputs(c.value.value).length === 0) return false;
+  if (c.field.kind === 'std') return c.field.field === 'fixedVersion' && issue.fixed_version !== undefined;
+  const field = findCustomField(issue.custom_fields ?? [], c.field);
+  return field !== undefined && customValue(field).trim() !== '';
+}
+
+/** Поля вводу, які справді треба заповнити для цієї задачі. */
+export function pendingInputs(a: TaskAction, issue: Issue): ActionInput[] {
+  // change — індекс у a.changes, звідки поле вводу й узяте
+  return actionInputs(a).filter((i) => !keepsValue(a.changes[i.change] as FieldChange, issue));
+}
+
+export function needsForm(a: TaskAction, issue: Issue): boolean {
   if (a.type === 'log') return false;
-  return a.confirm || actionInputs(a).length > 0;
+  return a.confirm || pendingInputs(a, issue).length > 0;
 }
 
 /** Чи треба шукати MR перед запуском (режим «посилання на MR»). */
 export function needsMr(a: TaskAction): boolean {
   return a.changes.some((c) => c.value.kind === 'mrLinks');
-}
-
-/** Чи треба шукати MR, щоб заповнити форму ({input;type:mr}). */
-export function needsMrInput(a: TaskAction): boolean {
-  return actionInputs(a).some((i) => i.token.type === 'mr');
 }
 
 /** Значення для показу: плейсхолдери → ‹версія›. */
@@ -234,6 +275,7 @@ export function describeValue(v: ValueSpec): string {
     case 'value': return v.value ? describeText(v.value) : tr('(порожньо)');
     case 'user': return v.name;
     case 'me': return tr('я');
+    case 'field': return tr('з поля «{0}»', v.name);
     case 'mrLinks': return tr('посилання на MR');
     case 'clear': return tr('очистити');
   }
@@ -335,10 +377,28 @@ export class ActionError extends Error {}
 /** MR не знайдено і вручну не введено — popup відкриває форму для посилань; нічого не записано. */
 export class MrNotFoundError extends ActionError {}
 
+/** У полі задачі кілька людей — popup питає, кого призначити; нічого не записано. */
+export class ChooseUserError extends ActionError {
+  constructor(message: string, readonly change: number, readonly users: IdName[]) {
+    super(message);
+  }
+}
+
+/** Ключ відповіді з вибраною людиною. */
+export const whoAnswerKey = (change: number): string => `${change}:who`;
+
 function findByName(list: IdName[], name: string, what: string): IdName {
   const hit = list.find((x) => sameName(x.name, name) || String(x.id) === name.trim());
   if (!hit) throw new ActionError(tr('{0} «{1}» не знайдено', what, name));
   return hit;
+}
+
+/** Версія за назвою; інакше єдина, що нею закінчується («3.9.94» → «Проєкт - 3.9.94»). */
+function findVersion(list: IdName[], name: string): IdName {
+  const n = normName(name);
+  const tail = n ? list.filter((x) => normName(x.name).endsWith(n)) : [];
+  const exact = list.find((x) => sameName(x.name, name));
+  return exact ?? (tail.length === 1 ? (tail[0] as IdName /* length === 1 */) : findByName(list, name, tr('Версію')));
 }
 
 function findUser(list: IdName[], name: string, id?: number): IdName {
@@ -348,7 +408,7 @@ function findUser(list: IdName[], name: string, id?: number): IdName {
 }
 
 /** Текстове значення зміни (для кастомних полів і коментаря). */
-function textValue(v: Exclude<ValueSpec, { kind: 'mrLinks' }>, i: number, ctx: ResolveContext): { value: string; shown: string } {
+function textValue(v: Exclude<ValueSpec, { kind: 'mrLinks' | 'field' }>, i: number, ctx: ResolveContext): { value: string; shown: string } {
   switch (v.kind) {
     case 'value': {
       const t = renderValue(v.value, i, ctx.answers, ctx);
@@ -390,6 +450,10 @@ export function buildUpdate(issue: Issue, action: TaskAction, ctx: ResolveContex
 
   action.changes.forEach((c, i) => {
     const label = fieldLabel(c.field);
+    if (keepsValue(c, issue)) return;
+    if (c.value.kind === 'field' && !(c.field.kind === 'std' && c.field.field === 'assignee')) {
+      throw new ActionError(tr('«З поля задачі» працює лише для виконавця, а не для «{0}»', label));
+    }
     if (c.field.kind === 'custom') {
       const name = c.field.name;
       const field = findCustomField(issue.custom_fields ?? [], c.field);
@@ -402,6 +466,8 @@ export function buildUpdate(issue: Issue, action: TaskAction, ctx: ResolveContex
       if (cv.kind === 'mrLinks') {
         const manual = ctx.answers[mrAnswerKey(i)];
         const links = ctx.mrLinks.length > 0 ? ctx.mrLinks : manual?.split(/\s+/).filter(Boolean);
+        // Поле вже заповнене — вручну не питаємо
+        if (!links && customValue(field).trim()) return;
         if (!links) throw new MrNotFoundError(tr('MR для #{0} не знайдено — встав посилання вручну', issue.id));
         // Ввели порожньо — свідомо без MR: решту застосовуємо
         if (links.length === 0) {
@@ -417,7 +483,7 @@ export function buildUpdate(issue: Issue, action: TaskAction, ctx: ResolveContex
         changes.push({ key: field.id, label, to: links.join('\n') });
         return;
       }
-      const { value, shown } = textValue(cv, i, ctx);
+      const { value, shown } = textValue(cv as Exclude<typeof cv, { kind: 'field' }> /* перевірено вище */, i, ctx);
       customs.push({ id: field.id, value: field.multiple ? (value ? [value] : []) : value });
       changes.push({ key: field.id, label, to: shown });
       return;
@@ -425,6 +491,14 @@ export function buildUpdate(issue: Issue, action: TaskAction, ctx: ResolveContex
     const v = c.value;
     if (v.kind === 'mrLinks') throw new ActionError(tr('«Посилання на MR» можна писати лише в кастомне поле, а не в «{0}»', label));
     const key = c.field.field;
+    if (v.kind === 'field') {
+      const u = userFromField(issue, v, i, ctx, warnings);
+      if (u) {
+        update.assigned_to_id = u.id;
+        changes.push({ key: 'assignee', label, to: u.name });
+      }
+      return;
+    }
     switch (key) {
       case 'status': {
         const { value } = textValue(v, i, ctx);
@@ -458,7 +532,10 @@ export function buildUpdate(issue: Issue, action: TaskAction, ctx: ResolveContex
           changes.push({ key, label, to: tr('(без версії)') });
           break;
         }
-        const ver = findByName(ctx.versions, textValue(v, i, ctx).value, tr('Версію'));
+        const wanted = textValue(v, i, ctx).value;
+        // Поле вводу лишили порожнім — версію не чіпаємо
+        if (!wanted && v.kind === 'value' && parseInputs(v.value).length > 0) break;
+        const ver = findVersion(ctx.versions, wanted);
         update.fixed_version_id = ver.id;
         changes.push({ key, label, to: ver.name });
         break;
@@ -482,6 +559,24 @@ export function buildUpdate(issue: Issue, action: TaskAction, ctx: ResolveContex
 
   if (customs.length) update.custom_fields = customs;
   return { update, changes, warnings };
+}
+
+/** Людина з поля задачі; кілька — питаємо; поля немає чи порожнє — попередження, виконавця не чіпаємо. */
+function userFromField(issue: Issue, ref: { name: string; id?: number }, i: number, ctx: ResolveContext, warnings: string[]): IdName | null {
+  const field = findCustomField(issue.custom_fields ?? [], ref);
+  if (!field) {
+    warnings.push(tr('Поле «{0}» пропущено — його немає в задачі #{1}', ref.name, issue.id));
+    return null;
+  }
+  const values = customValue(field).split('\n').map((x) => x.trim()).filter(Boolean);
+  if (values.length === 0) {
+    warnings.push(tr('Поле «{0}» порожнє — виконавця не змінено', field.name));
+    return null;
+  }
+  const users = values.map((x) => findUser(ctx.members, x));
+  const picked = users.length === 1 ? users[0] : users.find((u) => String(u.id) === ctx.answers[whoAnswerKey(i)]);
+  if (!picked) throw new ChooseUserError(tr('У полі «{0}» кілька людей — вибери, кого призначити', field.name), i, users);
+  return picked;
 }
 
 /** Дописує рядки з нового рядка, пропускаючи наявні. null — нічого нового. */
@@ -525,7 +620,7 @@ export function unappliedChanges(plan: UpdatePlan, after: Issue): string[] {
 
 const STD_FIELDS = Object.keys(STD_FIELD_LABELS) as StdField[];
 /** ask — старий режим «спитати», мігрує в {input…} */
-const VALUE_KINDS = ['value', 'user', 'me', 'ask', 'mrLinks', 'clear'] as const;
+const VALUE_KINDS = ['value', 'user', 'me', 'field', 'ask', 'mrLinks', 'clear'] as const;
 
 type Plain = Record<string, unknown>;
 const isObj = (v: unknown): v is Plain => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -552,6 +647,7 @@ function normValue(raw: unknown): ValueSpec | null {
     case 'user': return { kind: 'user', name: str(raw.name), ...optId(raw.id) };
     case 'ask': return { kind: 'value', value: askToInput(str(raw.default)) };
     case 'me': return { kind: 'me' };
+    case 'field': return { kind: 'field', name: str(raw.name), ...optId(raw.id) };
     case 'mrLinks': return { kind: 'mrLinks' };
     case 'clear': return { kind: 'clear' };
   }

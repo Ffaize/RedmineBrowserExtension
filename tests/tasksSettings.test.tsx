@@ -373,3 +373,35 @@ describe('опції — дрібниці редактора полів', () => 
     expect(within(sel).getAllByRole('option').map((o) => o.textContent)).toContain('інше поле…');
   });
 });
+
+describe('опції — виконавець з поля задачі', () => {
+  it('режим «з поля задачі»: вибір поля зі списку Redmine зберігається з id', async () => {
+    const { user } = await open(TEAM);
+    const first = screen.getAllByLabelText('Поле')[0] as HTMLSelectElement;
+    await waitFor(() => expect(within(first).getByRole('option', { name: 'Server version' })).toBeTruthy());
+    await user.selectOptions(within(changeRow(0)).getByLabelText('Режим'), 'field');
+    const value = within(changeRow(0)).getByLabelText('Значення: Призначено') as HTMLSelectElement;
+    expect(within(value).getByRole('option', { name: '— вибери поле —' })).toBeTruthy();
+    await user.selectOptions(value, 'Server version');
+    await user.click(screen.getByRole('button', { name: 'Зберегти' }));
+    await waitFor(async () => expect((await saved()).tasks.actions[0]?.changes[0]?.value).toEqual({ kind: 'field', name: 'Server version', id: 14 }));
+  });
+
+  it('збережене поле, якого немає в Redmine, — видно з попередженням', async () => {
+    const a: TaskAction = { ...(TEAM_ACTIONS[0] as TaskAction), changes: [{ field: { kind: 'std', field: 'assignee' }, value: { kind: 'field', name: 'Нема' } }] };
+    await open({ ...CONFIGURED, tasks: { actions: [a] } });
+    await screen.findByText('Такого поля немає в проєктах твоїх тасок — виконавець не зміниться');
+    expect((within(changeRow(0)).getByLabelText('Значення: Призначено') as HTMLSelectElement).value).toBe('Нема');
+  });
+});
+
+describe('опції — набір «Команда»', () => {
+  it('кнопка замінює список і зберігається без втрат', async () => {
+    const { user } = await open();
+    await user.click(screen.getByRole('button', { name: 'Команда' }));
+    expect(actionRow('Ready for testing').textContent).toContain('з поля «QA»');
+    await user.click(screen.getByRole('button', { name: 'Зберегти' }));
+    await waitFor(async () => expect((await saved()).tasks.actions.map((a) => a.id)).toContain('team-hold'));
+    expect((await saved()).tasks.actions[4]?.changes[1]?.value).toEqual({ kind: 'field', name: 'QA' });
+  });
+});

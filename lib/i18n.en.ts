@@ -591,4 +591,13 @@ export const EN: Record<string, string> = {
   'Логував вчора': 'Logged yesterday',
   'Логував {0}': 'Logged on {0}',
   'Зняти вибір': 'Clear',
+  'з поля «{0}»': 'from field “{0}”',
+  'Команда': 'Team',
+  'з поля задачі': 'from an issue field',
+  '«З поля задачі» працює лише для виконавця, а не для «{0}»': '“From an issue field” works only for the assignee, not for “{0}”',
+  'Поле «{0}» порожнє — виконавця не змінено': 'Field “{0}” is empty — assignee not changed',
+  'У полі «{0}» кілька людей — вибери, кого призначити': 'Field “{0}” has several people — choose who to assign',
+  'вже заповнено — не чіпаю': 'already filled — leaving it',
+  'Такого поля немає в проєктах твоїх тасок — виконавець не зміниться': 'No such field in your tasks’ projects — the assignee won’t change',
+  '— вибери поле —': '— choose a field —',
 };

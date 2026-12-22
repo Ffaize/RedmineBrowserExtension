@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
 import { browser } from 'wxt/browser';
-import type { Issue, IssueStatus } from '../../types/redmine';
+import type { IdName, Issue, IssueStatus } from '../../types/redmine';
 import { ACTION_ICON } from '../../components/actionIcons';
 import { Alert, Chat, Check, Search } from '../../components/icons';
 import { CenterState, EmptyState, SkeletonRows } from '../../components/States';
@@ -10,19 +10,27 @@ import { StatusBadge } from '../../components/StatusBadge';
 import { useToast } from '../../components/Toast';
 import { Button, Spinner, cx } from '../../components/ui';
 import {
-  OPEN_FRESH_MS, findMergeRequests, getAllowedStatuses, getMe, getMrComments, getMyTasks, getStatuses, runAction, type Force,
+  OPEN_FRESH_MS, findMergeRequests, getAllowedStatuses, getFreshIssue, getMe, getMrComments, getMyTasks, getStatuses, runAction, type Force,
 } from '../../lib/data';
 import { isReviewStatus, newCount, type MrComments, type MrSeen } from '../../lib/mrComments';
 import { cacheClear, loadMrSeen, markMrSeen } from '../../lib/storage';
 import { errorMessage } from '../../lib/redmine';
 import {
-  actionInputs, blockedReason, describeValue, fieldLabel, groupIssues, inputDefault, isActionAvailable, needsForm, needsMrInput,
-  mrAnswerKey, MrNotFoundError, splitByAssignee, type ActionInput, type ProjectGroup, type TaskAction,
+  actionInputs, blockedReason, ChooseUserError, describeValue, fieldLabel, groupIssues, inputDefault, isActionAvailable, keepsValue,
+  mrAnswerKey, MrNotFoundError, needsForm, pendingInputs, splitByAssignee, whoAnswerKey, type ActionInput, type ProjectGroup, type TaskAction,
 } from '../../lib/taskActions';
 import { PopupHeader } from './Header';
 import { TeamSection } from './parts';
 import type { PopupCtx } from './types';
 import { tr } from '../../lib/i18n';
+
+/** Відкрита форма екшену: задача, поля якої вирішують, що питати; mrManual — MR вручну; choose — вибір людини. */
+interface OpenForm {
+  issue: Issue;
+  action: TaskAction;
+  mrManual?: boolean;
+  choose?: { change: number; users: IdName[] };
+}
 
 export default function Tasks({ ctx }: { ctx: PopupCtx }): ReactElement {
   const s = ctx.settings;
@@ -33,8 +41,7 @@ export default function Tasks({ ctx }: { ctx: PopupCtx }): ReactElement {
   const [error, setError] = useState<unknown>(null);
   const [loading, setLoading] = useState(false);
   const [query, setQuery] = useState('');
-  /** mrManual — MR не знайдено: у формі поле для посилань вручну */
-  const [form, setForm] = useState<{ issueId: number; action: TaskAction; mrManual?: boolean } | null>(null);
+  const [form, setForm] = useState<OpenForm | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [comments, setComments] = useState<Record<number, MrComments[]>>({});
   const [seen, setSeen] = useState<MrSeen>({});
@@ -115,9 +122,10 @@ export default function Tasks({ ctx }: { ctx: PopupCtx }): ReactElement {
       toast({ text: [done, ...plan.warnings].join(' · '), duration: plan.warnings.length ? 6000 : 3500 });
       await load(true);
     } catch (e) {
-      if (e instanceof MrNotFoundError) {
-        // Нічого не записано — даємо вставити посилання вручну
-        setForm({ issueId: issue.id, action, mrManual: true });
+      if (e instanceof MrNotFoundError || e instanceof ChooseUserError) {
+        // Нічого не записано — даємо вставити посилання вручну чи вибрати людину
+        const extra = e instanceof ChooseUserError ? { choose: { change: e.change, users: e.users } } : { mrManual: true };
+        setForm((f) => ({ ...(f?.issue.id === issue.id && f.action.id === action.id ? f : { issue, action }), ...extra }));
         toast({ text: e.message, duration: 5000 });
       } else {
         toast({ text: errorMessage(e), tone: 'error', duration: 7000 });
@@ -125,6 +133,28 @@ export default function Tasks({ ctx }: { ctx: PopupCtx }): ReactElement {
     } finally {
       setBusy(null);
     }
+  };
+
+  const start = async (issue: Issue, action: TaskAction): Promise<void> => {
+    if (form?.issue.id === issue.id && form.action.id === action.id) {
+      setForm(null);
+      return;
+    }
+    let target = issue;
+    // Перед питаннями беремо свіжу задачу: заповнені поля не питаємо
+    if (actionInputs(action).length > 0) {
+      setBusy(`${issue.id}:${action.id}`);
+      try {
+        target = await getFreshIssue(s, issue.id);
+      } catch (e) {
+        toast({ text: errorMessage(e), tone: 'error', duration: 7000 });
+        return;
+      } finally {
+        setBusy(null);
+      }
+    }
+    if (needsForm(action, target)) setForm({ issue: target, action });
+    else await run(issue, action, {});
   };
 
   const actions = s.tasks.actions.filter((a) => a.enabled);
@@ -155,15 +185,13 @@ export default function Tasks({ ctx }: { ctx: PopupCtx }): ReactElement {
             mrs={withActions ? comments[issue.id] ?? [] : []}
             seen={seen}
             onOpenMr={openMr}
-            form={form?.issueId === issue.id ? form.action : null}
-            mrManual={form?.issueId === issue.id && form.mrManual === true}
+            form={form?.issue.id === issue.id ? form : null}
             tpl={tpl}
             onFindMr={() => findMergeRequests(s, issue.id)}
             onAction={(a, blocked) => {
               if (blocked) toast({ text: `#${issue.id} · ${a.name}: ${blocked}`, tone: 'error', duration: 5000 });
               else if (a.type === 'log') ctx.go.details(issue, undefined, 'tasks');
-              else if (needsForm(a)) setForm(form?.issueId === issue.id && form.action.id === a.id ? null : { issueId: issue.id, action: a });
-              else void run(issue, a, {});
+              else void start(issue, a);
             }}
             onCancel={() => setForm(null)}
             onApply={(a, answers) => void run(issue, a, answers)}
@@ -221,9 +249,9 @@ export default function Tasks({ ctx }: { ctx: PopupCtx }): ReactElement {
 }
 
 function TaskRow({
-  issue, url, actions, busy, mrs, seen, onOpenMr, form, mrManual, tpl, onFindMr, onAction, onCancel, onApply, pinned, onPin,
+  issue, url, actions, busy, mrs, seen, onOpenMr, form, tpl, onFindMr, onAction, onCancel, onApply, pinned, onPin,
 }: {
-  issue: Issue; url: string; actions: { action: TaskAction; blocked: string | null }[]; busy: string | null; form: TaskAction | null; mrManual: boolean;
+  issue: Issue; url: string; actions: { action: TaskAction; blocked: string | null }[]; busy: string | null; form: OpenForm | null;
   mrs: MrComments[]; seen: MrSeen; onOpenMr: (url: string) => void;
   tpl: { sprint: number; version?: string } | null; onFindMr: () => Promise<string[]>;
   onAction: (a: TaskAction, blocked: string | null) => void; onCancel: () => void; onApply: (a: TaskAction, answers: Record<string, string>) => void;
@@ -259,14 +287,14 @@ function TaskRow({
               return (
                 <button
                   key={a.id} type="button" aria-label={a.name} title={blocked ? `${a.name} — ${blocked}` : a.name}
-                  aria-expanded={needsForm(a) && !blocked ? form?.id === a.id : undefined}
+                  aria-expanded={needsForm(a, issue) && !blocked ? form?.action.id === a.id : undefined}
                   aria-disabled={blocked ? true : undefined}
                   disabled={busy !== null}
                   onClick={() => onAction(a, blocked)}
                   className={cx(
                     'press flex h-8 w-8 items-center justify-center rounded-full cursor-pointer disabled:cursor-not-allowed disabled:opacity-50',
                     blocked ? 'bg-chip text-muted opacity-60 cursor-help'
-                      : form?.id === a.id ? 'bg-accent text-white' : 'bg-accent-bg text-accent hover:bg-accent hover:text-white',
+                      : form?.action.id === a.id ? 'bg-accent text-white' : 'bg-accent-bg text-accent hover:bg-accent hover:text-white',
                   )}
                 >
                   {isBusy ? <Spinner size={13} /> : <Icon size={14} />}
@@ -277,24 +305,26 @@ function TaskRow({
         )}
       </div>
       {form && (
-        <ActionForm key={form.id} action={form} mrManual={mrManual} tpl={tpl} onFindMr={onFindMr} busy={busy === `${issue.id}:${form.id}`} onCancel={onCancel} onApply={(answers) => onApply(form, answers)} />
+        <ActionForm key={form.action.id} form={form} tpl={tpl} onFindMr={onFindMr} busy={busy === `${issue.id}:${form.action.id}`} onCancel={onCancel} onApply={(answers) => onApply(form.action, answers)} />
       )}
     </div>
   );
 }
 
-function ActionForm({ action, mrManual, tpl, busy, onFindMr, onCancel, onApply }: {
-  action: TaskAction; mrManual: boolean; tpl: { sprint: number; version?: string } | null; busy: boolean;
+function ActionForm({ form, tpl, busy, onFindMr, onCancel, onApply }: {
+  form: OpenForm; tpl: { sprint: number; version?: string } | null; busy: boolean;
   onFindMr: () => Promise<string[]>; onCancel: () => void; onApply: (answers: Record<string, string>) => void;
 }): ReactElement {
-  const inputs = actionInputs(action);
+  const { action, issue, mrManual, choose } = form;
+  const inputs = pendingInputs(action, issue);
+  const wantsMr = inputs.some((i) => i.token.type === 'mr');
   const [answers, setAnswers] = useState<Record<string, string>>(() => Object.fromEntries(
     inputs.map((i) => [i.key, inputDefault(i.token, { tpl, mrLinks: [] })]),
   ));
   // {input;type:mr} — підставити знайдені MR, якщо користувач ще нічого не ввів
-  const [mrLoading, setMrLoading] = useState(() => needsMrInput(action));
+  const [mrLoading, setMrLoading] = useState(wantsMr);
   useEffect(() => {
-    if (!needsMrInput(action)) return;
+    if (!wantsMr) return;
     void onFindMr().catch(() => [] as string[]).then((links) => {
       setAnswers((prev) => {
         const next = { ...prev };
@@ -310,12 +340,29 @@ function ActionForm({ action, mrManual, tpl, busy, onFindMr, onCancel, onApply }
   return (
     <form
       className="anim-expand flex flex-col gap-2.5 px-3.5 pb-3"
-      onSubmit={(e) => { e.preventDefault(); onApply({ ...answers, ...Object.fromEntries(mrKeys.map((k) => [k, answers[k] ?? ''])) }); }}
+      onSubmit={(e) => { e.preventDefault(); onApply({
+        ...answers,
+        ...Object.fromEntries(mrKeys.map((k) => [k, answers[k] ?? ''])),
+        // за замовчуванням — перша людина зі списку (їх тут щонайменше дві)
+        ...(choose && { [whoAnswerKey(choose.change)]: answers[whoAnswerKey(choose.change)] ?? String((choose.users[0] as IdName).id) }),
+      }); }}
     >
       <div className="text-[13px] font-semibold">{action.name}</div>
       <div className="flex flex-col gap-1.5">
         {action.changes.map((c, ci) => {
           const own = inputs.filter((i) => i.change === ci);
+          if (choose?.change === ci) {
+            const k = whoAnswerKey(ci);
+            return (
+              <label key={ci} className="flex flex-col gap-1">
+                <span className="text-[12px] text-muted">{fieldLabel(c.field)}</span>
+                <select aria-label={fieldLabel(c.field)} autoFocus value={answers[k]} onChange={(e) => setAnswers({ ...answers, [k]: e.target.value })}
+                  className="h-9 rounded-xl border-0 bg-card px-3 text-[13px] outline-none cursor-pointer">
+                  {choose.users.map((u) => <option key={u.id} value={String(u.id)}>{u.name}</option>)}
+                </select>
+              </label>
+            );
+          }
           if (mrManual && c.value.kind === 'mrLinks') {
             const k = mrAnswerKey(ci);
             return (
@@ -332,7 +379,7 @@ function ActionForm({ action, mrManual, tpl, busy, onFindMr, onCancel, onApply }
               <div key={ci} className="flex items-baseline gap-2 text-[12px]">
                 <span className="text-muted">{fieldLabel(c.field)}</span>
                 <span className="text-muted">→</span>
-                <span className="min-w-0 truncate font-medium">{describeValue(c.value)}</span>
+                <span className="min-w-0 truncate font-medium">{keepsValue(c, issue) ? tr('вже заповнено — не чіпаю') : describeValue(c.value)}</span>
               </div>
             );
           }

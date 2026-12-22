@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Issue } from '../types/redmine';
 import {
   ActionError, DEFAULT_ACTIONS, MrNotFoundError, hasManualMr, mrAnswerKey, actionInputs, appendLines, askToInput, blockedReason, buildUpdate, describeAction, describeText,
-  describeValue, fieldLabel, findCustomField, groupIssues, inputDefault, isActionAvailable, needsForm, needsMr, needsMrInput,
+  describeValue, fieldLabel, findCustomField, groupIssues, inputDefault, isActionAvailable, needsForm, needsMr, pendingInputs, ChooseUserError, TEAM_PRESET,
   newActionId, normName, normalizeActions, parseInputs, renderValue, unappliedChanges,
   type ResolveContext, type TaskAction,
 } from '../lib/taskActions';
@@ -87,18 +87,16 @@ describe('доступність і опис', () => {
   });
 
   it('форма потрібна при confirm або {input}; MR — при mrLinks чи {input;type:mr}', () => {
-    expect(needsForm(START)).toBe(false);
-    expect(needsForm(REVIEW)).toBe(false);
-    expect(needsForm(TESTING)).toBe(true);
-    expect(needsForm(act([], { confirm: true }))).toBe(true);
-    expect(needsForm(act([{ field: { kind: 'std', field: 'notes' }, value: { kind: 'value', value: 'MR: {input;type:mr}' } }]))).toBe(true);
+    expect(needsForm(START, ISSUE)).toBe(false);
+    expect(needsForm(REVIEW, ISSUE)).toBe(false);
+    expect(needsForm(TESTING, ISSUE)).toBe(true);
+    expect(needsForm(act([], { confirm: true }), ISSUE)).toBe(true);
+    expect(needsForm(act([{ field: { kind: 'std', field: 'notes' }, value: { kind: 'value', value: 'MR: {input;type:mr}' } }]), ISSUE)).toBe(true);
     expect(needsMr(REVIEW)).toBe(true);
     expect(needsMr(START)).toBe(false);
-    expect(needsMrInput(TESTING)).toBe(false);
-    expect(needsMrInput(act([{ field: { kind: 'std', field: 'notes' }, value: { kind: 'value', value: '{input;type:mr}' } }]))).toBe(true);
     const log = DEFAULT_ACTIONS[3] as TaskAction;
     expect(log.type).toBe('log');
-    expect(needsForm({ ...log, confirm: true })).toBe(false);
+    expect(needsForm({ ...log, confirm: true }, ISSUE)).toBe(false);
     expect(isActionAvailable(log, 'Будь-який')).toBe(true);
   });
 
@@ -191,8 +189,13 @@ describe('buildUpdate — екшени команди', () => {
   });
 
   it('MR не знайдено: без ручного вводу — MrNotFoundError; вручну — посилання з рядків; порожньо — лише статус', () => {
-    expect(() => buildUpdate(ISSUE, REVIEW, ctx())).toThrow(MrNotFoundError);
-    expect(() => buildUpdate(ISSUE, REVIEW, ctx())).toThrow('MR для #58666 не знайдено — встав посилання вручну');
+    const empty = { ...ISSUE, custom_fields: CF.map((f) => (f.id === 13 ? { ...f, value: '' } : f)) };
+    expect(() => buildUpdate(empty, REVIEW, ctx())).toThrow(MrNotFoundError);
+    expect(() => buildUpdate(empty, REVIEW, ctx())).toThrow('MR для #58666 не знайдено — встав посилання вручну');
+    // Поле вже заповнене — вручну не питаємо
+    const kept = buildUpdate(ISSUE, REVIEW, ctx());
+    expect(kept.update).toEqual({ status_id: 4 });
+    expect(kept.warnings).toEqual([]);
     const manual = buildUpdate(ISSUE, REVIEW, ctx({ answers: { [mrAnswerKey(1)]: ' https://gl/mr/5\n\nhttps://gl/mr/6 ' } }));
     expect(manual.update.custom_fields).toEqual([{ id: 13, value: 'https://gl/mr/1\nhttps://gl/mr/5\nhttps://gl/mr/6' }]);
     expect(manual.changes[1]?.to).toBe('https://gl/mr/5\nhttps://gl/mr/6');
@@ -398,5 +401,82 @@ describe('normalizeActions', () => {
       },
       { id: 'b', name: 'B', icon: 'test', type: 'log', fromStatuses: [], changes: [], confirm: true, enabled: true },
     ]);
+  });
+});
+
+describe('заповнені поля не питаються', () => {
+  const ask = { kind: 'value' as const, value: '{input;type:text}' };
+  const a = act([
+    { field: { kind: 'custom', name: 'PR||MR' }, value: ask },
+    { field: { kind: 'std', field: 'fixedVersion' }, value: ask },
+    { field: { kind: 'custom', name: 'Server version' }, value: ask },
+  ]);
+
+  it('заповнене кастомне поле й версія — ні у формі, ні в оновленні', () => {
+    const issue = { ...ISSUE, fixed_version: { id: 30, name: '3.9.96' } };
+    expect(pendingInputs(a, issue).map((i) => i.change)).toEqual([2]);
+    expect(buildUpdate(issue, a, ctx({ answers: { '2:0': '1.0' } })).update).toEqual({ custom_fields: [{ id: 14, value: '1.0' }] });
+    expect(needsForm(act([a.changes[0]!]), issue)).toBe(false);
+  });
+});
+
+describe('виконавець з поля задачі', () => {
+  const a = act([{ field: { kind: 'std', field: 'assignee' }, value: { kind: 'field', name: 'Testers' } }]);
+  const withTesters = (value: string | string[]): Issue => ({ ...ISSUE, custom_fields: [{ id: 16, name: 'Testers', value }] });
+
+  it('одна людина — призначається; кілька — вибір', () => {
+    expect(buildUpdate(withTesters(['7']), a, ctx()).update).toEqual({ assigned_to_id: 7 });
+    expect(() => buildUpdate(withTesters(['7', '5']), a, ctx())).toThrow(ChooseUserError);
+    expect(buildUpdate(withTesters(['7', '5']), a, ctx({ answers: { '0:who': '5' } })).update).toEqual({ assigned_to_id: 5 });
+  });
+
+  it('поля немає чи порожнє — попередження; не для виконавця — помилка; опис', () => {
+    expect(buildUpdate(withTesters(''), a, ctx()).warnings).toEqual(['Поле «Testers» порожнє — виконавця не змінено']);
+    expect(buildUpdate({ ...ISSUE, custom_fields: [] }, a, ctx()).warnings).toEqual(['Поле «Testers» пропущено — його немає в задачі #58666']);
+    const bad = act([{ field: { kind: 'custom', name: 'Developer' }, value: { kind: 'field', name: 'Testers' } }]);
+    expect(() => buildUpdate(ISSUE, bad, ctx())).toThrow(ActionError);
+    expect(describeValue({ kind: 'field', name: 'Testers' })).toBe('з поля «Testers»');
+  });
+});
+
+describe('задача без кастомних полів', () => {
+  const bare = task(1, [1, 'PortX'], 2);
+
+  it('поле вводу питається; виконавця з поля не чіпаємо, з попередженням', () => {
+    const a = act([
+      { field: { kind: 'custom', name: 'Server version' }, value: { kind: 'value', value: '{input;type:text}' } },
+      { field: { kind: 'std', field: 'assignee' }, value: { kind: 'field', name: 'Testers' } },
+    ]);
+    expect(pendingInputs(a, bare)).toHaveLength(1);
+    expect(buildUpdate(bare, a, ctx()).warnings).toHaveLength(2);
+  });
+});
+
+describe('набір «Команда»', () => {
+  const byId = (id: string): TaskAction => TEAM_PRESET.find((a) => a.id === id) as TaskAction;
+  const versions = [{ id: 30, name: '3.9.96' }, { id: 31, name: 'APM - 3.9.94' }];
+  const issue: Issue = { ...ISSUE, custom_fields: [{ id: 1, name: 'Developer', value: '' }, { id: 2, name: 'Dev Estimate', value: '' }, { id: 3, name: 'QA', value: '7' }] };
+  const statuses = [...STATUSES, { id: 9, name: 'In Progress' }];
+
+  it('«Взяти в роботу»: версія — точна, за закінченням назви, порожня не чіпається, невідома — помилка', () => {
+    const a = byId('team-start');
+    const run = (ver: string) => buildUpdate(issue, a, ctx({ statuses, versions, answers: { '2:0': '4', '3:0': ver } })).update;
+    expect(run('3.9.96').fixed_version_id).toBe(30);
+    expect(run('3.9.94').fixed_version_id).toBe(31);
+    expect(run('')).not.toHaveProperty('fixed_version_id');
+    expect(() => run('1.0')).toThrow(ActionError);
+    expect(run('').custom_fields).toEqual([{ id: 1, value: '5' }, { id: 2, value: '4' }]);
+  });
+
+  it('«Ready for testing» призначає людину з QA', () => {
+    const p = buildUpdate(issue, byId('team-testing'), ctx());
+    expect(p.update).toEqual({ status_id: 5, assigned_to_id: 7 });
+  });
+});
+
+describe('версія без значення', () => {
+  it('порожнє значення без поля вводу — помилка «не знайдено»', () => {
+    const a = act([{ field: { kind: 'std', field: 'fixedVersion' }, value: { kind: 'value', value: '' } }]);
+    expect(() => buildUpdate(ISSUE, a, ctx())).toThrow(ActionError);
   });
 });

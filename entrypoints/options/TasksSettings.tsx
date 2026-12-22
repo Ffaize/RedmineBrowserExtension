@@ -11,7 +11,7 @@ import { errorMessage } from '../../lib/redmine';
 import type { Settings } from '../../lib/settings';
 import { cacheClear, saveSettings } from '../../lib/storage';
 import {
-  ACTION_ICONS, DEFAULT_ACTIONS, INPUT_LABELS, INPUT_TYPES, STD_FIELD_LABELS, describeAction, fieldLabel, inputToken, newActionId,
+  ACTION_ICONS, DEFAULT_ACTIONS, INPUT_LABELS, INPUT_TYPES, STD_FIELD_LABELS, TEAM_PRESET, describeAction, fieldLabel, inputToken, newActionId,
   normName, sameUser, type FieldChange, type FieldRef, type StdField, type TaskAction, type ValueSpec,
 } from '../../lib/taskActions';
 import { connectGitLab } from './connect';
@@ -26,14 +26,14 @@ export const ICON_LABELS: Record<TaskAction['icon'], string> = {
 type Mode = ValueSpec['kind'];
 
 export const MODE_LABELS: Record<Mode, string> = {
-  value: 'значення', user: 'користувач', me: 'я', mrLinks: 'посилання на MR', clear: 'очистити',
+  value: 'значення', user: 'користувач', me: 'я', field: 'з поля задачі', mrLinks: 'посилання на MR', clear: 'очистити',
 };
 
 /** Які режими значення має сенс пропонувати для поля. */
 function modesFor(f: FieldRef): Mode[] {
   if (f.kind === 'custom') return ['value', 'user', 'me', 'mrLinks', 'clear'];
   switch (f.field) {
-    case 'assignee': return ['me', 'user', 'clear'];
+    case 'assignee': return ['me', 'user', 'field', 'clear'];
     case 'fixedVersion': return ['value', 'clear'];
     default: return ['value'];
   }
@@ -45,6 +45,7 @@ function defaultValue(mode: Mode, prev: ValueSpec): ValueSpec {
     case 'value': return { kind: 'value', value: text };
     case 'user': return { kind: 'user', name: text };
     case 'me': return { kind: 'me' };
+    case 'field': return { kind: 'field', name: '' };
     case 'mrLinks': return { kind: 'mrLinks' };
     case 'clear': return { kind: 'clear' };
   }
@@ -117,6 +118,7 @@ export default function TasksSettings({ settings, onBack }: { settings: Settings
         <div className="flex items-center">
           <span className="grow text-[12px] font-semibold uppercase tracking-[.4px] text-muted">{tr('Екшени')}</span>
           <Button size="sm" variant="ghost" onClick={() => { setActions(DEFAULT_ACTIONS); setSel((DEFAULT_ACTIONS[0] as TaskAction).id); }}>{tr('Стандартні')}</Button>
+          <Button size="sm" variant="ghost" onClick={() => { setActions(TEAM_PRESET); setSel((TEAM_PRESET[0] as TaskAction).id); }}>{tr('Команда')}</Button>
           <Button size="sm" variant="primary" onClick={() => {
             const a: TaskAction = {
               id: newActionId(), name: tr('Новий екшен'), icon: 'flag', type: 'update', fromStatuses: [], confirm: false, enabled: true,
@@ -362,7 +364,9 @@ function ChangeRow({ change, statuses, fields, users, onChange, onDelete }: {
       ? tr('Такого статусу в Redmine немає')
       : v.kind === 'user' && v.name && users.length > 0 && !users.some((u) => u.id === v.id || sameUser(u.name, v.name))
         ? tr('Цього користувача немає в проєктах твоїх тасок')
-        : null;
+        : v.kind === 'field' && v.name && fields.length > 0 && !fields.some((x) => x.id === v.id || normName(x.name) === normName(v.name))
+          ? tr('Такого поля немає в проєктах твоїх тасок — виконавець не зміниться')
+          : null;
 
   let valueInput: ReactElement | null = null;
   if (v.kind === 'value' && isStatus && statuses.length > 0) {
@@ -383,6 +387,16 @@ function ChangeRow({ change, statuses, fields, users, onChange, onDelete }: {
         }} className={cx(sel, 'grow')}>
         {!hit && <option value="">{v.name || tr('— вибери людину —')}</option>}
         {[...users].sort((a, b) => a.name.localeCompare(b.name)).map((u) => <option key={u.id} value={String(u.id)}>{u.name}</option>)}
+      </select>
+    );
+  } else if (v.kind === 'field') {
+    const hit = fields.find((x) => x.id === v.id) ?? fields.find((x) => normName(x.name) === normName(v.name));
+    valueInput = (
+      <select aria-label={tr('Значення: {0}', fieldLabel(f))} value={hit ? hit.name : v.name}
+        onChange={(e) => onChange({ field: f, value: { kind: 'field', name: e.target.value, ...idOf(fields.find((x) => x.name === e.target.value)) } })}
+        className={cx(sel, 'grow')}>
+        {!hit && <option value={v.name}>{v.name || tr('— вибери поле —')}</option>}
+        {[...fields].sort((a, b) => a.name.localeCompare(b.name)).map((x) => <option key={x.id} value={x.name}>{x.name}</option>)}
       </select>
     );
   } else if (v.kind === 'value' || v.kind === 'user') {

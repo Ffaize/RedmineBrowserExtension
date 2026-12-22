@@ -460,3 +460,69 @@ describe('popup — коментарі в MR на тасках у рев’ю', 
     expect(within(row(58701)).queryByRole('button', { name: /MR !/ })).toBeNull();
   });
 });
+
+describe('popup — заповнені поля й виконавець з поля', () => {
+  const testing: TaskAction = {
+    id: 't', name: 'У тест', icon: 'test', type: 'update', fromStatuses: [], confirm: false, enabled: true,
+    changes: [
+      { field: { kind: 'custom', name: 'Server version' }, value: { kind: 'value', value: '{input;type:text}' } },
+      { field: { kind: 'std', field: 'assignee' }, value: { kind: 'field', name: 'Testers' } },
+    ],
+  };
+  const settings: Settings = { ...S, tasks: { actions: [testing] } };
+  const issue = (version: string, testers: string[]): typeof ISSUES[number] => ({
+    ...structuredClone(ISSUES[0]!),
+    custom_fields: [{ id: 14, name: 'Server version', value: version }, { id: 16, name: 'Testers', value: testers, multiple: true }],
+  });
+
+  it('поле заповнене — форми немає; кілька тестувальників — вибір людини', async () => {
+    const { srv, user } = await open({ settings, issues: [issue('3.9.96.1', ['5', '7'])] });
+    await screen.findByText('#58666');
+    await user.click(within(row(58666)).getByRole('button', { name: 'У тест' }));
+    const who = await screen.findByRole('combobox', { name: 'Призначено' });
+    expect(screen.queryByRole('textbox', { name: 'Server version' })).toBeNull();
+    expect(screen.getByText('вже заповнено — не чіпаю')).toBeTruthy();
+    expect(srv.puts).toHaveLength(0);
+    await user.selectOptions(who, '7');
+    await user.click(screen.getByRole('button', { name: 'Застосувати' }));
+    await waitFor(() => expect(srv.puts[0]?.body).toEqual({ issue: { assigned_to_id: 7 } }));
+  });
+
+  it('без зміни вибору — перша людина', async () => {
+    const { srv, user } = await open({ settings, issues: [issue('1', ['5', '7'])] });
+    await screen.findByText('#58666');
+    await user.click(within(row(58666)).getByRole('button', { name: 'У тест' }));
+    await screen.findByRole('combobox', { name: 'Призначено' });
+    await user.click(screen.getByRole('button', { name: 'Застосувати' }));
+    await waitFor(() => expect(srv.puts[0]?.body).toEqual({ issue: { assigned_to_id: 5 } }));
+  });
+
+  it('свіжу задачу не вдалося прочитати — помилка, нічого не записано', async () => {
+    const { srv, user } = await open({
+      settings, issues: [issue('', [])],
+      extra: { 'GET /issues/*': () => new Response('', { status: 404 }) },
+    });
+    await screen.findByText('#58666');
+    await user.click(within(row(58666)).getByRole('button', { name: 'У тест' }));
+    await waitFor(() => expect(document.body.textContent).toMatch(/не знайдено/i));
+    expect(screen.queryByRole('button', { name: 'Застосувати' })).toBeNull();
+    expect(srv.puts).toHaveLength(0);
+  });
+});
+
+describe('popup — вибір людини у вже відкритій формі', () => {
+  it('підтвердження, потім вибір людини — відповіді форми не губляться', async () => {
+    const action: TaskAction = {
+      id: 'c', name: 'У тест', icon: 'test', type: 'update', fromStatuses: [], confirm: true, enabled: true,
+      changes: [{ field: { kind: 'std', field: 'assignee' }, value: { kind: 'field', name: 'Testers' } }],
+    };
+    const task = { ...structuredClone(ISSUES[0]!), custom_fields: [{ id: 16, name: 'Testers', value: ['5', '7'], multiple: true }] };
+    const { srv, user } = await open({ settings: { ...S, tasks: { actions: [action] } }, issues: [task] });
+    await screen.findByText('#58666');
+    await user.click(within(row(58666)).getByRole('button', { name: 'У тест' }));
+    await user.click(await screen.findByRole('button', { name: 'Застосувати' }));
+    await user.selectOptions(await screen.findByRole('combobox', { name: 'Призначено' }), '7');
+    await user.click(screen.getByRole('button', { name: 'Застосувати' }));
+    await waitFor(() => expect(srv.puts[0]?.body).toEqual({ issue: { assigned_to_id: 7 } }));
+  });
+});

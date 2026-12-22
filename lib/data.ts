@@ -318,6 +318,11 @@ export async function getAllowedStatuses(s: Settings, issueIds: number[]): Promi
   return out;
 }
 
+/** Задача повз кеш — щоб знати, які поля вже заповнені. */
+export async function getFreshIssue(s: Settings, issueId: number): Promise<Issue> {
+  return (await getClient(s)).issue(issueId);
+}
+
 /**
  * Запуск екшену: свіжа задача (з дозволеними переходами) → потрібні довідники → оновлення → PUT →
  * перечитати й попередити про поля, які Redmine мовчки не змінив.
