@@ -9,7 +9,8 @@ import { splitHours } from './rules';
 import { ruleVersions, versionsFromRedmine, type VersionDef } from './sprints';
 import { GitLabClient, isGitLabConfigured, workedIssueIds } from './gitlab';
 import { mrsForIssue, summarize, type MrComments } from './mrComments';
-import { buildUpdate, hasManualMr, needsMr, unappliedChanges, type ResolveContext, type TaskAction, type UpdatePlan } from './taskActions';
+import { errorMessage } from './redmine';
+import { buildUpdate, hasManualMr, needsMr, PartialError, unappliedChanges, viaStatus, type ResolveContext, type TaskAction, type UpdatePlan } from './taskActions';
 import type { SubjectContext } from './quickTasks';
 import { tr } from './i18n';
 
@@ -342,12 +343,22 @@ export async function runAction(
     kinds.has('priority') ? cached('priorities', DAY, false, () => client.priorities()) : [],
     needsMr(action) && !hasManualMr(answers) ? findMergeRequests(s, issueId) : [],
   ]);
+  // Напряму не пускає, а через проміжний статус — так: тоді два записи поспіль
+  const hop = viaStatus(action, issue, statuses, issue.allowed_statuses);
   const ctx: ResolveContext = {
-    me, statuses, members, versions, priorities, answers, mrLinks, tpl, allowed: issue.allowed_statuses ?? null,
+    me, statuses, members, versions, priorities, answers, mrLinks, tpl, allowed: hop ? null : issue.allowed_statuses ?? null,
   };
   const plan = buildUpdate(issue, action, ctx);
   if (plan.changes.length > 0) {
-    await client.updateIssue(issueId, plan.update);
+    // План уже побудований — усе, що могло зупинити екшен, перевірене до першого запису
+    if (hop) await client.updateIssue(issueId, { status_id: hop.id });
+    try {
+      await client.updateIssue(issueId, plan.update);
+    } catch (e) {
+      if (!hop) throw e;
+      await cacheClear('tasks:');
+      throw new PartialError(tr('#{0} переведено в «{1}», але далі не вдалося: {2}', issueId, hop.name, errorMessage(e)));
+    }
     const missed = unappliedChanges(plan, await client.issue(issueId));
     if (missed.length) plan.warnings.push(tr('Redmine не змінив: {0} — перевір права чи воркфлоу', missed.join(', ')));
   }

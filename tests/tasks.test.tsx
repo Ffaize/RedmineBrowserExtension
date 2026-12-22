@@ -182,6 +182,32 @@ describe('popup — таски', () => {
     await waitFor(() => expect(f.calls.slice(before).some((c) => c.url.searchParams.get('include') === 'allowed_statuses')).toBe(true));
   });
 
+  it('напряму не пускає, а через проміжний статус — так: два записи поспіль', async () => {
+    const a: TaskAction = { ...(S.tasks.actions.find((x) => x.name === 'Взяти в роботу') as TaskAction), via: 'Code Review' };
+    const { user, srv } = await open({ settings: { ...S, tasks: { actions: [a] } }, allowed: { 58666: [4] } });
+    await screen.findByText('#58666');
+    const start = within(row(58666)).getByRole('button', { name: 'Взяти в роботу' });
+    await waitFor(() => expect(start.getAttribute('aria-disabled')).toBeNull());
+    await user.click(start);
+    await waitFor(() => expect(srv.puts).toHaveLength(2));
+    expect(JSON.stringify(srv.puts[0])).toContain('"status_id":4');
+    expect(JSON.stringify(srv.puts[1])).toContain('"status_id":3');
+  });
+
+  it('проміжний крок пройшов, а решта — ні: тост пояснює, де лишилась задача', async () => {
+    const a: TaskAction = { ...(S.tasks.actions.find((x) => x.name === 'Взяти в роботу') as TaskAction), via: 'Code Review' };
+    let n = 0;
+    const { user } = await open({
+      settings: { ...S, tasks: { actions: [a] } }, allowed: { 58666: [4] },
+      extra: { 'PUT /issues/*': () => (n++ ? new Response(JSON.stringify({ errors: ['Потрібна оцінка'] }), { status: 422 }) : new Response(null, { status: 204 })) },
+    });
+    await screen.findByText('#58666');
+    const start = within(row(58666)).getByRole('button', { name: 'Взяти в роботу' });
+    await waitFor(() => expect(start.getAttribute('aria-disabled')).toBeNull());
+    await user.click(start);
+    expect(await screen.findByText('#58666 переведено в «Code Review», але далі не вдалося: Потрібна оцінка')).toBeTruthy();
+  });
+
   it('{input} у тексті: поле з підставленим значенням, текст довкола — підказкою; MR — з GitLab у textarea', async () => {
     const a: TaskAction = {
       id: 'n', name: 'Нотатка', icon: 'send', type: 'update', fromStatuses: [], confirm: false, enabled: true,

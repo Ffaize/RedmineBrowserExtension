@@ -61,6 +61,14 @@ describe('опції — екшени', () => {
     expect(screen.getByText(/зараз з будь-якого/)).toBeTruthy();
   });
 
+  it('проміжний статус вибирається зі списку й зберігається', async () => {
+    const { user } = await open();
+    await user.selectOptions(await screen.findByLabelText('Проміжний статус'), 'To Do');
+    await user.click(screen.getByRole('button', { name: 'Зберегти' }));
+    await screen.findByText('Збережено');
+    expect((await saved()).tasks.actions[0]?.via).toBe('To Do');
+  });
+
   it('без статусів з Redmine — додаю статус вручну', async () => {
     const { user } = await open(CONFIGURED, { 'GET /issue_statuses.json': () => new Response('', { status: 403 }) });
     const input = await screen.findByLabelText('Додати статус');

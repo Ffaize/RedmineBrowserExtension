@@ -3,7 +3,7 @@ import type { Issue } from '../types/redmine';
 import {
   ActionError, DEFAULT_ACTIONS, MrNotFoundError, hasManualMr, mrAnswerKey, actionInputs, appendLines, askToInput, blockedReason, buildUpdate, describeAction, describeText,
   describeValue, fieldLabel, findCustomField, groupIssues, inputDefault, isActionAvailable, needsForm, needsMr, pendingInputs, ChooseUserError, TEAM_PRESET,
-  newActionId, normName, normalizeActions, parseInputs, renderValue, unappliedChanges,
+  newActionId, normName, normalizeActions, parseInputs, renderValue, unappliedChanges, viaStatus,
   type ResolveContext, type TaskAction,
 } from '../lib/taskActions';
 import { TEAM_ACTIONS } from './fakeTasks';
@@ -315,6 +315,20 @@ describe('blockedReason', () => {
     expect(blockedReason(act([{ field: { kind: 'std', field: 'status' }, value: { kind: 'value', value: '{input}' } }]), issue, STATUSES, [])).toBeNull();
     expect(blockedReason(act([{ field: { kind: 'std', field: 'status' }, value: { kind: 'value', value: 'Nope' } }]), issue, STATUSES, [])).toBeNull();
     expect(blockedReason(act([{ field: { kind: 'std', field: 'status' }, value: { kind: 'value', value: 'to do' } }]), issue, STATUSES, [])).toBeNull();
+  });
+});
+
+describe('проміжний статус', () => {
+  const issue = task(1, [1, 'P'], 2);
+  const a: TaskAction = { ...START, via: 'Code Review' };
+
+  it('діє лише коли прямий перехід заборонений, а проміжний дозволений', () => {
+    const review = { id: 4, name: 'Code Review' };
+    expect(viaStatus(a, issue, STATUSES, [review])).toEqual(review);
+    expect(blockedReason(a, issue, STATUSES, [review])).toBeNull();
+    expect(viaStatus(a, issue, STATUSES, [{ id: 3, name: 'In Progress' }])).toBeNull();
+    expect(viaStatus(a, issue, STATUSES, [{ id: 1, name: 'New' }])).toBeNull();
+    expect(blockedReason(a, issue, STATUSES, [])).toBe('Redmine не дозволяє перехід «To Do» → «In Progress»');
   });
 });
 

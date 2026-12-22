@@ -49,6 +49,8 @@ export interface TaskAction {
   /** Назви статусів, з яких доступний екшен; порожньо — з будь-якого */
   fromStatuses: string[];
   changes: FieldChange[];
+  /** Проміжний статус, коли воркфлоу не пускає в цільовий напряму (Backlog → Todo → In Progress) */
+  via?: string;
   /** Перед запуском показати, що зміниться */
   confirm: boolean;
   enabled: boolean;
@@ -98,13 +100,13 @@ const teamAction = (id: string, name: string, icon: ActionIcon, fromStatuses: st
 
 /** Набір під воркфлоу команди (кнопка «Команда»): поля шукаються за назвою в задачі. */
 export const TEAM_PRESET: TaskAction[] = [
-  teamAction('team-start', 'Взяти в роботу', 'play', ['Todo', 'To Do', 'Backlog', 'Reopened', 'Code Review Feedback', 'On hold', 'QA Blocked'], [
+  { ...teamAction('team-start', 'Взяти в роботу', 'play', ['Todo', 'To Do', 'Backlog', 'Reopened', 'Code Review Feedback', 'On hold', 'QA Blocked'], [
     { field: std('assignee'), value: { kind: 'me' } },
     custom('Developer', { kind: 'me' }),
     custom('Dev Estimate', ask('text')),
     { field: std('fixedVersion'), value: ask('version', '{version}') },
     status('In Progress'),
-  ]),
+  ]), via: 'Todo' },
   teamAction('team-review', 'На код-рев’ю', 'review', ['In Progress'], [status('Code Review'), custom('PRs || MRs', { kind: 'mrLinks' })]),
   teamAction('team-approve', 'Рев’ю пройдено', 'check', ['Code Review'], [status('Code Review Approved')]),
   teamAction('team-feedback', 'Є зауваження', 'undo', ['Code Review'], [
@@ -321,18 +323,31 @@ export function splitByAssignee(issues: Issue[], meId: number): { mine: Issue[];
 
 const transitionError = (issue: Issue, to: string): string => tr('Redmine не дозволяє перехід «{0}» → «{1}»', issue.status.name, to);
 
-/**
- * Чому екшен зараз не спрацює через воркфлоу (null — можна).
- * allowed — `allowed_statuses` задачі; null/undefined — невідомо (старий Redmine), не блокуємо.
- */
-export function blockedReason(a: TaskAction, issue: Issue, statuses: IssueStatus[], allowed: IssueStatus[] | null | undefined): string | null {
+/** Статус екшену, в який воркфлоу не пускає напряму (null — пускає або невідомо). */
+function forbiddenTarget(a: TaskAction, issue: Issue, statuses: IssueStatus[], allowed: IssueStatus[] | null | undefined): IssueStatus | null {
   if (!allowed) return null;
   const change = a.changes.find((c) => c.field.kind === 'std' && c.field.field === 'status');
   if (change?.value.kind !== 'value' || parseInputs(change.value.value).length > 0) return null;
   const target = change.value.value;
   const s = statuses.find((x) => sameName(x.name, target));
-  if (!s || s.id === issue.status.id || allowed.some((x) => x.id === s.id)) return null;
-  return transitionError(issue, s.name);
+  return !s || s.id === issue.status.id || allowed.some((x) => x.id === s.id) ? null : s;
+}
+
+/** Проміжний статус, через який треба пройти (null — він не потрібен або теж заборонений). */
+export function viaStatus(a: TaskAction, issue: Issue, statuses: IssueStatus[], allowed: IssueStatus[] | null | undefined): IssueStatus | null {
+  const { via } = a;
+  if (!via || !forbiddenTarget(a, issue, statuses, allowed)) return null;
+  // Заборонена ціль буває лише коли allowed відомий
+  return (allowed as IssueStatus[]).find((x) => sameName(x.name, via)) ?? null;
+}
+
+/**
+ * Чому екшен зараз не спрацює через воркфлоу (null — можна).
+ * allowed — `allowed_statuses` задачі; null/undefined — невідомо (старий Redmine), не блокуємо.
+ */
+export function blockedReason(a: TaskAction, issue: Issue, statuses: IssueStatus[], allowed: IssueStatus[] | null | undefined): string | null {
+  const s = forbiddenTarget(a, issue, statuses, allowed);
+  return s && !viaStatus(a, issue, statuses, allowed) ? transitionError(issue, s.name) : null;
 }
 
 // ── Побудова оновлення ──────────────────────────────────────
@@ -376,6 +391,9 @@ export class ActionError extends Error {}
 
 /** MR не знайдено і вручну не введено — popup відкриває форму для посилань; нічого не записано. */
 export class MrNotFoundError extends ActionError {}
+
+/** Проміжний перехід записано, а решту — ні: задача вже змінена. */
+export class PartialError extends ActionError {}
 
 /** У полі задачі кілька людей — popup питає, кого призначити; нічого не записано. */
 export class ChooseUserError extends ActionError {
@@ -671,6 +689,7 @@ export function normalizeActions(raw: unknown): TaskAction[] {
       type: a.type === 'log' ? 'log' : 'update',
       fromStatuses: Array.isArray(a.fromStatuses) ? a.fromStatuses.filter((s): s is string => typeof s === 'string') : [],
       changes,
+      ...(str(a.via) ? { via: str(a.via) } : {}),
       confirm: a.confirm === true,
       enabled: a.enabled !== false,
     }];

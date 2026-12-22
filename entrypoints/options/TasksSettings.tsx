@@ -311,6 +311,15 @@ function ActionEditor({ action, statuses, fields, users, onChange, onDelete, onM
               </div>
             </div>
           </Field>
+          {statuses.length > 0 && action.changes.some((c) => c.field.kind === 'std' && c.field.field === 'status') && (
+            <Field label={tr('Якщо напряму не можна — спершу в статус')}>
+              <select aria-label={tr('Проміжний статус')} value={action.via ?? ''} onChange={(e) => onChange({ via: e.target.value })}
+                className="h-[38px] rounded-xl border-0 bg-input px-3 outline-none">
+                <option value="">{tr('— не переводити —')}</option>
+                {statuses.map((x) => <option key={x.id} value={x.name}>{x.name}</option>)}
+              </select>
+            </Field>
+          )}
 
           <Row label={tr('Перед запуском показати форму')} hint={tr('Що зміниться + поля вводу. Якщо в значеннях є {input}, форма буде завжди')}>
             <Switch label={tr('Підтвердження')} checked={action.confirm} onChange={(confirm) => onChange({ confirm })} />

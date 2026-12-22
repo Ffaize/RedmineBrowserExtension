@@ -17,7 +17,7 @@ import { cacheClear, loadMrSeen, markMrSeen } from '../../lib/storage';
 import { errorMessage } from '../../lib/redmine';
 import {
   actionInputs, blockedReason, ChooseUserError, describeValue, fieldLabel, groupIssues, inputDefault, isActionAvailable, keepsValue,
-  mrAnswerKey, MrNotFoundError, needsForm, pendingInputs, splitByAssignee, whoAnswerKey, type ActionInput, type ProjectGroup, type TaskAction,
+  mrAnswerKey, MrNotFoundError, needsForm, PartialError, pendingInputs, splitByAssignee, whoAnswerKey, type ActionInput, type ProjectGroup, type TaskAction,
 } from '../../lib/taskActions';
 import { PopupHeader } from './Header';
 import { TeamSection } from './parts';
@@ -129,6 +129,7 @@ export default function Tasks({ ctx }: { ctx: PopupCtx }): ReactElement {
         toast({ text: e.message, duration: 5000 });
       } else {
         toast({ text: errorMessage(e), tone: 'error', duration: 7000 });
+        if (e instanceof PartialError) await load(true);
       }
     } finally {
       setBusy(null);
