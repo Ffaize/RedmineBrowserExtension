@@ -79,9 +79,10 @@ describe('дашборд', () => {
 
   it('топ задач: посилання {url}/issues/{id}, «Без задачі» окремо', async () => {
     await open();
-    const link = (await screen.findAllByRole('link')).find((a) => a.textContent?.includes('Сторінка звітів')) as HTMLAnchorElement;
-    expect(link.href).toBe('https://r.test/issues/100');
-    expect(link.target).toBe('_blank');
+    // Теми задач приходять окремим запитом — чекаємо саме посилання з темою, а не будь-яке
+    const [link] = await screen.findAllByRole<HTMLAnchorElement>('link', { name: /Сторінка звітів/ });
+    expect(link?.href).toBe('https://r.test/issues/100');
+    expect(link?.target).toBe('_blank');
     expect(screen.getByText('Без задачі (1 зап.)')).toBeTruthy();
   });
 
