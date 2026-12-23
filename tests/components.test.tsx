@@ -55,6 +55,28 @@ describe('WeekCard', () => {
     expect(screen.queryByRole('tooltip')).toBeNull();
   });
 
+  it('підказка поза карткою (не перекривається сусідніми); над сегментом, а біля верху вікна — під ним', () => {
+    vi.useFakeTimers();
+    const { container } = render(<WeekCard week={week} today="2026-12-02" />);
+    const seg = container.querySelector('.anim-bar > span') as HTMLElement;
+    const height = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(120);
+    const rect = vi.spyOn(seg, 'getBoundingClientRect');
+    const at = (top: number): DOMRect => ({ left: 100, width: 40, top, bottom: top + 8 }) as DOMRect;
+    rect.mockReturnValue(at(300));
+    fireEvent.mouseEnter(seg);
+    act(() => { vi.advanceTimersByTime(TIP_SHOW_DELAY); });
+    const tip = screen.getByRole('tooltip');
+    expect(container.contains(tip)).toBe(false);
+    expect(tip.style.top).toBe('292px');
+    expect(tip.style.transform).toBe('translateY(-100%)');
+    rect.mockReturnValue(at(60));
+    fireEvent.mouseLeave(seg);
+    fireEvent.mouseEnter(seg);
+    expect(tip.style.top).toBe('76px');
+    expect(tip.style.transform).toBe('');
+    height.mockRestore();
+  });
+
   it('підказка з’являється лише після затримки; швидкий проліт мишею її не показує', () => {
     vi.useFakeTimers();
     const { container, unmount } = render(<WeekCard week={week} today="2026-12-02" />);

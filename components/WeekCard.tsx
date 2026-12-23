@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactElement } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactElement } from 'react';
+import { createPortal } from 'react-dom';
 import { StatusBadge } from './StatusBadge';
 import type { TimeEntry } from '../types/redmine';
 import { formatDM, formatDayShort } from '../lib/dates';
@@ -12,7 +13,9 @@ import { trx } from './trx';
 interface Tip {
   entry: TimeEntry;
   x: number;
+  /** Верх і низ сегмента у вікні */
   y: number;
+  bottom: number;
   /** Сегмент клікабельний — у підказці «клік — змінити» */
   editable: boolean;
 }
@@ -23,6 +26,8 @@ export const TIP_SHOW_DELAY = 500;
 export const TIP_HIDE_DELAY = 120;
 /** Проміжок між сегментами смуги дня, px (входить у ширину сегмента) */
 export const SEGMENT_GAP = 2;
+/** Відступ підказки від сегмента й від країв вікна, px */
+const TIP_GAP = 8;
 
 export function WeekCard({
   week, today, issueTitles, issueStatuses, onDayClick, onEntryClick, onDayCopy, style,
@@ -137,7 +142,7 @@ function DayRow({
                 } : {})}
                 onMouseEnter={(ev) => {
                   const r = ev.currentTarget.getBoundingClientRect();
-                  onHover({ entry: e, x: r.left + r.width / 2, y: r.top, editable: Boolean(onEntry) });
+                  onHover({ entry: e, x: r.left + r.width / 2, y: r.top, bottom: r.bottom, editable: Boolean(onEntry) });
                 }}
                 onMouseLeave={() => onHover(null)}
               />
@@ -179,12 +184,22 @@ function DayRow({
 function EntryTooltip({ tip, title, status }: { tip: Tip; title?: string; status?: string }): ReactElement {
   const e = tip.entry;
   const width = 240;
-  const left = Math.max(8, Math.min(window.innerWidth - width - 8, tip.x - width / 2));
-  return (
+  const left = Math.max(TIP_GAP, Math.min(window.innerWidth - width - TIP_GAP, tip.x - width / 2));
+  const ref = useRef<HTMLDivElement>(null);
+  const [below, setBelow] = useState(false);
+  // Над сегментом не вміщується (рядок біля верху вікна) — показуємо під ним
+  useLayoutEffect(() => {
+    // ref заповнений: вузол рендериться завжди
+    setBelow((ref.current as HTMLDivElement).offsetHeight + 2 * TIP_GAP > tip.y);
+  }, [tip]);
+  // Портал у body: анімація картки (.anim-rise) створює власний контекст — `fixed` рахувався б
+  // від картки, а не від вікна, і наступні картки перекривали б підказку
+  return createPortal(
     <div
+      ref={ref}
       role="tooltip"
       className="pointer-events-none fixed z-50 transition-[left,top] duration-200 ease-out"
-      style={{ left, top: tip.y - 8, width, transform: 'translateY(-100%)' }}
+      style={{ left, width, ...(below ? { top: tip.bottom + TIP_GAP } : { top: tip.y - TIP_GAP, transform: 'translateY(-100%)' }) }}
     >
       <div className="anim-tip rounded-xl bg-elevated px-3.5 py-2.5 text-[12px] leading-snug [overflow-wrap:anywhere] text-fg shadow-xl ring-1 ring-line">
         <div className="font-semibold">{trx('{0} год', formatHours(e.hours))}{' '}<span className="font-normal text-muted">· {e.activity.name}</span></div>
@@ -195,6 +210,7 @@ function EntryTooltip({ tip, title, status }: { tip: Tip; title?: string; status
         {status && <div className="mt-1.5"><StatusBadge name={status} /></div>}
         {tip.editable && <div className="mt-1.5 text-[11px] text-muted">{tr('Клік — змінити або видалити')}</div>}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
