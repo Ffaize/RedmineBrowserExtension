@@ -82,6 +82,13 @@
   <img src="docs/screenshots/uk/light/dashboard.png" alt="Дашборд">
 </picture>
 
+**Граф задач**
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/uk/dark/graph.png">
+  <img src="docs/screenshots/uk/light/graph.png" alt="Граф задач">
+</picture>
+
 **Налаштування**
 
 <picture>

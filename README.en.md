@@ -82,6 +82,13 @@ A Chrome and Firefox extension: today's hours on the toolbar badge, the month by
   <img src="docs/screenshots/en/light/dashboard.png" alt="Dashboard">
 </picture>
 
+**Issue graph**
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en/dark/graph.png">
+  <img src="docs/screenshots/en/light/graph.png" alt="Issue graph">
+</picture>
+
 **Settings**
 
 <picture>
