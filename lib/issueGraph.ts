@@ -54,6 +54,15 @@ export function relatedOf(issue: Issue, net: Map<number, Issue>): RelatedIssue[]
     .sort((a, b) => rank(a.type) - rank(b.type) || a.id - b.id);
 }
 
+/** Номери задач, які блокують цю. */
+export function blockersOf(issue: Issue): number[] {
+  return (issue.relations ?? []).flatMap((r) => {
+    if (r.relation_type === 'blocks' && r.issue_to_id === issue.id) return [r.issue_id];
+    if (r.relation_type === 'blocked' && r.issue_id === issue.id) return [r.issue_to_id];
+    return [];
+  });
+}
+
 // ── Дерево ──────────────────────────────────────────────────
 
 export interface TaskNode {

@@ -8,7 +8,7 @@ import { StatusBadge } from '../../components/StatusBadge';
 import { useToast } from '../../components/Toast';
 import { TRACKER_STYLE, TrackerBadge } from '../../components/TrackerBadge';
 import { Button, IconButton, Spinner, Switch, cx } from '../../components/ui';
-import { clearGraphCache, getEpicProgress, getIssueNet, getMe, getMyTasks, getStatuses } from '../../lib/data';
+import { clearGraphCache, getBlockerChain, getEpicProgress, getIssueNet, getMe, getMyTasks, getStatuses } from '../../lib/data';
 import { layoutGraph, NODE_H, NODE_W, relationLabel, trackerKind, type EpicProgress, type GraphEdge, type GraphNode } from '../../lib/issueGraph';
 import { errorMessage } from '../../lib/redmine';
 import { isConfigured, type Settings } from '../../lib/settings';
@@ -40,6 +40,9 @@ function GraphScreen({ s }: { s: Settings }): ReactElement {
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState<number | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
+  const [blockersOnly, setBlockersOnly] = useState(false);
+  /** Ланцюжок блокерів; null — режим вимкнено або ще вантажиться (тоді видно весь граф) */
+  const [chain, setChain] = useState<Issue[] | null>(null);
   const [progress, setProgress] = useState<Record<number, EpicProgress>>({});
   const [query, setQuery] = useState('');
   const [view, setView] = useState<View>({ x: 0, y: 0, k: 1 });
@@ -50,7 +53,7 @@ function GraphScreen({ s }: { s: Settings }): ReactElement {
     (all: Map<number, Issue>): Issue[] => [...all.values()].filter((i) => showClosed || !closed.has(i.status.id)),
     [showClosed, closed],
   );
-  const layout = useMemo(() => layoutGraph(issues ? visible(issues) : []), [issues, visible]);
+  const layout = useMemo(() => layoutGraph(chain ?? (issues ? visible(issues) : [])), [chain, issues, visible]);
   const nodes = useMemo(() => new Map(layout.nodes.map((n) => [n.issue.id, n])), [layout]);
 
   const load = useCallback(async (force: boolean) => {
@@ -75,6 +78,36 @@ function GraphScreen({ s }: { s: Settings }): ReactElement {
   }, [s]);
 
   useEffect(() => { void load(false); }, [load]);
+
+  const show = useCallback((list: Issue[]): void => {
+    const el = canvas.current as HTMLDivElement;
+    if (list.length) setView(fitView({ w: el.clientWidth, h: el.clientHeight }, layoutGraph(list), READABLE_ZOOM));
+  }, []);
+  useEffect(() => {
+    if (!blockersOnly || !issues) return undefined;
+    let stale = false;
+    getBlockerChain(s, [...own]).then(
+      (list) => {
+        if (stale) return;
+        setChain(list);
+        show(list);
+      },
+      (e: unknown) => {
+        if (stale) return;
+        setBlockersOnly(false);
+        toast({ text: errorMessage(e), tone: 'error', duration: 5000 });
+      },
+    );
+    return () => { stale = true; };
+  }, [s, blockersOnly, issues, own, show, toast]);
+  const toggleBlockers = (on: boolean): void => {
+    setBlockersOnly(on);
+    setSelected(null);
+    if (!on && chain) {
+      setChain(null);
+      show(visible(issues as Map<number, Issue>)); // ланцюжок є ⇒ задачі завантажені
+    }
+  };
 
   // На графі лише гілки моїх задач, тож нащадків епіка рахуємо окремо; збій — просто без прогресу
   useEffect(() => {
@@ -114,6 +147,7 @@ function GraphScreen({ s }: { s: Settings }): ReactElement {
       return;
     }
     setSelected(id);
+    if (chain) return; // у ланцюжку лише підсвічуємо — сусіди тут зайві
     setBusy(id);
     try {
       const net = byId(await getIssueNet(s, [id]));
@@ -174,6 +208,7 @@ function GraphScreen({ s }: { s: Settings }): ReactElement {
         </div>
         <div className="ml-auto flex items-center gap-3 text-[12px] text-muted">
           <Legend />
+          <span className="flex items-center gap-2">{tr('Що мене блокує')}<Switch checked={blockersOnly} onChange={toggleBlockers} label={tr('Лише ланцюжок блокерів')} /></span>
           <span className="flex items-center gap-2">{tr('Закриті')}<Switch checked={showClosed} onChange={setShowClosed} label={tr('Показувати закриті')} /></span>
           <IconButton label={tr('Оновити')} disabled={loading} onClick={() => void load(true)}>{loading ? <Spinner /> : <Refresh size={16} />}</IconButton>
         </div>
@@ -211,6 +246,13 @@ function GraphScreen({ s }: { s: Settings }): ReactElement {
             <CenterState
               icon={<span className="flex h-12 w-12 items-center justify-center rounded-full bg-good-bg text-good"><Check size={22} /></span>}
               title={tr('Відкритих тасок немає')} text={tr('На тобі зараз нічого не висить')} />
+          </div>
+        )}
+        {chain?.length === 0 && error === null && (
+          <div className="pointer-events-none absolute inset-0 flex">
+            <CenterState
+              icon={<span className="flex h-12 w-12 items-center justify-center rounded-full bg-good-bg text-good"><Check size={22} /></span>}
+              title={tr('Тебе ніщо не блокує')} text={tr('Відкритих блокерів у твоїх задач немає')} />
           </div>
         )}
         {layout.nodes.length > 0 && (

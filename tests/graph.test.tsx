@@ -117,6 +117,58 @@ describe('граф задач', () => {
     await waitFor(() => expect(document.querySelector('[role=status]')).toBeNull());
   });
 
+  it('«Що мене блокує» лишає ланцюжок; клік там не дотягує сусідів; вимкнув — весь граф', async () => {
+    const { user, f } = await open();
+    await screen.findByText('Моя');
+    const mode = screen.getByRole('switch', { name: 'Лише ланцюжок блокерів' });
+    await user.click(mode);
+    await waitFor(() => expect(screen.queryByText('Епік')).toBeNull());
+    expect([screen.queryByText('Моя'), screen.queryByText('Блокер'), screen.queryByText('Сусід')].map(Boolean)).toEqual([true, true, false]);
+    const n = f.calls.length;
+    await user.click(node('Блокер'));
+    expect(node('Блокер').getAttribute('aria-pressed')).toBe('true');
+    expect(f.calls).toHaveLength(n);
+    await user.click(mode);
+    expect(screen.getByText('Епік')).toBeTruthy();
+  });
+
+  it('«Що мене блокує»: нічого — так і пишемо; збій — тост і весь граф', async () => {
+    const free = make().map((i) => ({ ...i, relations: [] }));
+    const base = tasksServer({ issues: free }).routes['GET /issues.json'] as Handler;
+    let fail = false;
+    const { user } = await open(free, { 'GET /issues.json': (c) => (fail ? new Response('', { status: 500 }) : base(c)) });
+    await screen.findByText('Моя');
+    const mode = screen.getByRole('switch', { name: 'Лише ланцюжок блокерів' });
+    fail = true;
+    await user.click(mode);
+    expect(await screen.findByText(/500/)).toBeTruthy();
+    expect(mode.getAttribute('aria-checked')).toBe('false');
+    expect(screen.getByText('Моя')).toBeTruthy();
+    fail = false;
+    await user.click(mode);
+    expect(await screen.findByText('Тебе ніщо не блокує')).toBeTruthy();
+  });
+
+  it.each([false, true])('режим блокерів вимкнули до відповіді (збій: %s) — вона нічого не міняє', async (fail) => {
+    let release = (): void => undefined;
+    const gate = new Promise<void>((r) => { release = r; });
+    let hold = false;
+    const base = tasksServer({ issues: make() }).routes['GET /issues.json'] as Handler;
+    const { user } = await open(make(), { 'GET /issues.json': async (c) => {
+      if (hold) { await gate; if (fail) return new Response('', { status: 500 }); }
+      return base(c);
+    } });
+    await screen.findByText('закрито 1 з 2');
+    const mode = screen.getByRole('switch', { name: 'Лише ланцюжок блокерів' });
+    hold = true;
+    await user.click(mode);
+    await user.click(mode);
+    release();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.getByText('Епік')).toBeTruthy();
+    expect(screen.queryByText(/500/)).toBeNull();
+  });
+
   it('масштаб, перетягування, відкрити в Redmine', async () => {
     const { user } = await open();
     await screen.findByText('Моя');

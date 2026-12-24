@@ -8,7 +8,7 @@ import { matchIssueBySubject } from './quickTasks';
 import { splitHours } from './rules';
 import { ruleVersions, versionsFromRedmine, type VersionDef } from './sprints';
 import { GitLabClient, isGitLabConfigured, workedIssueIds } from './gitlab';
-import { epicProgress, type EpicProgress } from './issueGraph';
+import { blockersOf, epicProgress, type EpicProgress } from './issueGraph';
 import { mrsForIssue, summarize, type MrComments } from './mrComments';
 import { errorMessage } from './redmine';
 import { buildUpdate, hasManualMr, needsMr, PartialError, takeAction, unappliedChanges, viaStatus, type ResolveContext, type TaskAction, type UpdatePlan } from './taskActions';
@@ -257,6 +257,34 @@ export async function getEpicProgress(s: Settings, epicIds: number[]): Promise<R
       level = fresh.map((i) => i.id);
     }
     return epicProgress(ids, [...found.values()], closed);
+  });
+}
+
+/**
+ * Мої заблоковані задачі й увесь ланцюжок відкритих блокерів над ними (блокер блокера теж).
+ * Закрита задача вже нікого не блокує — на ній ланцюжок обривається.
+ */
+export async function getBlockerChain(s: Settings, issueIds: number[]): Promise<Issue[]> {
+  if (issueIds.length === 0) return [];
+  const client = await getClient(s);
+  const ids = [...issueIds].sort((a, b) => a - b);
+  return cached(`tasks:graph:blockers:${ids.join(',')}`, s.data.cacheMinutes * 60_000, false, async () => {
+    const closed = new Set((await getStatuses(s)).filter((x) => x.is_closed).map((x) => x.id));
+    const found = new Map<number, Issue>();
+    const inChain = new Set<number>();
+    let level = await issuesBy(client, 'ids', ids);
+    for (const i of level) found.set(i.id, i);
+    for (let d = 0; d < MAX_DEPTH && level.length > 0; d++) {
+      const missing = [...new Set(level.flatMap(blockersOf))].filter((id) => !found.has(id));
+      const fresh = await issuesBy(client, 'ids', missing);
+      for (const i of fresh) found.set(i.id, i);
+      for (const i of level) {
+        const open = blockersOf(i).filter((id) => { const b = found.get(id); return b && !closed.has(b.status.id); });
+        if (open.length) [i.id, ...open].forEach((id) => inChain.add(id));
+      }
+      level = fresh.filter((i) => !closed.has(i.status.id));
+    }
+    return [...found.values()].filter((i) => inChain.has(i.id));
   });
 }
 

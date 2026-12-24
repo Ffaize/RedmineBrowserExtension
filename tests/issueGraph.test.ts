@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { edgePath, fitView, zoomAt } from '../entrypoints/graph/view';
-import { getEpicProgress, getIssueNet } from '../lib/data';
+import { getBlockerChain, getEpicProgress, getIssueNet } from '../lib/data';
 import { buildTrees, epicProgress, graphEdges, layoutGraph, NODE_H, NODE_W, relatedOf, relationLabel, trackerKind, type TaskNode } from '../lib/issueGraph';
 import type { Issue, IssueRelation } from '../types/redmine';
 import { STATUSES, myIssue, tasksServer } from './fakeTasks';
@@ -107,6 +107,28 @@ describe('прогрес епіка', () => {
     expect(epicProgress([1, 2, 9], list, new Set([6]))).toEqual({ 1: { closed: 1, total: 3 }, 2: { closed: 1, total: 2 } });
     expect(epicProgress([1], [child(2, 1), child(3, 4), child(4, 3)], new Set([6]))).toEqual({ 1: { closed: 0, total: 1 } });
     expect(epicProgress([3], [child(3, 4), child(4, 3)], new Set([6]))[3]?.closed).toBe(0); // не зависає
+  });
+});
+
+describe('getBlockerChain', () => {
+  const run = async (issues: Issue[], mine: number[]): Promise<number[]> => {
+    vi.stubGlobal('fetch', fakeFetch(tasksServer({ issues }).routes).fn);
+    return (await getBlockerChain(S, mine)).map((i) => i.id).sort((a, b) => a - b);
+  };
+
+  it('ланцюжок до кінця, обидва напрямки запису; незаблоковані мої й ті, кого блокую я, — ні', async () => {
+    const [a, b, c, own] = [rel(1, 10, 'blocks', 1), rel(2, 10, 'blocked', 11), rel(3, 1, 'blocks', 50), rel(4, 1, 'relates', 51)];
+    expect(await run([
+      mk(1, { relations: [a, c, own] }), mk(2), mk(10, { relations: [a, b] }), mk(11, { relations: [b] }), mk(50, { relations: [c] }), mk(51),
+    ], [2, 1])).toEqual([1, 10, 11]);
+  });
+
+  it('закритий блокер обриває ланцюжок; невидимий і цикл не ламають', async () => {
+    const [a, b, hidden] = [rel(1, 10, 'blocks', 1), rel(2, 11, 'blocks', 10), rel(3, 99, 'blocks', 1)];
+    expect(await run([mk(1, { relations: [a, hidden] }), mk(10, { relations: [a, b] }, 6), mk(11, { relations: [b] })], [1])).toEqual([]);
+    const [x, y] = [rel(5, 20, 'blocks', 21), rel(6, 21, 'blocks', 20)];
+    expect(await run([mk(20, { relations: [x, y] }), mk(21, { relations: [x, y] })], [20])).toEqual([20, 21]);
+    expect(await getBlockerChain(S, [])).toEqual([]);
   });
 });
 

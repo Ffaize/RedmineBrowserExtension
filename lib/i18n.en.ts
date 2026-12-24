@@ -639,4 +639,8 @@ export const EN: Record<string, string> = {
   'Скинути': 'Reset',
   'Зміни або скинь фільтри.': 'Change or reset the filters.',
   'закрито {0} з {1}': '{0} of {1} closed',
+  'Що мене блокує': 'What blocks me',
+  'Лише ланцюжок блокерів': 'Only the chain of blockers',
+  'Тебе ніщо не блокує': 'Nothing blocks you',
+  'Відкритих блокерів у твоїх задач немає': 'Your issues have no open blockers',
 };
