@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { browser } from 'wxt/browser';
 import type { Issue, IssueStatus } from '../../types/redmine';
 import { useSettings, useTheme } from '../../components/hooks';
-import { Check, Clock, External, Flag, Graph, Minus, Plus, Refresh, Search } from '../../components/icons';
+import { Check, Clock, Copy, Download, External, Flag, Graph, Minus, Plus, Refresh, Search } from '../../components/icons';
 import { CenterState, ErrorState, NotConfigured, SkeletonRows } from '../../components/States';
 import { StatusBadge } from '../../components/StatusBadge';
 import { useToast } from '../../components/Toast';
@@ -14,7 +14,9 @@ import { sendMessage } from '../../lib/messages';
 import { errorMessage } from '../../lib/redmine';
 import { isConfigured, type Settings } from '../../lib/settings';
 import { planSummary, splitByAssignee, takeAction } from '../../lib/taskActions';
-import { edgePath, fitView, zoomAt, type View } from './view';
+import { graphPng } from './png';
+import { edgeView, fitView, zoomAt, type View } from './view';
+import { todayISO } from '../../lib/dates';
 import { tr } from '../../lib/i18n';
 
 /** Перший показ — не дрібніше: назви ще можна прочитати. */
@@ -153,6 +155,26 @@ function GraphScreen({ s }: { s: Settings }): ReactElement {
   const fit = (): void => {
     const el = canvas.current as HTMLDivElement;
     setView(fitView({ w: el.clientWidth, h: el.clientHeight }, layout));
+  };
+
+  /** Картинка того, що зараз на графі (весь граф, не лише видима частина). */
+  const exportPng = async (to: 'clipboard' | 'file'): Promise<void> => {
+    try {
+      const png = graphPng({ layout, own, closed, progress });
+      if (to === 'clipboard') {
+        // Проміс, а не готовий blob: інакше браузер уже не вважає це дією користувача
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
+        toast({ text: tr('Картинку скопійовано — встав у чат') });
+        return;
+      }
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(await png);
+      a.download = `redmine-graph-${todayISO()}.png`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+    } catch (e) {
+      toast({ text: errorMessage(e), tone: 'error', duration: 5000 });
+    }
   };
 
   /** Вибрати задачу і дотягнути її сусідів; сама вона лишається під курсором. */
@@ -297,6 +319,8 @@ function GraphScreen({ s }: { s: Settings }): ReactElement {
             <span className="w-11 text-center text-[12px] text-muted">{`${Math.round(view.k * 100)}%`}</span>
             <IconButton label={tr('Збільшити')} onClick={() => zoom(ZOOM_STEP)}><Plus size={16} /></IconButton>
             <Button size="sm" variant="ghost" onClick={fit}>{tr('Усе на екран')}</Button>
+            <IconButton label={tr('Скопіювати PNG')} onClick={() => void exportPng('clipboard')}><Copy size={16} /></IconButton>
+            <IconButton label={tr('Завантажити PNG')} onClick={() => void exportPng('file')}><Download size={16} /></IconButton>
           </div>
         )}
       </div>
@@ -304,7 +328,6 @@ function GraphScreen({ s }: { s: Settings }): ReactElement {
   );
 }
 
-const isBlock = (type: string): boolean => type === 'blocks' || type === 'blocked';
 
 function Legend(): ReactElement {
   const line = (color: string, dash?: string): ReactElement => (
@@ -328,21 +351,14 @@ function Edges({ edges, nodes, lit, selected, w, h }: {
         <marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 8 4 0 8z" fill="var(--c-red)" /></marker>
       </defs>
       {edges.map((e) => {
-        // «A заблокована B» малюємо як «B блокує A» — стрілка завжди до заблокованої
-        const [from, to] = e.type === 'blocked' ? [e.to, e.from] : [e.from, e.to];
-        const a = nodes.get(from) as GraphNode; // graphEdges лишає лише наявні вузли
-        const b = nodes.get(to) as GraphNode;
-        const block = isBlock(e.type);
-        // Без стрілки напрямок не важливий — ведемо зліва направо, щоб не петляти
-        const p = !block && b.x < a.x ? edgePath(b, a) : edgePath(a, b);
-        const color = e.kind === 'child' ? 'var(--c-muted)' : block ? 'var(--c-red)' : 'var(--c-accent)';
+        const v = edgeView(e, nodes);
         const active = selected !== null && (e.from === selected || e.to === selected);
         return (
-          <g key={e.key} data-edge={`${from}-${to}`} data-kind={e.kind} opacity={lit && !(lit.has(e.from) && lit.has(e.to)) ? 0.15 : 0.8}>
-            <path d={p.d} fill="none" stroke={color} strokeWidth={active ? 2.5 : 1.6} strokeDasharray={e.kind === 'related' ? '6 5' : undefined} markerEnd={block ? 'url(#arrow)' : undefined} />
+          <g key={e.key} data-edge={`${v.from}-${v.to}`} data-kind={e.kind} opacity={lit && !(lit.has(e.from) && lit.has(e.to)) ? 0.15 : 0.8}>
+            <path d={v.d} fill="none" stroke={v.color} strokeWidth={active ? 2.5 : 1.6} strokeDasharray={v.dash} markerEnd={v.arrow ? 'url(#arrow)' : undefined} />
             {active && e.kind === 'related' && (
-              <text x={p.mx} y={p.my - 6} textAnchor="middle" fontSize="12" fontWeight="600" fill={color} stroke="var(--c-bg)" strokeWidth="4" paintOrder="stroke">
-                {relationLabel(block ? 'blocks' : e.type)}
+              <text x={v.mx} y={v.my - 6} textAnchor="middle" fontSize="12" fontWeight="600" fill={v.color} stroke="var(--c-bg)" strokeWidth="4" paintOrder="stroke">
+                {relationLabel(v.arrow ? 'blocks' : e.type)}
               </text>
             )}
           </g>

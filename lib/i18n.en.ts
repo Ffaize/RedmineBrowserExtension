@@ -645,4 +645,8 @@ export const EN: Record<string, string> = {
   'Відкритих блокерів у твоїх задач немає': 'Your issues have no open blockers',
   'Взяти на себе #{0}': 'Assign #{0} to me',
   'Залогувати час у #{0}': 'Log time on #{0}',
+  'Не вдалося зробити PNG': 'Could not create the PNG',
+  'Картинку скопійовано — встав у чат': 'Image copied — paste it into the chat',
+  'Скопіювати PNG': 'Copy PNG',
+  'Завантажити PNG': 'Download PNG',
 };

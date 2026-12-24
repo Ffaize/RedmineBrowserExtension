@@ -1,5 +1,5 @@
 /** Камера графа і лінії між вузлами (чисті функції). */
-import { NODE_H, NODE_W, type GraphNode } from '../../lib/issueGraph';
+import { NODE_H, NODE_W, type GraphEdge, type GraphNode } from '../../lib/issueGraph';
 
 /** Зсув у пікселях екрана і масштаб. */
 export interface View { x: number; y: number; k: number }
@@ -21,6 +21,24 @@ export function fitView(win: Size, graph: Size, minZoom = MIN_ZOOM): View {
 export function zoomAt(v: View, x: number, y: number, factor: number): View {
   const k = clamp(v.k * factor, MIN_ZOOM, MAX_ZOOM);
   return { k, x: x - ((x - v.x) * k) / v.k, y: y - ((y - v.y) * k) / v.k };
+}
+
+/** Як малювати лінію — однаково на екрані й у PNG. */
+export function edgeView(e: GraphEdge, nodes: Map<number, GraphNode>): {
+  from: number; to: number; d: string; mx: number; my: number; color: string; dash?: string; arrow: boolean;
+} {
+  // «A заблокована B» малюємо як «B блокує A» — стрілка завжди до заблокованої
+  const [from, to] = e.type === 'blocked' ? [e.to, e.from] : [e.from, e.to];
+  const a = nodes.get(from) as GraphNode; // graphEdges лишає лише наявні вузли
+  const b = nodes.get(to) as GraphNode;
+  const arrow = e.type === 'blocks' || e.type === 'blocked';
+  return {
+    from, to, arrow,
+    // Без стрілки напрямок не важливий — ведемо зліва направо, щоб не петляти
+    ...(!arrow && b.x < a.x ? edgePath(b, a) : edgePath(a, b)),
+    color: e.kind === 'child' ? 'var(--c-muted)' : arrow ? 'var(--c-red)' : 'var(--c-accent)',
+    dash: e.kind === 'related' ? '6 5' : undefined,
+  };
 }
 
 /** Лінія між вузлами: у сусідню колонку — зліва направо, інакше — дугою праворуч. */
