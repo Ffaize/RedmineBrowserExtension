@@ -8,6 +8,7 @@ import { matchIssueBySubject } from './quickTasks';
 import { splitHours } from './rules';
 import { ruleVersions, versionsFromRedmine, type VersionDef } from './sprints';
 import { GitLabClient, isGitLabConfigured, workedIssueIds } from './gitlab';
+import { epicProgress, type EpicProgress } from './issueGraph';
 import { mrsForIssue, summarize, type MrComments } from './mrComments';
 import { errorMessage } from './redmine';
 import { buildUpdate, hasManualMr, needsMr, PartialError, takeAction, unappliedChanges, viaStatus, type ResolveContext, type TaskAction, type UpdatePlan } from './taskActions';
@@ -231,6 +232,34 @@ const ID_CHUNK = 100;
 /** Запобіжник від безкінечного спуску чи підйому деревом. */
 const MAX_DEPTH = 8;
 
+/** Задачі за номерами або за батьками, пачками по 100 номерів, з усіма сторінками. */
+async function issuesBy(client: RedmineClient, field: 'ids' | 'parentIds', ids: number[]): Promise<Issue[]> {
+  const chunks: number[][] = [];
+  for (let i = 0; i < ids.length; i += ID_CHUNK) chunks.push(ids.slice(i, i + ID_CHUNK));
+  return (await Promise.all(chunks.map((c) => client.allIssues({ [field]: c, relations: true })))).flat();
+}
+
+/** Похідні дані графа (прогрес епіків тощо) — «Оновити» скидає їх разом. */
+export const clearGraphCache = (): Promise<void> => cacheClear('tasks:graph:');
+
+/** Скільки нащадків епіка (усіх рівнів, чиї б не були) закрито. Епіка без дочірніх у відповіді немає. */
+export async function getEpicProgress(s: Settings, epicIds: number[]): Promise<Record<number, EpicProgress>> {
+  if (epicIds.length === 0) return {};
+  const client = await getClient(s);
+  const ids = [...epicIds].sort((a, b) => a - b);
+  return cached(`tasks:graph:progress:${ids.join(',')}`, s.data.cacheMinutes * 60_000, false, async () => {
+    const closed = new Set((await getStatuses(s)).filter((x) => x.is_closed).map((x) => x.id));
+    const found = new Map<number, Issue>();
+    let level = ids;
+    for (let d = 0; d < MAX_DEPTH && level.length > 0; d++) {
+      const fresh = (await issuesBy(client, 'parentIds', level)).filter((i) => !found.has(i.id));
+      for (const i of fresh) found.set(i.id, i);
+      level = fresh.map((i) => i.id);
+    }
+    return epicProgress(ids, [...found.values()], closed);
+  });
+}
+
 /**
  * Оточення задач: вони самі, всі їхні батьки, всі дочірні й прямо пов'язані (будь-який статус).
  * Кожен рівень — один запит на 100 задач. Чого Redmine не показує (немає прав) — того просто немає в списку.
@@ -243,10 +272,7 @@ export async function getIssueNet(s: Settings, issueIds: number[], force: Force 
   return cached(`tasks:net:${seeds.join(',')}`, s.data.cacheMinutes * 60_000, force, async () => {
     const found = new Map<number, Issue>();
     const fetchBy = async (field: 'ids' | 'parentIds', ids: number[]): Promise<Issue[]> => {
-      const chunks: number[][] = [];
-      for (let i = 0; i < ids.length; i += ID_CHUNK) chunks.push(ids.slice(i, i + ID_CHUNK));
-      const fresh = (await Promise.all(chunks.map((c) => client.allIssues({ [field]: c, relations: true }))))
-        .flat().filter((i) => !found.has(i.id));
+      const fresh = (await issuesBy(client, field, ids)).filter((i) => !found.has(i.id));
       for (const i of fresh) found.set(i.id, i);
       return fresh;
     };

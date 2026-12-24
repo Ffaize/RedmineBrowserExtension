@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { edgePath, fitView, zoomAt } from '../entrypoints/graph/view';
-import { getIssueNet } from '../lib/data';
-import { buildTrees, graphEdges, layoutGraph, NODE_H, NODE_W, relatedOf, relationLabel, trackerKind, type TaskNode } from '../lib/issueGraph';
+import { getEpicProgress, getIssueNet } from '../lib/data';
+import { buildTrees, epicProgress, graphEdges, layoutGraph, NODE_H, NODE_W, relatedOf, relationLabel, trackerKind, type TaskNode } from '../lib/issueGraph';
 import type { Issue, IssueRelation } from '../types/redmine';
 import { STATUSES, myIssue, tasksServer } from './fakeTasks';
 import { fakeFetch } from './fakeRedmine';
@@ -98,6 +98,26 @@ describe('граф', () => {
     const n = (x: number) => ({ issue: mk(1), x, y: 0 });
     expect(edgePath(n(0), n(400)).d).toBe(`M${NODE_W} 38 C320 38 320 38 400 38`);
     expect(edgePath(n(0), n(0)).d).toBe(`M${NODE_W} 38 C${NODE_W + 48} 38 ${NODE_W + 48} 38 ${NODE_W} 38`);
+  });
+});
+
+describe('прогрес епіка', () => {
+  it('усі рівні; без дітей — немає; епік в епіку й цикл — без подвійного рахунку', () => {
+    const list = [child(2, 1), child(3, 2, { status: { id: 6, name: 'Closed' } }), child(5, 3), mk(8)];
+    expect(epicProgress([1, 2, 9], list, new Set([6]))).toEqual({ 1: { closed: 1, total: 3 }, 2: { closed: 1, total: 2 } });
+    expect(epicProgress([1], [child(2, 1), child(3, 4), child(4, 3)], new Set([6]))).toEqual({ 1: { closed: 0, total: 1 } });
+    expect(epicProgress([3], [child(3, 4), child(4, 3)], new Set([6]))[3]?.closed).toBe(0); // не зависає
+  });
+});
+
+describe('getEpicProgress', () => {
+  it('кілька епіків одним спуском, закриті теж; порожньо — без запитів', async () => {
+    const f = fakeFetch(tasksServer({ issues: [mk(1), mk(2), child(3, 1), mk(4, { parent: { id: 3 } }, 6), child(5, 2)] }).routes);
+    vi.stubGlobal('fetch', f.fn);
+    expect(await getEpicProgress(S, [])).toEqual({});
+    expect(f.calls).toHaveLength(0);
+    expect(await getEpicProgress(S, [2, 1])).toEqual({ 1: { closed: 1, total: 2 }, 2: { closed: 0, total: 1 } });
+    expect(f.calls.map((c) => c.url.searchParams.get('parent_id')).filter(Boolean)).toEqual(['1,2', '3,5', '4']);
   });
 });
 

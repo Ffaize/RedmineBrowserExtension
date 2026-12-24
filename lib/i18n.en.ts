@@ -638,4 +638,5 @@ export const EN: Record<string, string> = {
   'Фільтри': 'Filters',
   'Скинути': 'Reset',
   'Зміни або скинь фільтри.': 'Change or reset the filters.',
+  'закрито {0} з {1}': '{0} of {1} closed',
 };

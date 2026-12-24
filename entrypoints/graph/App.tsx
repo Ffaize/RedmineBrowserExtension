@@ -8,8 +8,8 @@ import { StatusBadge } from '../../components/StatusBadge';
 import { useToast } from '../../components/Toast';
 import { TRACKER_STYLE, TrackerBadge } from '../../components/TrackerBadge';
 import { Button, IconButton, Spinner, Switch, cx } from '../../components/ui';
-import { getIssueNet, getMe, getMyTasks, getStatuses } from '../../lib/data';
-import { layoutGraph, NODE_H, NODE_W, relationLabel, trackerKind, type GraphEdge, type GraphNode } from '../../lib/issueGraph';
+import { clearGraphCache, getEpicProgress, getIssueNet, getMe, getMyTasks, getStatuses } from '../../lib/data';
+import { layoutGraph, NODE_H, NODE_W, relationLabel, trackerKind, type EpicProgress, type GraphEdge, type GraphNode } from '../../lib/issueGraph';
 import { errorMessage } from '../../lib/redmine';
 import { isConfigured, type Settings } from '../../lib/settings';
 import { splitByAssignee } from '../../lib/taskActions';
@@ -40,6 +40,7 @@ function GraphScreen({ s }: { s: Settings }): ReactElement {
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState<number | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
+  const [progress, setProgress] = useState<Record<number, EpicProgress>>({});
   const [query, setQuery] = useState('');
   const [view, setView] = useState<View>({ x: 0, y: 0, k: 1 });
   const canvas = useRef<HTMLDivElement>(null);
@@ -55,6 +56,7 @@ function GraphScreen({ s }: { s: Settings }): ReactElement {
   const load = useCallback(async (force: boolean) => {
     setLoading(true);
     try {
+      if (force) await clearGraphCache();
       const [list, me, statuses]: [Issue[], { id: number }, IssueStatus[]] = await Promise.all([getMyTasks(s, force), getMe(s), getStatuses(s)]);
       const mine = splitByAssignee(list, me.id).mine.map((i) => i.id);
       const all = byId(await getIssueNet(s, mine, force));
@@ -73,6 +75,15 @@ function GraphScreen({ s }: { s: Settings }): ReactElement {
   }, [s]);
 
   useEffect(() => { void load(false); }, [load]);
+
+  // На графі лише гілки моїх задач, тож нащадків епіка рахуємо окремо; збій — просто без прогресу
+  useEffect(() => {
+    if (!issues) return undefined;
+    let stale = false;
+    const epics = [...issues.values()].filter((i) => trackerKind(i.tracker.name) === 'epic').map((i) => i.id);
+    getEpicProgress(s, epics).catch(() => ({})).then((p) => { if (!stale) setProgress(p); });
+    return () => { stale = true; };
+  }, [s, issues]);
 
   // React вішає wheel пасивно — preventDefault працює лише з власним слухачем
   useEffect(() => {
@@ -186,7 +197,7 @@ function GraphScreen({ s }: { s: Settings }): ReactElement {
             {layout.nodes.map((n) => (
               <NodeCard
                 key={n.issue.id} node={n} own={own.has(n.issue.id)} closed={closed.has(n.issue.status.id)} busy={busy === n.issue.id}
-                selected={selected === n.issue.id} dim={lit !== null && !lit.has(n.issue.id)}
+                progress={progress[n.issue.id]} selected={selected === n.issue.id} dim={lit !== null && !lit.has(n.issue.id)}
                 onSelect={() => void select(n)} onOpen={() => void browser.tabs.create({ url: `${s.url}/issues/${n.issue.id}` })}
               />
             ))}
@@ -263,8 +274,8 @@ function Edges({ edges, nodes, lit, selected, w, h }: {
   );
 }
 
-function NodeCard({ node, own, closed, busy, selected, dim, onSelect, onOpen }: {
-  node: GraphNode; own: boolean; closed: boolean; busy: boolean; selected: boolean; dim: boolean; onSelect: () => void; onOpen: () => void;
+function NodeCard({ node, own, closed, busy, progress, selected, dim, onSelect, onOpen }: {
+  node: GraphNode; own: boolean; closed: boolean; busy: boolean; progress?: EpicProgress; selected: boolean; dim: boolean; onSelect: () => void; onOpen: () => void;
 }): ReactElement {
   const { issue } = node;
   const kind = trackerKind(issue.tracker.name);
@@ -281,7 +292,15 @@ function NodeCard({ node, own, closed, busy, selected, dim, onSelect, onOpen }: 
           <span className="font-mono text-[11px] text-muted">{`#${issue.id}`}</span>
           <StatusBadge name={issue.status.name} className="min-w-0 max-w-[84px] shrink!" />
         </span>
-        <span className={cx('mt-1 line-clamp-2 text-[12px] leading-snug', own && 'font-semibold', closed && 'line-through')}>{issue.subject}</span>
+        <span className={cx('mt-1 text-[12px] leading-snug', progress ? 'line-clamp-1' : 'line-clamp-2', own && 'font-semibold', closed && 'line-through')}>{issue.subject}</span>
+        {progress && (
+          <span className="mt-1 flex items-center gap-2 text-[11px] text-muted">
+            <span className="h-1.5 grow overflow-hidden rounded-full bg-track">
+              <span className="block h-full rounded-full bg-good" style={{ width: `${(progress.closed / progress.total) * 100}%` }} />
+            </span>
+            {tr('закрито {0} з {1}', progress.closed, progress.total)}
+          </span>
+        )}
       </button>
       <span className="absolute top-1.5 right-1.5 flex h-5 w-5 items-center justify-center text-muted">
         {busy ? <Spinner size={12} /> : (

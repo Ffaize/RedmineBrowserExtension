@@ -59,6 +59,25 @@ describe('граф задач', () => {
     expect(document.querySelectorAll('[marker-end]')).toHaveLength(1);
   });
 
+  it('прогрес епіка рахує й тих нащадків, яких на графі немає; «Оновити» перераховує', async () => {
+    const extra = [7, 8].map((id): Issue => ({ ...myIssue(id, `Чужа гілка ${id}`, id === 7 ? 6 : 1, undefined, undefined, OTHER), parent: { id: 1 } }));
+    const { user, srv } = await open([...make(), ...extra]);
+    expect(await within(await screen.findByText('Епік').then(() => node('Епік'))).findByText('закрито 2 з 4')).toBeTruthy();
+    expect(screen.queryByText('Чужа гілка 7')).toBeNull();
+    (srv.issues.find((i) => i.id === 8) as Issue).status = { id: 6, name: 'Closed' };
+    await user.click(screen.getByRole('button', { name: 'Оновити' }));
+    expect(await within(node('Епік')).findByText('закрито 3 з 4')).toBeTruthy();
+  });
+
+  it('прогрес не завантажився — картка без нього', async () => {
+    const base = tasksServer({ issues: make() }).routes['GET /issues.json'] as Handler;
+    let failed = 0;
+    await open(make(), { 'GET /issues.json': (c) => (c.url.searchParams.get('parent_id') === '1' ? (failed++, new Response('', { status: 500 })) : base(c)) });
+    await screen.findByText('Епік');
+    await waitFor(() => expect(failed).toBe(1));
+    expect(screen.queryByText(/закрито/)).toBeNull();
+  });
+
   it('клік: дотягує сусідів, підсвічує зв’язки з підписами; повторний — знімає', async () => {
     const { user } = await open();
     await screen.findByText('Моя');

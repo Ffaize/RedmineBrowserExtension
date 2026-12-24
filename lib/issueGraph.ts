@@ -121,6 +121,30 @@ export function buildTrees(list: Issue[], net: Map<number, Issue>, statuses: Iss
 const hasOwn = (n: TaskNode): boolean => n.own || n.children.length > 0;
 const countOwn = (n: TaskNode): number => (n.own ? 1 : 0) + n.children.reduce((sum, c) => sum + countOwn(c), 0);
 
+// ── Прогрес епіка ───────────────────────────────────────────
+
+export interface EpicProgress { closed: number; total: number }
+
+/** Закриті й усі нащадки кожного епіка; epic без нащадків — пропускаємо. */
+export function epicProgress(epicIds: number[], issues: Issue[], closedStatuses: Set<number>): Record<number, EpicProgress> {
+  const kids = new Map<number, Issue[]>();
+  for (const i of issues) if (i.parent) kids.set(i.parent.id, [...(kids.get(i.parent.id) ?? []), i]);
+  const out: Record<number, EpicProgress> = {};
+  for (const id of epicIds) {
+    const below = new Map<number, Issue>();
+    const queue = [id];
+    for (let next = queue.pop(); next !== undefined; next = queue.pop()) {
+      for (const k of kids.get(next) ?? []) {
+        if (below.has(k.id)) continue;
+        below.set(k.id, k);
+        queue.push(k.id);
+      }
+    }
+    if (below.size) out[id] = { closed: [...below.values()].filter((i) => closedStatuses.has(i.status.id)).length, total: below.size };
+  }
+  return out;
+}
+
 // ── Граф ────────────────────────────────────────────────────
 
 export const NODE_W = 240;
