@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactElement } from 're
 import { browser } from 'wxt/browser';
 import type { IdName, Issue, IssueStatus } from '../../types/redmine';
 import { ACTION_ICON } from '../../components/actionIcons';
-import { Alert, Chat, Check, ChevronDown, Graph, LinkIcon, Search } from '../../components/icons';
+import { Alert, Chat, Check, ChevronDown, Clock, Graph, LinkIcon, Search } from '../../components/icons';
 import { CenterState, EmptyState, SkeletonRows } from '../../components/States';
 import { usePinned, usePinnedIssues } from '../../components/hooks';
 import { PinButton } from '../../components/PinButton';
@@ -16,10 +16,12 @@ import {
 import { buildTrees, relatedOf, relationLabel, type RelatedIssue, type TaskNode, type TreeGroup } from '../../lib/issueGraph';
 import { isReviewStatus, newCount, type MrComments, type MrSeen } from '../../lib/mrComments';
 import { cacheClear, loadMrSeen, markMrSeen } from '../../lib/storage';
+import { todayISO } from '../../lib/dates';
+import { daysWord } from '../../lib/format';
 import { errorMessage } from '../../lib/redmine';
 import {
   actionInputs, blockedReason, ChooseUserError, describeValue, fieldLabel, inputDefault, isActionAvailable, keepsValue,
-  mrAnswerKey, MrNotFoundError, needsForm, PartialError, pendingInputs, planSummary, splitByAssignee, takeAction, whoAnswerKey, type ActionInput, type TaskAction,
+  mrAnswerKey, MrNotFoundError, needsForm, PartialError, pendingInputs, planSummary, splitByAssignee, staleDays, takeAction, whoAnswerKey, type ActionInput, type TaskAction,
 } from '../../lib/taskActions';
 import { PopupHeader } from './Header';
 import { TeamSection } from './parts';
@@ -193,7 +195,8 @@ export default function Tasks({ ctx }: { ctx: PopupCtx }): ReactElement {
   };
 
   const actions = s.tasks.actions.filter((a) => a.enabled);
-  const canTake = (i: Issue): boolean => i.assigned_to?.id !== meId && !statuses.find((x) => x.id === i.status.id)?.is_closed;
+  const isClosed = (i: Issue): boolean => statuses.find((x) => x.id === i.status.id)?.is_closed === true;
+  const canTake = (i: Issue): boolean => i.assigned_to?.id !== meId && !isClosed(i);
   const total = issues?.length ?? 0;
   const mineTotal = split.mine.length;
   const teamTotal = teamGroups.reduce((n, g) => n + g.count, 0);
@@ -236,6 +239,7 @@ export default function Tasks({ ctx }: { ctx: PopupCtx }): ReactElement {
             key={issue.id}
             issue={issue}
             place={place}
+            stale={issue.assigned_to?.id === meId && !isClosed(issue) ? staleDays(issue, todayISO()) : null}
             related={place.own ? relatedOf({ ...net.get(issue.id), ...issue }, net) : []}
             urlOf={(id) => `${s.url}/issues/${id}`}
             actions={[...(canTake(issue) ? [take] : []), ...(withActions ? actions.filter((a) => isActionAvailable(a, issue.status.name)) : [])]
@@ -324,9 +328,9 @@ const FLAT: RowPlace = { depth: 0, own: true, otherProject: false };
 const CHIP = 'press inline-flex items-center gap-1 rounded-full bg-chip px-2 py-px text-[11px] font-semibold leading-[18px] text-muted hover:text-fg cursor-pointer';
 
 function TaskRow({
-  issue, place, related, urlOf, actions, busy, mrs, seen, onOpenMr, form, tpl, onFindMr, onAction, onCancel, onApply, pinned, onPin,
+  issue, place, stale, related, urlOf, actions, busy, mrs, seen, onOpenMr, form, tpl, onFindMr, onAction, onCancel, onApply, pinned, onPin,
 }: {
-  issue: Issue; place: RowPlace; related: RelatedIssue[]; urlOf: (id: number) => string; actions: { action: TaskAction; blocked: string | null }[]; busy: string | null; form: OpenForm | null;
+  issue: Issue; place: RowPlace; stale: number | null; related: RelatedIssue[]; urlOf: (id: number) => string; actions: { action: TaskAction; blocked: string | null }[]; busy: string | null; form: OpenForm | null;
   mrs: MrComments[]; seen: MrSeen; onOpenMr: (url: string) => void;
   tpl: { sprint: number; version?: string } | null; onFindMr: () => Promise<string[]>;
   onAction: (a: TaskAction, blocked: string | null) => void; onCancel: () => void; onApply: (a: TaskAction, answers: Record<string, string>) => void;
@@ -352,6 +356,12 @@ function TaskRow({
               <TrackerBadge name={issue.tracker.name} />
               <span className="font-mono text-[12px] text-muted group-hover:text-accent">#{issue.id}</span>
               <StatusBadge name={issue.status.name} />
+              {stale !== null && (
+                <span title={tr('Без змін у Redmine {0} {1}', stale, daysWord(stale))}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-full bg-warn-bg px-1.5 py-px text-[11px] font-semibold leading-[18px] text-warn">
+                  <Clock size={11} />{tr('{0} дн.', stale)}
+                </span>
+              )}
               {place.otherProject && <span className="max-w-[140px] truncate text-[11px] text-muted">{issue.project.name}</span>}
             </span>
             <span className="mt-0.5 line-clamp-2 block text-[13px] leading-snug [overflow-wrap:anywhere] group-hover:text-accent">{issue.subject}</span>

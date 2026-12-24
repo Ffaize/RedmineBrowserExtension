@@ -13,6 +13,7 @@
  */
 import type { CustomFieldValue, IdName, Issue, IssueStatus, IssueUpdate } from '../types/redmine';
 import { renderSubject, type SubjectContext } from './quickTasks';
+import { diffDays, todayISO, type ISODate } from './dates';
 import { tr } from './i18n';
 
 export type StdField = 'status' | 'assignee' | 'doneRatio' | 'fixedVersion' | 'priority' | 'notes';
@@ -314,6 +315,15 @@ export function describeAction(a: TaskAction): string {
 export interface ProjectGroup {
   project: IdName;
   issues: Issue[];
+}
+
+/** Скільки днів без жодної зміни в Redmine — уже «залежана». */
+export const STALE_DAYS = 7;
+
+/** Днів без руху; null — ще не залежана. */
+export function staleDays(issue: Issue, today: ISODate): number | null {
+  const days = diffDays(todayISO(new Date(issue.updated_on)), today);
+  return days >= STALE_DAYS ? days : null;
 }
 
 /** Групи за проєктом (за назвою), усередині — за порядком статусів Redmine, потім новіші зверху. */

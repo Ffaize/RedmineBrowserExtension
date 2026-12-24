@@ -51,7 +51,7 @@ export function createRedmine(userName: { first: string; last: string }) {
     dev('Order history page loads slowly for big accounts', P_SHOP, 'Code Review', me, 'Bug', 0),
     dev('Push notifications for order status', P_MOBILE, 'In Progress', me, 'Feature', 1),
     dev('Export invoices to PDF', P_SHOP, 'New', me, 'Feature', 2),
-    dev('Login form: show password toggle', P_MOBILE, 'Ready for testing', me, 'Feature', 4),
+    dev('Login form: show password toggle', P_MOBILE, 'Ready for testing', me, 'Feature', 9),
     dev('Payment webhook retries are not idempotent', P_SHOP, 'New', TEAM, 'Bug', 0),
     dev('Search: typo-tolerant product lookup', P_SHOP, 'New', TEAM, 'Feature', 2),
     dev('Upgrade API gateway to the new SDK', P_INTERNAL, 'New', TEAM, 'Feature', 5),

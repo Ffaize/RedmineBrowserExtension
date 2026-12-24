@@ -8,7 +8,7 @@ import { togglePinned } from '../lib/storage';
 import { fakeBrowser } from './fakeBrowser';
 import type { Handler } from './fakeRedmine';
 import { TEAM, myIssue, tasksServer } from './fakeTasks';
-import { CONFIGURED, renderWithToast, withServer } from './dom';
+import { CONFIGURED, freezeNow, renderWithToast, withServer } from './dom';
 import { makeCtx } from './popupCtx';
 
 const OTHER = { id: 7, name: 'Vlad Gorshkov' };
@@ -95,6 +95,17 @@ describe('таски — дерево, трекер, related', () => {
     const { user } = await open();
     await user.click(screen.getByRole('button', { name: 'Граф' }));
     expect(fakeBrowser.tabs.create).toHaveBeenCalledWith({ url: 'chrome-extension://test/graph.html' });
+  });
+});
+
+describe('таски — залежані', () => {
+  it.each([[7, 0, '6'], [8, 1, '7'], [13, 1, '12']])('%i грудня: чипів %i (без змін %s дн.)', async (day, chips, days) => {
+    freezeNow(new Date(2026, 11, day, 11, 0)); // задачі змінені 1 грудня
+    await open();
+    await screen.findByText('Епік');
+    // Чужі задачі не позначаємо, хоч вони такі ж старі
+    expect(screen.queryAllByTitle(/Без змін у Redmine/)).toHaveLength(chips);
+    if (chips) expect(within(row('Моя')).getByText(`${days} дн.`)).toBeTruthy();
   });
 });
 
