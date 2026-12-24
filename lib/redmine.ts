@@ -74,6 +74,10 @@ export type FetchFn = (input: string, init?: RequestInit) => Promise<Response>;
 
 export interface IssueQuery {
   ids?: number[];
+  /** Прямі дочірні цих задач */
+  parentIds?: number[];
+  /** Додати зв'язки (include=relations) */
+  relations?: boolean;
   subjectContains?: string;
   trackerId?: number;
   projectId?: string;
@@ -202,19 +206,35 @@ export class RedmineClient {
   }
 
   async issues(query: IssueQuery): Promise<Issue[]> {
+    return (await this.issuesPage(query, 0)).issues;
+  }
+
+  /** Те саме, але всі сторінки. */
+  async allIssues(query: IssueQuery): Promise<Issue[]> {
+    const out: Issue[] = [];
+    for (;;) {
+      const r = await this.issuesPage({ ...query, limit: PAGE }, out.length);
+      out.push(...r.issues);
+      if (r.issues.length === 0 || out.length >= r.total_count) return out;
+    }
+  }
+
+  private issuesPage(query: IssueQuery, offset: number): Promise<IssuesResponse> {
     const q = new URLSearchParams();
     q.set('limit', String(Math.min(query.limit ?? 25, PAGE)));
     q.set('sort', 'updated_on:desc');
     if (query.anyStatus !== false) q.set('status_id', '*');
+    if (offset > 0) q.set('offset', String(offset));
     if (query.ids?.length) q.set('issue_id', query.ids.join(','));
+    if (query.parentIds?.length) q.set('parent_id', query.parentIds.join(','));
+    if (query.relations) q.set('include', 'relations');
     if (query.subjectContains) q.set('subject', `~${query.subjectContains}`);
     if (query.trackerId) q.set('tracker_id', String(query.trackerId));
     if (query.projectId) q.set('project_id', query.projectId);
     if (query.assignedToMe) q.set('assigned_to_id', 'me');
     if (query.authorMe) q.set('author_id', 'me');
     if (query.updatedFrom) q.set('updated_on', `>=${query.updatedFrom}`);
-    const r = await this.request<IssuesResponse>('GET', `/issues.json?${q}`);
-    return r.issues;
+    return this.request<IssuesResponse>('GET', `/issues.json?${q}`);
   }
 
   /** Усі відкриті задачі, призначені на мене, з пагінацією. */

@@ -1,0 +1,135 @@
+// @vitest-environment jsdom
+import { describe, expect, it } from 'vitest';
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import Tasks from '../entrypoints/popup/Tasks';
+import type { Issue, IssueRelation } from '../types/redmine';
+import { togglePinned } from '../lib/storage';
+import { fakeBrowser } from './fakeBrowser';
+import type { Handler } from './fakeRedmine';
+import { TEAM, myIssue, tasksServer } from './fakeTasks';
+import { CONFIGURED, renderWithToast, withServer } from './dom';
+import { makeCtx } from './popupCtx';
+
+const OTHER = { id: 7, name: 'Vlad Gorshkov' };
+const TRACKER = { epic: { id: 3, name: 'Epic' }, story: { id: 4, name: 'User Story' } };
+const relation = (id: number, from: number, type: string, to: number): IssueRelation => ({ id, issue_id: from, issue_to_id: to, relation_type: type });
+
+const make = (): Issue[] => {
+  const blocks = relation(1, 200, 'blocks', 102);
+  return [
+    { ...myIssue(100, 'Епік', 3, [2, 'Dispatch'], undefined, OTHER), tracker: TRACKER.epic },
+    { ...myIssue(101, 'Сторі', 3, undefined, undefined, OTHER), tracker: TRACKER.story, parent: { id: 100 } },
+    { ...myIssue(102, 'Моя', 3), parent: { id: 101 }, relations: [blocks, relation(2, 102, 'relates', 999)] },
+    { ...myIssue(103, 'Чужа дочірня', 4, undefined, undefined, OTHER), parent: { id: 102 } },
+    { ...myIssue(104, 'Закрита дочірня', 6, undefined, undefined, OTHER), parent: { id: 102 } },
+    { ...myIssue(200, 'Блокер', 1, undefined, undefined, TEAM), relations: [blocks] },
+  ];
+};
+
+async function open(extra: Record<string, Handler> = {}, opts: { allowed?: Record<number, number[]> } = {}) {
+  const srv = tasksServer({ issues: make(), ...opts });
+  const f = await withServer(CONFIGURED, { ...srv.routes, ...extra });
+  renderWithToast(<Tasks ctx={makeCtx({ settings: CONFIGURED })} />);
+  await screen.findByText('Моя');
+  return { srv, f, user: userEvent.setup() };
+}
+const row = (text: string): HTMLElement => screen.getByText(text).closest('[data-depth]') as HTMLElement;
+const TAKE = { name: 'Взяти на себе' };
+
+describe('таски — дерево, трекер, related', () => {
+  it('моя задача під чужими батьками, з трекерами; чужі діти розкриваються', async () => {
+    const { user } = await open();
+    await screen.findByText('Епік');
+    expect(['Епік', 'Сторі', 'Моя'].map((t) => row(t).dataset.depth)).toEqual(['0', '1', '2']);
+    expect(within(row('Епік')).getByText('Epic')).toBeTruthy();
+    expect(within(row('Сторі')).getByText('User Story')).toBeTruthy();
+    expect(within(row('Сторі')).getByText('PortX')).toBeTruthy(); // інший проєкт, ніж у групи
+    expect(screen.queryByText('Чужа дочірня')).toBeNull();
+    const kids = within(row('Моя')).getByRole('button', { name: 'Дочірні: 2' });
+    await user.click(kids);
+    expect(row('Чужа дочірня').dataset.depth).toBe('3');
+    await user.click(kids);
+    expect(screen.queryByText('Чужа дочірня')).toBeNull();
+  });
+
+  it('related: чип розкриває список, клік відкриває задачу; невидима — без назви', async () => {
+    const { user } = await open();
+    await screen.findByText('Епік');
+    await user.click(within(row('Моя')).getByRole('button', { name: 'Пов’язані: 2' }));
+    const items = within(row('Моя')).getAllByRole('listitem').map((e) => e.textContent);
+    expect(items).toEqual(['заблокованаFeature#200Блокер', 'пов’язана з#999—']);
+    await user.click(within(row('Моя')).getByText('#200'));
+    expect(fakeBrowser.tabs.create).toHaveBeenCalledWith({ url: 'https://r.test/issues/200' });
+  });
+
+  it('зв’язки не завантажились — плаский список і підказка', async () => {
+    const base = tasksServer({ issues: make() }).routes['GET /issues.json'] as Handler;
+    await open({ 'GET /issues.json': (c) => (c.url.searchParams.has('include') ? new Response('', { status: 500 }) : base(c)) });
+    expect(await screen.findByText(/Дерево й зв’язки не завантажились/)).toBeTruthy();
+    expect(row('Моя').dataset.depth).toBe('0');
+  });
+
+  it('відповідь після закриття екрана нічого не ламає', async () => {
+    const base = tasksServer({ issues: make() }).routes['GET /issues.json'] as Handler;
+    for (const fail of [false, true]) {
+      let release = (): void => undefined;
+      const gate = new Promise<void>((r) => { release = r; });
+      const srv = tasksServer({ issues: make() });
+      await withServer({ ...CONFIGURED, url: `https://r${fail ? 2 : 1}.test` }, { ...srv.routes, 'GET /issues.json': async (c) => {
+        if (!c.url.searchParams.has('include')) return base(c);
+        await gate;
+        return fail ? new Response('', { status: 500 }) : base(c);
+      } });
+      await fakeBrowser.storage.local.remove(Object.keys(await fakeBrowser.storage.local.get(null)).filter((k) => k.startsWith('cache:')));
+      const ui = renderWithToast(<Tasks ctx={makeCtx({ settings: CONFIGURED })} />);
+      await screen.findByText('Моя');
+      ui.unmount();
+      release();
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    expect(screen.queryByText('Моя')).toBeNull();
+  });
+
+  it('«Граф» відкриває вкладку з графом', async () => {
+    const { user } = await open();
+    await user.click(screen.getByRole('button', { name: 'Граф' }));
+    expect(fakeBrowser.tabs.create).toHaveBeenCalledWith({ url: 'chrome-extension://test/graph.html' });
+  });
+});
+
+describe('таски — «Взяти на себе»', () => {
+  it('є лише на відкритих задачах не на мені', async () => {
+    const { user } = await open();
+    await screen.findByText('Епік');
+    await user.click(within(row('Моя')).getByRole('button', { name: 'Дочірні: 2' }));
+    const has = (t: string): boolean => within(row(t)).queryByRole('button', TAKE) !== null;
+    expect(['Епік', 'Сторі', 'Чужа дочірня', 'Моя', 'Закрита дочірня'].map(has)).toEqual([true, true, true, false, false]);
+  });
+
+  it('виконавець — я, статус — To Do; задача стає моєю', async () => {
+    const { user, srv } = await open();
+    await user.click(screen.getByRole('button', { name: /На команду/ }));
+    await user.click(within(row('Блокер')).getByRole('button', TAKE));
+    expect(await screen.findByText('#200 · Взяти на себе: Призначено → Іван Петренко, Статус → To Do')).toBeTruthy();
+    expect(srv.puts).toEqual([{ id: 200, body: { issue: { assigned_to_id: 5, status_id: 2 } } }]);
+    await waitFor(() => expect(within(row('Блокер')).queryByRole('button', TAKE)).toBeNull());
+    expect(screen.queryByRole('button', { name: /На команду/ })).toBeNull();
+  });
+
+  it('воркфлоу не пускає в To Do — нічого не записано, видно чому', async () => {
+    const { user, srv } = await open({}, { allowed: { 101: [4] } });
+    await user.click(within(await screen.findByText('Сторі').then(() => row('Сторі'))).getByRole('button', TAKE));
+    expect(await screen.findByText('Redmine не дозволяє перехід «In Progress» → «To Do»')).toBeTruthy();
+    expect(srv.puts).toEqual([]);
+  });
+
+  it('закріплена чужа теж має кнопку, після взяття вона зникає', async () => {
+    await togglePinned(200);
+    const { user } = await open();
+    const pinned = await screen.findByText('Закріплені');
+    const section = pinned.closest('section') as HTMLElement;
+    await user.click(within(section).getByRole('button', TAKE));
+    await waitFor(() => expect(within(section).queryByRole('button', TAKE)).toBeNull());
+  });
+});

@@ -2,22 +2,24 @@ import { useCallback, useEffect, useMemo, useState, type ReactElement } from 're
 import { browser } from 'wxt/browser';
 import type { IdName, Issue, IssueStatus } from '../../types/redmine';
 import { ACTION_ICON } from '../../components/actionIcons';
-import { Alert, Chat, Check, Search } from '../../components/icons';
+import { Alert, Chat, Check, ChevronDown, Graph, LinkIcon, Search } from '../../components/icons';
 import { CenterState, EmptyState, SkeletonRows } from '../../components/States';
 import { usePinned, usePinnedIssues } from '../../components/hooks';
 import { PinButton } from '../../components/PinButton';
 import { StatusBadge } from '../../components/StatusBadge';
+import { TrackerBadge } from '../../components/TrackerBadge';
 import { useToast } from '../../components/Toast';
 import { Button, Spinner, cx } from '../../components/ui';
 import {
-  OPEN_FRESH_MS, findMergeRequests, getAllowedStatuses, getFreshIssue, getMe, getMrComments, getMyTasks, getStatuses, runAction, type Force,
+  OPEN_FRESH_MS, findMergeRequests, getAllowedStatuses, getFreshIssue, getIssueNet, getMe, getMrComments, getMyTasks, getStatuses, runAction, type Force,
 } from '../../lib/data';
+import { buildTrees, relatedOf, relationLabel, type RelatedIssue, type TaskNode, type TreeGroup } from '../../lib/issueGraph';
 import { isReviewStatus, newCount, type MrComments, type MrSeen } from '../../lib/mrComments';
 import { cacheClear, loadMrSeen, markMrSeen } from '../../lib/storage';
 import { errorMessage } from '../../lib/redmine';
 import {
-  actionInputs, blockedReason, ChooseUserError, describeValue, fieldLabel, groupIssues, inputDefault, isActionAvailable, keepsValue,
-  mrAnswerKey, MrNotFoundError, needsForm, PartialError, pendingInputs, splitByAssignee, whoAnswerKey, type ActionInput, type ProjectGroup, type TaskAction,
+  actionInputs, blockedReason, ChooseUserError, describeValue, fieldLabel, inputDefault, isActionAvailable, keepsValue,
+  mrAnswerKey, MrNotFoundError, needsForm, PartialError, pendingInputs, splitByAssignee, takeAction, whoAnswerKey, type ActionInput, type TaskAction,
 } from '../../lib/taskActions';
 import { PopupHeader } from './Header';
 import { TeamSection } from './parts';
@@ -31,6 +33,10 @@ interface OpenForm {
   mrManual?: boolean;
   choose?: { change: number; users: IdName[] };
 }
+
+/** Глибше цього рівня відступ у дереві не росте — popup вузький. */
+const MAX_INDENT = 4;
+const INDENT = 14;
 
 export default function Tasks({ ctx }: { ctx: PopupCtx }): ReactElement {
   const s = ctx.settings;
@@ -46,6 +52,10 @@ export default function Tasks({ ctx }: { ctx: PopupCtx }): ReactElement {
   const [comments, setComments] = useState<Record<number, MrComments[]>>({});
   const [seen, setSeen] = useState<MrSeen>({});
   const [allowed, setAllowed] = useState<Record<number, IssueStatus[] | null>>({});
+
+  const [net, setNet] = useState<Map<number, Issue>>(new Map());
+  const [netFailed, setNetFailed] = useState(false);
+  const [openKids, setOpenKids] = useState<Set<number>>(new Set());
 
   const load = useCallback(async (force: Force) => {
     setLoading(true);
@@ -87,6 +97,23 @@ export default function Tasks({ ctx }: { ctx: PopupCtx }): ReactElement {
   const split = useMemo(() => splitByAssignee(issues ?? [], meId as number /* issues є ⇒ meId теж */), [issues, meId]);
   const { pinned, toggle: togglePin } = usePinned();
   const pinnedAll = usePinnedIssues(s, pinned);
+
+  // Батьки, діти й related — окремим запитом: без нього список лишається пласким, але робочим
+  const netIds = useMemo(() => [...new Set([...(issues ?? []), ...pinnedAll].map((i) => i.id))].sort((a, b) => a - b).join(','), [issues, pinnedAll]);
+  useEffect(() => {
+    if (!netIds) return;
+    let stale = false;
+    getIssueNet(s, netIds.split(',').map(Number)).then(
+      (list) => {
+        if (stale) return;
+        setNet(new Map(list.map((i) => [i.id, i])));
+        setNetFailed(false);
+      },
+      () => { if (!stale) setNetFailed(true); },
+    );
+    return () => { stale = true; };
+  }, [s, netIds, issues]);
+
   const { groups, teamGroups, pinnedList } = useMemo(() => {
     const q = query.trim().replace(/^#/, '').toLowerCase();
     const match = (i: Issue): boolean => !q || String(i.id).includes(q) || i.subject.toLowerCase().includes(q) || i.project.name.toLowerCase().includes(q);
@@ -94,11 +121,12 @@ export default function Tasks({ ctx }: { ctx: PopupCtx }): ReactElement {
     const isPinned = new Set(pinnedAll.map((i) => i.id));
     const rest = (list: Issue[]): Issue[] => list.filter((i) => match(i) && !isPinned.has(i.id));
     return {
-      groups: groupIssues(rest(split.mine), statuses),
-      teamGroups: groupIssues(rest(split.team), statuses),
-      pinnedList: pinnedAll.filter(match),
+      groups: buildTrees(rest(split.mine), net, statuses),
+      teamGroups: buildTrees(rest(split.team), net, statuses),
+      // net скидається після екшенів, а кеш закріплених — ні: беремо свіжіше
+      pinnedList: pinnedAll.map((i) => net.get(i.id) ?? i).filter(match),
     };
-  }, [split, statuses, query, pinnedAll]);
+  }, [split, statuses, query, pinnedAll, net]);
   const pinnedSet = new Set(pinned);
 
   // Куди воркфлоу дозволяє перевести мої й закріплені таски — щоб наперед засірити недоступні екшени
@@ -159,29 +187,54 @@ export default function Tasks({ ctx }: { ctx: PopupCtx }): ReactElement {
   };
 
   const actions = s.tasks.actions.filter((a) => a.enabled);
+  const take = takeAction();
+  const canTake = (i: Issue): boolean => i.assigned_to?.id !== meId && !statuses.find((x) => x.id === i.status.id)?.is_closed;
   const total = issues?.length ?? 0;
   const mineTotal = split.mine.length;
-  const teamTotal = teamGroups.reduce((n, g) => n + g.issues.length, 0);
+  const teamTotal = teamGroups.reduce((n, g) => n + g.count, 0);
 
-  const renderGroups = (list: ProjectGroup[], withActions: boolean): ReactElement[] => list.map((g, gi) => (
+  const toggleKids = (id: number): void => setOpenKids((prev) => {
+    const next = new Set(prev);
+    if (!next.delete(id)) next.add(id);
+    return next;
+  });
+
+  /** Рядок задачі й усе її піддерево; project — проєкт групи (інший — підписуємо). */
+  const renderNode = (node: TaskNode, withActions: boolean, project: number, depth = 0): ReactElement[] => {
+    const { issue, children, extra } = node;
+    // Моя, але не з цього списку (закріплена чи відсіяна пошуком) — теж моя
+    const own = node.own || issue.assigned_to?.id === meId;
+    const open = openKids.has(issue.id);
+    return [
+      renderRow(issue, withActions && own, {
+        depth, own, otherProject: issue.project.id !== project,
+        kids: extra.length ? { count: extra.length, open, onToggle: () => toggleKids(issue.id) } : undefined,
+      }),
+      ...[...children, ...(open ? extra : [])].flatMap((c) => renderNode(c, withActions, project, depth + 1)),
+    ];
+  };
+
+  const renderGroups = (list: TreeGroup[], withActions: boolean): ReactElement[] => list.map((g, gi) => (
     <section key={g.project.id} className="anim-rise flex flex-col gap-1.5" style={{ animationDelay: `${gi * 40}ms` }}>
       <div className="flex items-center gap-1.5 px-1 text-[12px] font-medium text-muted">
         <span className="truncate">{g.project.name}</span>
-        <span className="rounded-full bg-chip px-1.5 py-px text-[11px] font-semibold">{g.issues.length}</span>
+        <span className="rounded-full bg-chip px-1.5 py-px text-[11px] font-semibold">{g.count}</span>
       </div>
       <div className="overflow-hidden rounded-2xl bg-card">
-        {g.issues.map((issue) => renderRow(issue, withActions))}
+        {g.roots.flatMap((n) => renderNode(n, withActions, g.project.id))}
       </div>
     </section>
   ));
 
-  const renderRow = (issue: Issue, withActions: boolean): ReactElement => (
+  const renderRow = (issue: Issue, withActions: boolean, place: RowPlace = FLAT): ReactElement => (
           <TaskRow
             key={issue.id}
             issue={issue}
-            url={`${s.url}/issues/${issue.id}`}
-            actions={withActions ? actions.filter((a) => isActionAvailable(a, issue.status.name))
-              .map((a) => ({ action: a, blocked: blockedReason(a, issue, statuses, allowed[issue.id]) })) : []}
+            place={place}
+            related={place.own ? relatedOf({ ...net.get(issue.id), ...issue }, net) : []}
+            urlOf={(id) => `${s.url}/issues/${id}`}
+            actions={[...(canTake(issue) ? [take] : []), ...(withActions ? actions.filter((a) => isActionAvailable(a, issue.status.name)) : [])]
+              .map((a) => ({ action: a, blocked: blockedReason(a, issue, statuses, allowed[issue.id]) }))}
             busy={busy}
             mrs={withActions ? comments[issue.id] ?? [] : []}
             seen={seen}
@@ -205,13 +258,16 @@ export default function Tasks({ ctx }: { ctx: PopupCtx }): ReactElement {
     <>
       <PopupHeader ctx={ctx} tab="tasks" tasksCount={issues ? mineTotal : undefined} busy={loading && issues !== null} onReload={() => load(true)} />
 
-      {total > 6 && (
-        <div className="shrink-0 px-4 pb-2">
-          <label className="flex h-9 items-center gap-2 rounded-xl bg-input px-3 focus-within:shadow-[0_0_0_3px_color-mix(in_srgb,var(--c-accent)_30%,transparent)]">
+      {total > 0 && (
+        <div className="flex shrink-0 items-center justify-end gap-2 px-4 pb-2">
+          {total > 6 && <label className="flex h-9 min-w-0 grow items-center gap-2 rounded-xl bg-input px-3 focus-within:shadow-[0_0_0_3px_color-mix(in_srgb,var(--c-accent)_30%,transparent)]">
             <Search size={14} className="text-muted" />
             <input aria-label={tr('Пошук тасок')} placeholder={tr('Номер, назва або проєкт')} value={query} onChange={(e) => setQuery(e.target.value)}
               className="min-w-0 grow border-0 bg-transparent text-[13px] outline-none placeholder:text-muted/70" />
-          </label>
+          </label>}
+          <Button size="sm" className="shrink-0" title={tr('Відкрити граф задач у вкладці')} onClick={() => void browser.tabs.create({ url: browser.runtime.getURL('/graph.html') })}>
+            <Graph size={14} />{tr('Граф')}
+          </Button>
         </div>
       )}
 
@@ -229,6 +285,7 @@ export default function Tasks({ ctx }: { ctx: PopupCtx }): ReactElement {
             title={tr('Відкритих тасок немає')} text={tr('На тобі зараз нічого не висить')}
           />
         )}
+        {netFailed && <div role="status" className="px-1 text-[12px] text-muted">{tr('Дерево й зв’язки не завантажились — показую простий список')}</div>}
         {pinnedList.length > 0 && (
           <section className="anim-rise flex flex-col gap-1.5">
             <div className="flex items-center gap-1.5 px-1 text-[12px] font-medium text-muted">
@@ -249,33 +306,70 @@ export default function Tasks({ ctx }: { ctx: PopupCtx }): ReactElement {
   );
 }
 
+/** Місце рядка в дереві. */
+interface RowPlace {
+  depth: number;
+  own: boolean;
+  otherProject: boolean;
+  /** Згорнуті дочірні */
+  kids?: { count: number; open: boolean; onToggle: () => void };
+}
+const FLAT: RowPlace = { depth: 0, own: true, otherProject: false };
+
+const CHIP = 'press inline-flex items-center gap-1 rounded-full bg-chip px-2 py-px text-[11px] font-semibold leading-[18px] text-muted hover:text-fg cursor-pointer';
+
 function TaskRow({
-  issue, url, actions, busy, mrs, seen, onOpenMr, form, tpl, onFindMr, onAction, onCancel, onApply, pinned, onPin,
+  issue, place, related, urlOf, actions, busy, mrs, seen, onOpenMr, form, tpl, onFindMr, onAction, onCancel, onApply, pinned, onPin,
 }: {
-  issue: Issue; url: string; actions: { action: TaskAction; blocked: string | null }[]; busy: string | null; form: OpenForm | null;
+  issue: Issue; place: RowPlace; related: RelatedIssue[]; urlOf: (id: number) => string; actions: { action: TaskAction; blocked: string | null }[]; busy: string | null; form: OpenForm | null;
   mrs: MrComments[]; seen: MrSeen; onOpenMr: (url: string) => void;
   tpl: { sprint: number; version?: string } | null; onFindMr: () => Promise<string[]>;
   onAction: (a: TaskAction, blocked: string | null) => void; onCancel: () => void; onApply: (a: TaskAction, answers: Record<string, string>) => void;
   pinned: boolean; onPin: (id: number) => void;
 }): ReactElement {
+  const [relOpen, setRelOpen] = useState(false);
+  const { depth, own, kids } = place;
+  const openIssue = (id: number): void => void browser.tabs.create({ url: urlOf(id) });
   return (
-    <div className={cx('group/pin border-t border-line first:border-t-0 transition-colors', form && 'bg-hover')}>
+    <div className={cx('group/pin border-t border-line first:border-t-0 transition-colors', form && 'bg-hover')} data-depth={depth}>
       <div className="flex items-start gap-2.5 px-3.5 py-2.5">
-        <div className="min-w-0 grow">
+        {depth > 0 && (
+          <span aria-hidden="true" className="-mt-2.5 h-5 w-2.5 shrink-0 rounded-bl-md border-b border-l border-muted/40"
+            style={{ marginLeft: (Math.min(depth, MAX_INDENT) - 1) * INDENT }} />
+        )}
+        <div className={cx('min-w-0 grow', !own && 'opacity-60')}>
           <button
-            type="button" title={tr('Відкрити в Redmine')}
-            onClick={() => void browser.tabs.create({ url })}
+            type="button" title={own ? tr('Відкрити в Redmine') : tr('Не на тобі · відкрити в Redmine')}
+            onClick={() => openIssue(issue.id)}
             className="block w-full text-left cursor-pointer group"
           >
-            <span className="flex items-center gap-1.5">
+            <span className="flex flex-wrap items-center gap-1.5">
+              <TrackerBadge name={issue.tracker.name} />
               <span className="font-mono text-[12px] text-muted group-hover:text-accent">#{issue.id}</span>
               <StatusBadge name={issue.status.name} />
+              {place.otherProject && <span className="max-w-[140px] truncate text-[11px] text-muted">{issue.project.name}</span>}
             </span>
             <span className="mt-0.5 line-clamp-2 block text-[13px] leading-snug [overflow-wrap:anywhere] group-hover:text-accent">{issue.subject}</span>
           </button>
           {mrs.length > 0 && (
             <div className="mt-1 flex flex-wrap gap-1">
               {mrs.map((c) => <MrChip key={c.url} c={c} fresh={newCount(c, seen)} withIid={mrs.length > 1} onOpen={() => onOpenMr(c.url)} />)}
+            </div>
+          )}
+          {(kids || related.length > 0) && (
+            <div className="mt-1 flex flex-wrap gap-1">
+              {kids && (
+                <button type="button" aria-expanded={kids.open} onClick={kids.onToggle} className={CHIP}>
+                  <ChevronDown size={11} className={cx('transition-transform', !kids.open && '-rotate-90')} />{tr('Дочірні: {0}', kids.count)}
+                </button>
+              )}
+              {related.length > 0 && (
+                <button type="button" aria-expanded={relOpen} aria-label={tr('Пов’язані: {0}', related.length)} title={tr('Пов’язані: {0}', related.length)}
+                  onClick={() => setRelOpen(!relOpen)} className={cx(CHIP, related.some((r) => r.type === 'blocked') && 'bg-bad-bg text-bad')}>
+                  <LinkIcon size={11} />{related.length}
+                  <ChevronDown size={11} className={cx('transition-transform', relOpen && 'rotate-180')} />
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -305,6 +399,21 @@ function TaskRow({
           </div>
         )}
       </div>
+      {relOpen && related.length > 0 && (
+        <ul className="anim-expand mx-3.5 mb-2.5 flex flex-col gap-0.5 rounded-xl bg-input p-1.5">
+          {related.map((r) => (
+            <li key={`${r.type}:${r.id}`}>
+              <button type="button" onClick={() => openIssue(r.id)} title={r.issue?.subject ?? tr('Redmine не показує цю задачу')}
+                className="flex w-full items-center gap-1.5 rounded-lg px-1.5 py-1 text-left text-[12px] hover:bg-hover cursor-pointer">
+                <span className={cx('shrink-0 font-medium', r.type === 'blocked' ? 'text-bad' : 'text-muted')}>{relationLabel(r.type)}</span>
+                {r.issue && <TrackerBadge name={r.issue.tracker.name} className="max-w-[80px]" />}
+                <span className="shrink-0 text-muted">{`#${r.id}`}</span>
+                <span className="min-w-0 truncate">{r.issue?.subject ?? '—'}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
       {form && (
         <ActionForm key={form.action.id} form={form} tpl={tpl} onFindMr={onFindMr} busy={busy === `${issue.id}:${form.action.id}`} onCancel={onCancel} onApply={(answers) => onApply(form.action, answers)} />
       )}

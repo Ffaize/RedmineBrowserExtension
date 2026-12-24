@@ -34,6 +34,7 @@ const SHOTS = [
   { name: 'tasks', page: 'popup', query: 'tab=tasks' },
   { name: 'meetings', page: 'popup', query: 'intent=meetings' },
   { name: 'dashboard', page: 'dashboard', width: 1280, height: 1060 },
+  { name: 'graph', page: 'graph', width: 1280, height: 800 },
   { name: 'settings', page: 'options', width: 960, height: 900 },
 ];
 

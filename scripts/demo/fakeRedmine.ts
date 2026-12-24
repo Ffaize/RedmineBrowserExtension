@@ -17,13 +17,13 @@ const P_INTERNAL = { id: 3, name: 'Internal' };
 
 const STATUSES: IssueStatus[] = [
   { id: 1, name: 'New' }, { id: 2, name: 'In Progress' }, { id: 3, name: 'Code Review' },
-  { id: 4, name: 'Ready for testing' }, { id: 5, name: 'Resolved' }, { id: 6, name: 'Closed', is_closed: true },
+  { id: 4, name: 'Ready for testing' }, { id: 5, name: 'Resolved' }, { id: 6, name: 'Closed', is_closed: true }, { id: 7, name: 'To Do' },
 ];
 const ACTIVITIES = [
   { id: 9, name: 'Development', is_default: true }, { id: 10, name: 'Testing' },
   { id: 11, name: 'Code review' }, { id: 12, name: 'Meeting' }, { id: 13, name: 'Design' },
 ];
-const TRACKERS = [{ id: 1, name: 'Bug' }, { id: 2, name: 'Feature' }, { id: 7, name: 'Operational Activity' }, { id: 8, name: 'Meeting' }];
+const TRACKERS = [{ id: 1, name: 'Bug' }, { id: 2, name: 'Feature' }, { id: 3, name: 'Epic' }, { id: 4, name: 'User Story' }, { id: 5, name: 'Task' }, { id: 7, name: 'Operational Activity' }, { id: 8, name: 'Meeting' }];
 
 const status = (name: string) => STATUSES.find((s) => s.name === name) as IssueStatus;
 const tracker = (name: string) => TRACKERS.find((t) => t.name === name) as { id: number; name: string };
@@ -58,6 +58,31 @@ export function createRedmine(userName: { first: string; last: string }) {
     dev('Wishlist sync between devices', P_MOBILE, 'In Progress', { id: 7, name: 'Andrii Melnyk' }, 'Feature', 1),
     dev('Dark theme for the admin panel', P_SHOP, 'Resolved', me, 'Feature', 9),
   ];
+  // Ієрархія і зв'язки: епік → сторі → мої задачі, частина — у сусідньому проєкті
+  const mate = { id: 7, name: 'Andrii Melnyk' };
+  const epic = dev('Checkout 2.0', P_SHOP, 'In Progress', mate, 'Epic', 1);
+  const story = dev('As a customer I can use promo codes', P_SHOP, 'In Progress', mate, 'User Story', 1);
+  const loyalty = dev('Order notifications', P_MOBILE, 'New', mate, 'User Story', 3);
+  const sub = [
+    dev('Validate promo code on the server', P_SHOP, 'Closed', mate, 'Task', 4),
+    dev('Promo code field in the cart', P_SHOP, 'Code Review', mate, 'Task', 1),
+  ];
+  const [promo, history, push, invoices, , webhook] = issues as [Issue, Issue, Issue, Issue, Issue, Issue];
+  story.parent = { id: epic.id };
+  loyalty.parent = { id: epic.id };
+  promo.parent = { id: story.id };
+  invoices.parent = { id: epic.id };
+  push.parent = { id: loyalty.id };
+  for (const i of sub) i.parent = { id: promo.id };
+  let nextRelation = 1;
+  const relate = (a: Issue, type: string, b: Issue): void => {
+    const r = { id: nextRelation++, issue_id: a.id, issue_to_id: b.id, relation_type: type };
+    for (const i of [a, b]) i.relations = [...(i.relations ?? []), r];
+  };
+  relate(webhook, 'blocks', promo);
+  relate(promo, 'relates', history);
+  relate(push, 'relates', invoices);
+  issues.push(epic, story, loyalty, ...sub);
   const meeting = (subject: string, tr = 'Meeting'): Issue => ({
     id: nextIssue++, subject, project: P_INTERNAL, tracker: tracker(tr), status: status('In Progress'),
     updated_on: `${addDays(today, -6)}T08:00:00Z`,
@@ -167,6 +192,8 @@ export function handle(db: Db, method: string, url: URL, body: unknown): Respons
     if (trackerId) list = list.filter((i) => String(i.tracker.id) === trackerId);
     const ids = q.get('issue_id');
     if (ids) list = list.filter((i) => ids.split(',').includes(String(i.id)));
+    const parents = q.get('parent_id');
+    if (parents) list = list.filter((i) => i.parent && parents.split(',').includes(String(i.parent.id)));
     // assigned_to_id=me у Redmine включає й задачі на мої групи
     if (q.get('assigned_to_id') === 'me') list = list.filter((i) => i.assigned_to?.id === ME || i.assigned_to?.id === TEAM.id);
     if (q.get('author_id') === 'me') list = list.filter((i) => i.assigned_to?.id === ME);
@@ -180,7 +207,8 @@ export function handle(db: Db, method: string, url: URL, body: unknown): Respons
     const issue = db.issues.find((i) => i.id === idFrom(path, /\/issues\/(\d+)\.json/));
     if (!issue) return new Response('', { status: 404 });
     if (method === 'PUT') {
-      const u = (body as { issue: { status_id?: number } }).issue;
+      const u = (body as { issue: { status_id?: number; assigned_to_id?: number } }).issue;
+      if (u.assigned_to_id === ME) issue.assigned_to = db.me;
       const st = STATUSES.find((s) => s.id === u.status_id);
       if (st) issue.status = st;
       issue.updated_on = new Date().toISOString();

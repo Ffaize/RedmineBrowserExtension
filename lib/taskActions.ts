@@ -119,6 +119,15 @@ export const TEAM_PRESET: TaskAction[] = [
   DEFAULT_ACTIONS[3] as TaskAction,
 ];
 
+/** Швидка дія на задачах не на мені: виконавець — я, статус — To Do. Вбудована, у налаштуваннях її немає. */
+export const takeAction = (): TaskAction => ({
+  id: 'take-self', name: tr('Взяти на себе'), icon: 'flag', type: 'update', fromStatuses: [], confirm: false, enabled: true,
+  changes: [
+    { field: std('assignee'), value: { kind: 'me' } },
+    { field: std('status'), value: { kind: 'value', value: 'To Do' } },
+  ],
+});
+
 /** «In Progress» = «InProgress» = «in-progress». */
 export function normName(s: string): string {
   return s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');

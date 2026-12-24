@@ -226,6 +226,48 @@ export async function getMyTasks(s: Settings, force: Force = false): Promise<Iss
   return cached('tasks:mine', s.data.cacheMinutes * 60_000, force, () => client.myOpenIssues());
 }
 
+/** Скільки номерів передавати в одному запиті. */
+const ID_CHUNK = 100;
+/** Запобіжник від безкінечного спуску чи підйому деревом. */
+const MAX_DEPTH = 8;
+
+/**
+ * Оточення задач: вони самі, всі їхні батьки, всі дочірні й прямо пов'язані (будь-який статус).
+ * Кожен рівень — один запит на 100 задач. Чого Redmine не показує (немає прав) — того просто немає в списку.
+ * Ключ `tasks:` — скидається після екшенів.
+ */
+export async function getIssueNet(s: Settings, issueIds: number[], force: Force = false): Promise<Issue[]> {
+  if (issueIds.length === 0) return [];
+  const client = await getClient(s);
+  const seeds = [...new Set(issueIds)].sort((a, b) => a - b);
+  return cached(`tasks:net:${seeds.join(',')}`, s.data.cacheMinutes * 60_000, force, async () => {
+    const found = new Map<number, Issue>();
+    const fetchBy = async (field: 'ids' | 'parentIds', ids: number[]): Promise<Issue[]> => {
+      const chunks: number[][] = [];
+      for (let i = 0; i < ids.length; i += ID_CHUNK) chunks.push(ids.slice(i, i + ID_CHUNK));
+      const fresh = (await Promise.all(chunks.map((c) => client.allIssues({ [field]: c, relations: true }))))
+        .flat().filter((i) => !found.has(i.id));
+      for (const i of fresh) found.set(i.id, i);
+      return fresh;
+    };
+
+    const own = await fetchBy('ids', seeds);
+    // Пов'язані — лише з самими задачами, а не з їхніми батьками чи дітьми
+    const related = own.flatMap((i) => (i.relations ?? []).flatMap((r) => [r.issue_id, r.issue_to_id]));
+
+    // Спершу вниз, потім угору: інакше проміжна задача, вже знайдена як батько, лишилась би без своїх дітей
+    let level = own;
+    for (let d = 0; d < MAX_DEPTH && level.length > 0; d++) level = await fetchBy('parentIds', level.map((i) => i.id));
+    level = own;
+    for (let d = 0; d < MAX_DEPTH && level.length > 0; d++) {
+      const parents = level.flatMap((i) => (i.parent && !found.has(i.parent.id) ? [i.parent.id] : []));
+      level = await fetchBy('ids', [...new Set(parents)]);
+    }
+    await fetchBy('ids', [...new Set(related)].filter((id) => !found.has(id)));
+    return [...found.values()];
+  });
+}
+
 /** Статуси в порядку Redmine (кеш на день). */
 export async function getStatuses(s: Settings, force: Force = false): Promise<IssueStatus[]> {
   const client = await getClient(s);

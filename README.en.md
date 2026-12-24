@@ -59,6 +59,7 @@ A Chrome and Firefox extension: today's hours on the toolbar badge, the month by
 - 📅 **Day screen** — click a day: entries with checkboxes; move several to another date, change activity or comment, delete (with Undo).
 - 👥 **Meetings** — templates whose issue subject uses `{sprint}`, `{sprint+1}`, `{sprint-1}`, `{version}`; with hours and comment set it's a single click.
 - ✅ **Tasks** — open issues assigned to me, grouped by project; actions (take into work, send to code review, your own) checked against the Redmine workflow.
+- 🌳 **Issue tree and graph** — tracker, parents and subtasks, related issues; a graph by project in a tab; “Assign to me” for issues that are not yours.
 - 🦊 **GitLab (optional)** — issues you worked on today, MR comments, MR links in actions.
 - 📋 **AsyncDaily** — a day report copied to the clipboard (rich text + plain text).
 - 🔔 **Reminders** — morning (yesterday was short), evening (today is below the norm), before the month closes; "It's fine" for partial days.
@@ -206,6 +207,7 @@ entrypoints/
   popup/              overview, day screen, logging, meetings, tasks
   options/            wizard, settings, meeting templates, task actions
   dashboard/          dashboard (separate tab)
+  graph/              issue graph (separate tab)
   redmine.content.ts  "Log time" button on the issue page
 components/           shared UI components
 lib/                  API clients, cache, pure functions (dates, rules, stats, sprints)

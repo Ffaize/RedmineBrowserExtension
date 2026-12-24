@@ -76,6 +76,18 @@ export interface Issue {
   custom_fields?: CustomFieldValue[];
   /** Лише з include=allowed_statuses (Redmine 5+): куди воркфлоу дозволяє мені перевести задачу */
   allowed_statuses?: IssueStatus[];
+  /** Батьківська задача (Redmine віддає лише номер) */
+  parent?: { id: number };
+  /** Лише з include=relations */
+  relations?: IssueRelation[];
+}
+
+/** Зв'язок між задачами: читається «issue_id — relation_type — issue_to_id». */
+export interface IssueRelation {
+  id: number;
+  issue_id: number;
+  issue_to_id: number;
+  relation_type: string;
 }
 
 /** Тіло PUT /issues/:id.json */

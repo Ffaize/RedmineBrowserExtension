@@ -343,8 +343,8 @@ describe('popup — таски на команду', () => {
     expect(toggle.textContent).toContain('2');
     await user.click(toggle);
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
-    // екшенів немає — лише шпилька
-    expect(within(row(2)).queryAllByRole('button').filter((b) => b.getAttribute('aria-label')).map((b) => b.getAttribute('aria-label'))).toEqual(['Закріпити #2']);
+    // екшенів немає — лише шпилька і «Взяти на себе»
+    expect(within(row(2)).queryAllByRole('button').filter((b) => b.getAttribute('aria-label')).map((b) => b.getAttribute('aria-label'))).toEqual(['Закріпити #2', 'Взяти на себе']);
     expect(within(row(1)).getByRole('button', { name: 'Взяти в роботу' })).toBeTruthy();
     // стан запам’ятовується
     expect(await loadTeamOpen()).toBe(true);

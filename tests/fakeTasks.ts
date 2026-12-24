@@ -84,7 +84,13 @@ export function tasksServer(opts: {
     'GET /issues.json': ({ url }) => {
       const limit = Math.min(Number(url.searchParams.get('limit') ?? 25), opts.pageLimit ?? 100);
       const offset = Number(url.searchParams.get('offset') ?? 0);
-      const open = issues.filter((i) => !STATUSES.find((s) => s.id === i.status.id)?.is_closed);
+      const ids = url.searchParams.get('issue_id')?.split(',').map(Number);
+      const parents = url.searchParams.get('parent_id')?.split(',').map(Number);
+      const any = url.searchParams.get('status_id') === '*';
+      const open = issues.filter((i) => (any || !STATUSES.find((s) => s.id === i.status.id)?.is_closed)
+        && (!ids || ids.includes(i.id)) && (!parents || (i.parent !== undefined && parents.includes(i.parent.id)))
+        // Чужі (id 7) у «моїх» Redmine не віддає
+        && (url.searchParams.get('assigned_to_id') !== 'me' || i.assigned_to?.id !== 7));
       return json({ issues: open.slice(offset, offset + limit), total_count: open.length, offset, limit });
     },
     'GET /issues/*': ({ url }) => {

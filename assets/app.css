@@ -25,6 +25,8 @@
   --c-amber-bg: #fdf4e1;
   --c-orange: #c96a26;
   --c-orange-bg: #fdeee2;
+  --c-violet: #8250c4;
+  --c-violet-bg: #f3ecfc;
   --c-shadow: 222 30% 30%;
   color-scheme: light;
 }
@@ -52,6 +54,8 @@
   --c-amber-bg: #2f2919;
   --c-orange: #eca06b;
   --c-orange-bg: #35261b;
+  --c-violet: #bd9af0;
+  --c-violet-bg: #2f2640;
   --c-shadow: 230 30% 2%;
   color-scheme: dark;
 }
@@ -76,6 +80,8 @@
   --color-good-bg: var(--c-green-bg);
   --color-warn: var(--c-amber);
   --color-warn-bg: var(--c-amber-bg);
+  --color-epic: var(--c-violet);
+  --color-epic-bg: var(--c-violet-bg);
   --color-urgent: var(--c-orange);
   --color-urgent-bg: var(--c-orange-bg);
   --font-sans: Inter, "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
