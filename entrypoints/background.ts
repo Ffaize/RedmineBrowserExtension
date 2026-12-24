@@ -7,10 +7,11 @@ import { redmineScriptMatches } from '../lib/redminePage';
 import { isWorkday, todayISO } from '../lib/dates';
 import { COMMAND_INTENTS, saveIntent, type PopupIntent } from '../lib/intent';
 import { isMessage } from '../lib/messages';
-import { dueNotifications, statsConfig } from '../lib/notifications';
+import { dueNotifications, statsConfig, type DueNotification } from '../lib/notifications';
 import { isConfigured, type Settings } from '../lib/settings';
 import { hoursByDay, streak } from '../lib/stats';
-import { loadMeta, loadOkMarks, loadSettings, markNotified, updateMeta, wasNotified } from '../lib/storage';
+import { loadMeta, loadOkMarks, loadSettings, markNotified, savePopupTab, updateMeta, wasNotified } from '../lib/storage';
+import { checkTasks, notifiedIssue } from '../lib/taskWatch';
 import { tr } from '../lib/i18n';
 
 const ALARM_REFRESH = 'refresh';
@@ -26,6 +27,7 @@ export default defineBackground(() => {
   browser.alarms.onAlarm.addListener((alarm) => {
     if (alarm.name === ALARM_REFRESH) void refresh(false);
     if (alarm.name === ALARM_CHECK) void refresh(false);
+    void watchTasks();
   });
 
   browser.runtime.onMessage.addListener((msg: unknown) => {
@@ -53,15 +55,18 @@ export default defineBackground(() => {
 
   browser.notifications.onClicked.addListener((id) => {
     void browser.notifications.clear(id);
-    void browser.tabs.create({ url: browser.runtime.getURL('/dashboard.html') });
+    const issueId = notifiedIssue(id);
+    if (issueId !== null) void loadSettings().then((s) => browser.tabs.create({ url: `${s.url}/issues/${issueId}` }));
+    else if (id.startsWith('tasks:')) void savePopupTab('tasks').then(() => openPopup());
+    else void browser.tabs.create({ url: browser.runtime.getURL('/dashboard.html') });
   });
 
   void setup();
 });
 
 /** Popup на потрібному екрані; браузер без action.openPopup (або без активного вікна) — окреме вікно. */
-async function openPopup(intent: PopupIntent): Promise<void> {
-  await saveIntent(intent);
+async function openPopup(intent?: PopupIntent): Promise<void> {
+  if (intent) await saveIntent(intent);
   try {
     await browser.action.openPopup();
   } catch {
@@ -94,7 +99,29 @@ async function setup(force = false): Promise<void> {
     // Перевірка часу нагадувань (без запиту до Redmine, якщо кеш свіжий)
     await browser.alarms.create(ALARM_CHECK, { periodInMinutes: 5, delayInMinutes: 1 });
   }
-  await refresh(force, s);
+  await Promise.all([refresh(force, s), watchTasks()]);
+}
+
+let watching = false;
+
+/** Сповіщення про таски; коли саме перевіряти — вирішує checkTasks. */
+async function watchTasks(): Promise<void> {
+  if (watching) return;
+  watching = true;
+  try {
+    const s = await loadSettings();
+    if (isConfigured(s)) for (const n of await checkTasks(s, new Date())) await notify(n);
+  } catch {
+    /* немає зв'язку тощо — знімок не змінився, наступний alarm спробує ще раз */
+  } finally {
+    watching = false;
+  }
+}
+
+async function notify(n: DueNotification): Promise<void> {
+  await browser.notifications.create(n.key, {
+    type: 'basic', iconUrl: browser.runtime.getURL('/icon/128.png'), title: n.title, message: n.message,
+  });
 }
 
 let running: Promise<void> | null = null;
@@ -139,12 +166,7 @@ async function doRefresh(force: boolean, settings?: Settings): Promise<void> {
     for (const n of dueNotifications(now, byDay, s, ok, meta.bestStreak)) {
       if (await wasNotified(n.key)) continue;
       await markNotified(n.key);
-      await browser.notifications.create(n.key, {
-        type: 'basic',
-        iconUrl: browser.runtime.getURL('/icon/128.png'),
-        title: n.title,
-        message: n.message,
-      });
+      await notify(n);
     }
 
     const st = streak(byDay, today, cfg, ok);

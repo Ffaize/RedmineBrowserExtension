@@ -78,8 +78,21 @@ export interface Issue {
   allowed_statuses?: IssueStatus[];
   /** Батьківська задача (Redmine віддає лише номер) */
   parent?: { id: number };
+  author?: IdName;
+  created_on?: string;
+  /** Лише з include=journals, від старих до нових */
+  journals?: Journal[];
   /** Лише з include=relations */
   relations?: IssueRelation[];
+}
+
+/** Запис історії задачі: коментар і/або зміни полів. */
+export interface Journal {
+  id: number;
+  user: IdName;
+  notes?: string | null;
+  created_on: string;
+  details: { property: string; name: string; old_value?: string | null; new_value?: string | null }[];
 }
 
 /** Зв'язок між задачами: читається «issue_id — relation_type — issue_to_id». */

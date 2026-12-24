@@ -60,6 +60,8 @@ export interface Settings {
     monthCloseHours: number;
     achievements: boolean;
     okReasons: string[];
+    /** Сповіщення про мої таски: що і в які години робочих днів */
+    tasks: { assigned: boolean; status: boolean; comments: boolean; unblocked: boolean; from: string; to: string };
   };
 
   view: {
@@ -124,6 +126,7 @@ export const DEFAULT_SETTINGS: Settings = {
     monthCloseHours: 24,
     achievements: true,
     okReasons: ['Неповний день', 'Відгул', 'Лікарняний', 'Інше'],
+    tasks: { assigned: true, status: true, comments: true, unblocked: true, from: '09:00', to: '18:00' },
   },
   view: {
     theme: 'system',

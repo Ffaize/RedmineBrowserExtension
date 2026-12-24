@@ -171,10 +171,11 @@ describe('background', () => {
   it('оновлення за alarm використовує кеш (5 хв)', async () => {
     const f = await start({ routes: redmineServer().routes });
     await vi.waitFor(async () => expect(await cacheGet('entries:2026-10-18:2026-12-02', 1e9)).toBeDefined());
-    const n = f.calls.length;
+    const count = (): number => f.calls.filter((c) => c.url.pathname === '/time_entries.json').length;
+    const n = count();
     fakeBrowser.alarms.onAlarm.fire({ name: 'refresh' });
     await new Promise((r) => setTimeout(r, 20));
-    expect(f.calls.length).toBe(n);
+    expect(count()).toBe(n);
   });
 
   it('старт браузера — повторне налаштування alarms і бейджа', async () => {

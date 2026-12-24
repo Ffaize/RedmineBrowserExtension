@@ -199,6 +199,12 @@ export class RedmineClient {
     return r.issue;
   }
 
+  /** Задача з історією змін і коментарів. */
+  async issueHistory(id: number): Promise<Issue> {
+    const r = await this.request<IssueResponse>('GET', `/issues/${id}.json?include=journals`, undefined, tr('Задачу #{0}', id));
+    return r.issue;
+  }
+
   /** Кастомні поля задач, увімкнені в проєкті (доступно без прав адміна). */
   async projectCustomFields(projectId: number): Promise<IdName[]> {
     const r = await this.request<ProjectResponse>('GET', `/projects/${projectId}.json?include=issue_custom_fields`, undefined, tr('Проєкт'));

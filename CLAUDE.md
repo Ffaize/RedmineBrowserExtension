@@ -51,6 +51,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - `storage.ts` + `settings.ts` — `loadSettings()` завжди проходить через `migrateSettings` (злиття з `DEFAULT_SETTINGS`, `SETTINGS_VERSION`); нові поля налаштувань додавай у дефолти й міграцію. Окремо зберігаються `okMarks` («Це норм» для днів), `notified`, `meta` (bestStreak, lastActivityId).
 - Чисті функції без I/O: `dates` (ISO-рядки `YYYY-MM-DD`, локальний час), `rules` (які дні відкриті для логування, закриття місяця), `stats`, `alerts`, `badge`, `notifications`, `sprints` (розклад спринтів, версії за правилом або з Redmine), `quickTasks` (шаблони мітингів з `{sprint}`, `{sprint±1}`, `{version}` у темі задачі).
 - `taskActions.ts` (екшени тасок: пресети, `buildUpdate` — назви → id, нормалізація) і `gitlab.ts` (пошук відкритих MR за номером задачі); запуск — `runAction` у `data.ts`.
+- `taskWatch.ts` — сповіщення про таски: `checkTasks()` викликає background на кожному alarm, а вона сама вирішує, чи час; знімок у `storage` (`taskWatch`), автор зміни — з journals.
 - `messages.ts` — типізовані повідомлення до background: після збереження налаштувань шли `settingsSaved` (перепланування alarms), після змін записів — `entriesChanged` (оновлення бейджа повз кеш).
 
 Інваріант, на який спираються popup-екрани: сьогодні завжди відкрите для логування (`openDates(now)[0] === today`; перевіряється в `tests/libEdges.test.ts`).

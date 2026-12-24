@@ -63,6 +63,7 @@ A Chrome and Firefox extension: today's hours on the toolbar badge, the month by
 - 🦊 **GitLab (optional)** — issues you worked on today, MR comments, MR links in actions.
 - 📋 **AsyncDaily** — a day report copied to the clipboard (rich text + plain text).
 - 🔔 **Reminders** — morning (yesterday was short), evening (today is below the norm), before the month closes; "It's fine" for partial days.
+- 📨 **Task notifications** — a new issue assigned to you, a status changed or a comment added by someone else, a blocker closed; only in working hours, each can be turned off.
 - 📊 **Dashboard** — week / sprint / version / month / range, KPIs, hours chart with the norm, calendar, projects and activities, top issues, CSV.
 - 🔗 **"Log time" button** right on the Redmine issue page.
 - 🌗 Light and dark theme, 🇬🇧 English / 🇺🇦 Ukrainian.

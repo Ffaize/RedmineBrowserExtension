@@ -233,7 +233,7 @@ const ID_CHUNK = 100;
 const MAX_DEPTH = 8;
 
 /** Задачі за номерами або за батьками, пачками по 100 номерів, з усіма сторінками. */
-async function issuesBy(client: RedmineClient, field: 'ids' | 'parentIds', ids: number[]): Promise<Issue[]> {
+export async function issuesBy(client: RedmineClient, field: 'ids' | 'parentIds', ids: number[]): Promise<Issue[]> {
   const chunks: number[][] = [];
   for (let i = 0; i < ids.length; i += ID_CHUNK) chunks.push(ids.slice(i, i + ID_CHUNK));
   return (await Promise.all(chunks.map((c) => client.allIssues({ [field]: c, relations: true })))).flat();

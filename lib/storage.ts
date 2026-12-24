@@ -3,6 +3,7 @@ import { browser } from 'wxt/browser';
 import { migrateSettings, normalizeUrl, type OkMark, type OkMarks, type Settings } from './settings';
 import type { ISODate } from './dates';
 import type { MrSeen } from './mrComments';
+import type { TaskWatch } from './taskWatch';
 import { NO_FILTER, type TaskFilter } from './taskActions';
 import type { Issue } from '../types/redmine';
 import { resolveLang, setLang, tr } from './i18n';
@@ -171,6 +172,19 @@ export async function updateMeta(patch: Partial<Meta>): Promise<Meta> {
   const next = { ...(await loadMeta()), ...patch };
   await browser.storage.local.set({ [KEY_META]: next });
   return next;
+}
+
+/** Знімок моїх тасок для сповіщень (lib/taskWatch.ts). */
+export async function loadTaskWatch(): Promise<TaskWatch | null> {
+  return (await getRaw('taskWatch') as TaskWatch | undefined) ?? null;
+}
+
+export async function saveTaskWatch(watch: TaskWatch): Promise<void> {
+  await browser.storage.local.set({ taskWatch: watch });
+}
+
+export async function clearTaskWatch(): Promise<void> {
+  await browser.storage.local.remove('taskWatch');
 }
 
 /** Ключі вже надісланих сповіщень (щоб не повторювати). */

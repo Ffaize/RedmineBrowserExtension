@@ -172,6 +172,20 @@ export default function SettingsPage({ settings, openMeetings, openTasks, openWi
             <Row label={tr('Досягнення і стрік')} hint={tr('Сповіщення «Норму виконано», «Тиждень закрито», рекорд стріку')}>
               <Switch label={tr('Досягнення')} checked={a.achievements} onChange={(b) => set('alerts', { ...a, achievements: b })} />
             </Row>
+            {([
+              ['assigned', tr('Нова таска на мені'), tr('Хтось призначив тебе виконавцем')],
+              ['status', tr('Статус моєї таски змінив хтось інший'), tr('Напр. повернули з рев’ю або закрили')],
+              ['comments', tr('Новий коментар у моїй тасці'), undefined],
+              ['unblocked', tr('Таску розблоковано'), tr('Останній відкритий блокер закрили')],
+            ] as const).map(([key, label, hint]) => (
+              <Row key={key} label={label} hint={hint}>
+                <Switch label={label} checked={a.tasks[key]} onChange={(b) => set('alerts', { ...a, tasks: { ...a.tasks, [key]: b } })} />
+              </Row>
+            ))}
+            <Row label={tr('Сповіщати про таски з – до')} hint={tr('Лише в робочі дні; що сталось поза цими годинами, прийде на початку наступних')}>
+              <TimeField label={tr('Сповіщення про таски: з')} value={a.tasks.from} onChange={(from) => set('alerts', { ...a, tasks: { ...a.tasks, from } })} />
+              <TimeField label={tr('Сповіщення про таски: до')} value={a.tasks.to} onChange={(to) => set('alerts', { ...a, tasks: { ...a.tasks, to } })} />
+            </Row>
             <Row label={tr('Причини для «Це норм»')} hint={tr('Через кому')}>
               <ListField label={tr('Причини')} width={300} value={a.okReasons.join(', ')}
                 normalize={(t) => parseReasons(t).join(', ')}

@@ -16,6 +16,22 @@ async function open(settings = CONFIGURED) {
   return { f, user };
 }
 
+describe('сторінка налаштувань — сповіщення про таски', () => {
+  it('усі увімкнені з 9 до 18; вимкнення й години зберігаються', async () => {
+    const { user } = await open();
+    await user.click(screen.getByText('Алерти і сповіщення'));
+    const names = ['Нова таска на мені', 'Статус моєї таски змінив хтось інший', 'Новий коментар у моїй тасці', 'Таску розблоковано'];
+    expect(names.map((name) => screen.getByRole('switch', { name }).getAttribute('aria-checked'))).toEqual(['true', 'true', 'true', 'true']);
+    await user.click(screen.getByRole('switch', { name: 'Новий коментар у моїй тасці' }));
+    fireEvent.change(screen.getByLabelText('Сповіщення про таски: з'), { target: { value: '10:00' } });
+    fireEvent.change(screen.getByLabelText('Сповіщення про таски: до'), { target: { value: '19:30' } });
+    await user.click(screen.getByRole('button', { name: 'Зберегти' }));
+    await waitFor(async () => expect((await loadSettings()).alerts.tasks).toEqual({
+      assigned: true, status: true, comments: false, unblocked: true, from: '10:00', to: '19:30',
+    }));
+  });
+});
+
 describe('сторінка налаштувань — поля і дані', () => {
   it('причини «Це норм»: можна набрати кому з пробілом', async () => {
     const { user } = await open();
