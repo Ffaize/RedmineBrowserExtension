@@ -117,6 +117,34 @@ describe('таски — «Взяти на себе»', () => {
     expect(screen.queryByRole('button', { name: /На команду/ })).toBeNull();
   });
 
+  it('«Скасувати» повертає статус і виконавця', async () => {
+    const { user, srv } = await open();
+    await screen.findByText('Епік');
+    await user.click(within(row('Сторі')).getByRole('button', TAKE));
+    await user.click(await screen.findByRole('button', { name: 'Скасувати' }));
+    await waitFor(() => expect(srv.puts[1]).toEqual({ id: 101, body: { issue: { assigned_to_id: 7, status_id: 3 } } }));
+    await waitFor(() => expect(within(row('Сторі')).getByRole('button', TAKE)).toBeTruthy());
+  });
+
+  it('скасування: була нічия — знову нічия; Redmine повернув не все — видно', async () => {
+    const issues = [...make(), { ...myIssue(300, 'Нічия', 1), assigned_to: undefined, parent: { id: 102 } }];
+    const srv = tasksServer({ issues });
+    let puts = 0;
+    const put = srv.routes['PUT /issues/*'] as Handler;
+    await withServer(CONFIGURED, { ...srv.routes, 'PUT /issues/*': (c) => (++puts === 4 ? new Response(null, { status: 204 }) : put(c)) });
+    renderWithToast(<Tasks ctx={makeCtx({ settings: CONFIGURED })} />);
+    const user = userEvent.setup();
+    await screen.findByText('Епік');
+    await user.click(within(row('Моя')).getByRole('button', { name: 'Дочірні: 3' }));
+    await user.click(within(row('Нічия')).getByRole('button', TAKE));
+    await user.click(await screen.findByRole('button', { name: 'Скасувати' }));
+    await waitFor(() => expect(srv.puts[1]?.body).toEqual({ issue: { assigned_to_id: '', status_id: 1 } }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Скасувати' })).toBeNull());
+    await user.click(within(row('Сторі')).getByRole('button', TAKE));
+    await user.click(await screen.findByRole('button', { name: 'Скасувати' }));
+    expect(await screen.findByText('#101: Redmine повернув не все — перевір статус і виконавця')).toBeTruthy();
+  });
+
   it('воркфлоу не пускає в To Do — нічого не записано, видно чому', async () => {
     const { user, srv } = await open({}, { allowed: { 101: [4] } });
     await user.click(within(await screen.findByText('Сторі').then(() => row('Сторі'))).getByRole('button', TAKE));

@@ -10,7 +10,7 @@ import { ruleVersions, versionsFromRedmine, type VersionDef } from './sprints';
 import { GitLabClient, isGitLabConfigured, workedIssueIds } from './gitlab';
 import { mrsForIssue, summarize, type MrComments } from './mrComments';
 import { errorMessage } from './redmine';
-import { buildUpdate, hasManualMr, needsMr, PartialError, unappliedChanges, viaStatus, type ResolveContext, type TaskAction, type UpdatePlan } from './taskActions';
+import { buildUpdate, hasManualMr, needsMr, PartialError, takeAction, unappliedChanges, viaStatus, type ResolveContext, type TaskAction, type UpdatePlan } from './taskActions';
 import type { SubjectContext } from './quickTasks';
 import { tr } from './i18n';
 
@@ -335,6 +335,26 @@ export async function getMrComments(s: Settings, issueIds: number[], force: Forc
     }));
     return out;
   });
+}
+
+/** «Взяти на себе» + повернення попередніх статусу й виконавця. */
+export async function takeIssue(s: Settings, issueId: number): Promise<{ plan: UpdatePlan; undo: () => Promise<void> }> {
+  const client = await getClient(s);
+  const before = await client.issue(issueId);
+  const plan = await runAction(s, issueId, takeAction(), {}, null);
+  const undo = async (): Promise<void> => {
+    try {
+      await client.updateIssue(issueId, { status_id: before.status.id, assigned_to_id: before.assigned_to?.id ?? '' });
+      const now = await client.issue(issueId);
+      // Заборонений воркфлоу перехід Redmine пропускає мовчки
+      if (now.status.id !== before.status.id || now.assigned_to?.id !== before.assigned_to?.id) {
+        throw new Error(tr('#{0}: Redmine повернув не все — перевір статус і виконавця', issueId));
+      }
+    } finally {
+      await cacheClear('tasks:');
+    }
+  };
+  return { plan, undo };
 }
 
 /** Кастомні поля задач проєкту (кеш на день) — для вибору в налаштуваннях екшенів. */

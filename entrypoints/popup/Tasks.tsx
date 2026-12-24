@@ -11,7 +11,7 @@ import { TrackerBadge } from '../../components/TrackerBadge';
 import { useToast } from '../../components/Toast';
 import { Button, Spinner, cx } from '../../components/ui';
 import {
-  OPEN_FRESH_MS, findMergeRequests, getAllowedStatuses, getFreshIssue, getIssueNet, getMe, getMrComments, getMyTasks, getStatuses, runAction, type Force,
+  OPEN_FRESH_MS, findMergeRequests, getAllowedStatuses, getFreshIssue, getIssueNet, getMe, getMrComments, getMyTasks, getStatuses, runAction, takeIssue, type Force,
 } from '../../lib/data';
 import { buildTrees, relatedOf, relationLabel, type RelatedIssue, type TaskNode, type TreeGroup } from '../../lib/issueGraph';
 import { isReviewStatus, newCount, type MrComments, type MrSeen } from '../../lib/mrComments';
@@ -19,7 +19,7 @@ import { cacheClear, loadMrSeen, markMrSeen } from '../../lib/storage';
 import { errorMessage } from '../../lib/redmine';
 import {
   actionInputs, blockedReason, ChooseUserError, describeValue, fieldLabel, inputDefault, isActionAvailable, keepsValue,
-  mrAnswerKey, MrNotFoundError, needsForm, PartialError, pendingInputs, splitByAssignee, takeAction, whoAnswerKey, type ActionInput, type TaskAction,
+  mrAnswerKey, MrNotFoundError, needsForm, PartialError, pendingInputs, planSummary, splitByAssignee, takeAction, whoAnswerKey, type ActionInput, type TaskAction,
 } from '../../lib/taskActions';
 import { PopupHeader } from './Header';
 import { TeamSection } from './parts';
@@ -136,18 +136,24 @@ export default function Tasks({ ctx }: { ctx: PopupCtx }): ReactElement {
     void getAllowedStatuses(s, allowedIds.split(',').map(Number)).then(setAllowed);
   }, [s, allowedIds, issues]);
 
+  const take = takeAction();
   const tpl = ctx.sprint ? { sprint: ctx.sprint.sprint.number, version: ctx.sprint.version?.name } : null;
 
   const run = async (issue: Issue, action: TaskAction, answers: Record<string, string>): Promise<void> => {
     const key = `${issue.id}:${action.id}`;
     setBusy(key);
     try {
-      const plan = await runAction(s, issue.id, action, answers, tpl);
-      setForm(null);
-      const done = plan.changes.length
-        ? `#${issue.id} · ${action.name}: ${plan.changes.map((c) => `${c.label} → ${c.to.split('\n').length > 1 ? tr('{0} посилання', c.to.split('\n').length) : c.to}`).join(', ')}`
-        : tr('#{0} · {1}: змінювати нічого', issue.id, action.name);
-      toast({ text: [done, ...plan.warnings].join(' · '), duration: plan.warnings.length ? 6000 : 3500 });
+      if (action.id === take.id) {
+        const { plan, undo } = await takeIssue(s, issue.id);
+        toast({
+          text: planSummary(issue.id, action.name, plan), duration: s.form.undoSeconds * 1000,
+          undo: async () => { try { await undo(); } finally { await load(true); } },
+        });
+      } else {
+        const plan = await runAction(s, issue.id, action, answers, tpl);
+        setForm(null);
+        toast({ text: planSummary(issue.id, action.name, plan), duration: plan.warnings.length ? 6000 : 3500 });
+      }
       await load(true);
     } catch (e) {
       if (e instanceof MrNotFoundError || e instanceof ChooseUserError) {
@@ -187,7 +193,6 @@ export default function Tasks({ ctx }: { ctx: PopupCtx }): ReactElement {
   };
 
   const actions = s.tasks.actions.filter((a) => a.enabled);
-  const take = takeAction();
   const canTake = (i: Issue): boolean => i.assigned_to?.id !== meId && !statuses.find((x) => x.id === i.status.id)?.is_closed;
   const total = issues?.length ?? 0;
   const mineTotal = split.mine.length;

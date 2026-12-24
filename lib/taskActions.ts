@@ -128,6 +128,18 @@ export const takeAction = (): TaskAction => ({
   ],
 });
 
+/** Текст тосту після екшену: що змінилось і попередження. */
+export function planSummary(issueId: number, name: string, plan: UpdatePlan): string {
+  const links = (to: string): string => {
+    const n = to.split('\n').length;
+    return n > 1 ? tr('{0} посилання', n) : to;
+  };
+  const done = plan.changes.length
+    ? `#${issueId} · ${name}: ${plan.changes.map((c) => `${c.label} → ${links(c.to)}`).join(', ')}`
+    : tr('#{0} · {1}: змінювати нічого', issueId, name);
+  return [done, ...plan.warnings].join(' · ');
+}
+
 /** «In Progress» = «InProgress» = «in-progress». */
 export function normName(s: string): string {
   return s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');

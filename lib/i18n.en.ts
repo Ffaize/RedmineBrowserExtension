@@ -633,4 +633,5 @@ export const EN: Record<string, string> = {
   'пов’язана': 'related',
   'скопійована в': 'copied to',
   'скопійована з': 'copied from',
+  '#{0}: Redmine повернув не все — перевір статус і виконавця': '#{0}: Redmine did not restore everything — check the status and assignee',
 };
