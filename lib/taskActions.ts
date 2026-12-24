@@ -317,6 +317,29 @@ export interface ProjectGroup {
   issues: Issue[];
 }
 
+/** Фільтр списку: назви, бо в різних проєктах id версій різні; '' — будь-що. */
+export interface TaskFilter {
+  tracker: string;
+  status: string;
+  version: string;
+}
+export const NO_FILTER: TaskFilter = { tracker: '', status: '', version: '' };
+/** Значення «без версії» (назвою версії бути не може — Redmine обрізає пробіли). */
+export const NO_VERSION = ' ';
+
+const filterValue = (i: Issue, key: keyof TaskFilter): string => (key === 'version' ? i.fixed_version?.name ?? NO_VERSION : i[key].name);
+
+export const filterSize = (f: TaskFilter): number => Object.values(f).filter(Boolean).length;
+
+export const matchesFilter = (i: Issue, f: TaskFilter): boolean =>
+  (Object.keys(NO_FILTER) as (keyof TaskFilter)[]).every((k) => !f[k] || f[k] === filterValue(i, k));
+
+/** Варіанти поля з наявних задач; вибране лишається у списку, навіть коли таких задач уже немає. */
+export function filterOptions(issues: Issue[], key: keyof TaskFilter, selected: string): string[] {
+  return [...new Set([...issues.map((i) => filterValue(i, key)), ...(selected ? [selected] : [])])]
+    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+}
+
 /** Скільки днів без жодної зміни в Redmine — уже «залежана». */
 export const STALE_DAYS = 7;
 

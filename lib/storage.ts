@@ -3,6 +3,7 @@ import { browser } from 'wxt/browser';
 import { migrateSettings, normalizeUrl, type OkMark, type OkMarks, type Settings } from './settings';
 import type { ISODate } from './dates';
 import type { MrSeen } from './mrComments';
+import { NO_FILTER, type TaskFilter } from './taskActions';
 import type { Issue } from '../types/redmine';
 import { resolveLang, setLang, tr } from './i18n';
 
@@ -21,6 +22,15 @@ export type PopupTab = 'time' | 'tasks';
 /** Остання вкладка popup — відкриваємось на ній. */
 export async function loadPopupTab(): Promise<PopupTab> {
   return (await getRaw(KEY_POPUP_TAB)) === 'tasks' ? 'tasks' : 'time';
+}
+
+/** Фільтр тасок: popup закривається на кожному переході, тож вибір пам'ятаємо. */
+export async function loadTaskFilter(): Promise<TaskFilter> {
+  return { ...NO_FILTER, ...(await getRaw('taskFilter') as Partial<TaskFilter> | undefined) };
+}
+
+export async function saveTaskFilter(filter: TaskFilter): Promise<void> {
+  await browser.storage.local.set({ taskFilter: filter });
 }
 
 /** Розгорнуто список «На команду» (за замовчуванням згорнуто). */

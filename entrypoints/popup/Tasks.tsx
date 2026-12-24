@@ -2,28 +2,29 @@ import { useCallback, useEffect, useMemo, useState, type ReactElement } from 're
 import { browser } from 'wxt/browser';
 import type { IdName, Issue, IssueStatus } from '../../types/redmine';
 import { ACTION_ICON } from '../../components/actionIcons';
-import { Alert, Chat, Check, ChevronDown, Clock, Graph, LinkIcon, Search } from '../../components/icons';
+import { Alert, Chat, Check, ChevronDown, Clock, Filter, Graph, LinkIcon, Search } from '../../components/icons';
 import { CenterState, EmptyState, SkeletonRows } from '../../components/States';
 import { usePinned, usePinnedIssues } from '../../components/hooks';
 import { PinButton } from '../../components/PinButton';
 import { StatusBadge } from '../../components/StatusBadge';
 import { TrackerBadge } from '../../components/TrackerBadge';
 import { useToast } from '../../components/Toast';
-import { Button, Spinner, cx } from '../../components/ui';
+import { Button, IconButton, Spinner, cx } from '../../components/ui';
 import {
   OPEN_FRESH_MS, findMergeRequests, getAllowedStatuses, getFreshIssue, getIssueNet, getMe, getMrComments, getMyTasks, getStatuses, runAction, takeIssue, type Force,
 } from '../../lib/data';
 import { buildTrees, relatedOf, relationLabel, type RelatedIssue, type TaskNode, type TreeGroup } from '../../lib/issueGraph';
 import { isReviewStatus, newCount, type MrComments, type MrSeen } from '../../lib/mrComments';
-import { cacheClear, loadMrSeen, markMrSeen } from '../../lib/storage';
+import { cacheClear, loadMrSeen, loadTaskFilter, markMrSeen, saveTaskFilter } from '../../lib/storage';
 import { todayISO } from '../../lib/dates';
 import { daysWord } from '../../lib/format';
 import { errorMessage } from '../../lib/redmine';
 import {
-  actionInputs, blockedReason, ChooseUserError, describeValue, fieldLabel, inputDefault, isActionAvailable, keepsValue,
-  mrAnswerKey, MrNotFoundError, needsForm, PartialError, pendingInputs, planSummary, splitByAssignee, staleDays, takeAction, whoAnswerKey, type ActionInput, type TaskAction,
+  actionInputs, blockedReason, ChooseUserError, describeValue, fieldLabel, filterSize, inputDefault, isActionAvailable, keepsValue, matchesFilter,
+  mrAnswerKey, MrNotFoundError, needsForm, NO_FILTER, PartialError, pendingInputs, planSummary, splitByAssignee, staleDays, takeAction, whoAnswerKey, type ActionInput, type TaskAction, type TaskFilter,
 } from '../../lib/taskActions';
 import { PopupHeader } from './Header';
+import { TaskFilters } from './TaskFilters';
 import { TeamSection } from './parts';
 import type { PopupCtx } from './types';
 import { tr } from '../../lib/i18n';
@@ -57,6 +58,8 @@ export default function Tasks({ ctx }: { ctx: PopupCtx }): ReactElement {
 
   const [net, setNet] = useState<Map<number, Issue>>(new Map());
   const [netFailed, setNetFailed] = useState(false);
+  const [filter, setFilter] = useState<TaskFilter>(NO_FILTER);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [openKids, setOpenKids] = useState<Set<number>>(new Set());
 
   const load = useCallback(async (force: Force) => {
@@ -88,7 +91,15 @@ export default function Tasks({ ctx }: { ctx: PopupCtx }): ReactElement {
 
   useEffect(() => {
     void loadMrSeen().then(setSeen);
+    void loadTaskFilter().then((f) => {
+      setFilter(f);
+      setFiltersOpen(filterSize(f) > 0); // активний фільтр ховає задачі — хай буде видно чому
+    });
   }, []);
+  const changeFilter = (f: TaskFilter): void => {
+    setFilter(f);
+    void saveTaskFilter(f);
+  };
 
   const openMr = (url: string): void => {
     void browser.tabs.create({ url });
@@ -118,7 +129,8 @@ export default function Tasks({ ctx }: { ctx: PopupCtx }): ReactElement {
 
   const { groups, teamGroups, pinnedList } = useMemo(() => {
     const q = query.trim().replace(/^#/, '').toLowerCase();
-    const match = (i: Issue): boolean => !q || String(i.id).includes(q) || i.subject.toLowerCase().includes(q) || i.project.name.toLowerCase().includes(q);
+    const match = (i: Issue): boolean => matchesFilter(i, filter)
+      && (!q || String(i.id).includes(q) || i.subject.toLowerCase().includes(q) || i.project.name.toLowerCase().includes(q));
     // Закріплені — окремим блоком угорі, з груп проєктів прибираються
     const isPinned = new Set(pinnedAll.map((i) => i.id));
     const rest = (list: Issue[]): Issue[] => list.filter((i) => match(i) && !isPinned.has(i.id));
@@ -128,7 +140,7 @@ export default function Tasks({ ctx }: { ctx: PopupCtx }): ReactElement {
       // net скидається після екшенів, а кеш закріплених — ні: беремо свіжіше
       pinnedList: pinnedAll.map((i) => net.get(i.id) ?? i).filter(match),
     };
-  }, [split, statuses, query, pinnedAll, net]);
+  }, [split, statuses, query, filter, pinnedAll, net]);
   const pinnedSet = new Set(pinned);
 
   // Куди воркфлоу дозволяє перевести мої й закріплені таски — щоб наперед засірити недоступні екшени
@@ -274,11 +286,17 @@ export default function Tasks({ ctx }: { ctx: PopupCtx }): ReactElement {
             <input aria-label={tr('Пошук тасок')} placeholder={tr('Номер, назва або проєкт')} value={query} onChange={(e) => setQuery(e.target.value)}
               className="min-w-0 grow border-0 bg-transparent text-[13px] outline-none placeholder:text-muted/70" />
           </label>}
+          <IconButton label={tr('Фільтри')} aria-expanded={filtersOpen} onClick={() => setFiltersOpen(!filtersOpen)} className={cx('relative shrink-0', filterSize(filter) > 0 && 'text-accent')}>
+            <Filter size={16} />
+            {filterSize(filter) > 0 && <span className="absolute -top-0.5 -right-0.5 rounded-full bg-accent px-1 text-[10px] font-semibold leading-[14px] text-white">{filterSize(filter)}</span>}
+          </IconButton>
           <Button size="sm" className="shrink-0" title={tr('Відкрити граф задач у вкладці')} onClick={() => void browser.tabs.create({ url: browser.runtime.getURL('/graph.html') })}>
             <Graph size={14} />{tr('Граф')}
           </Button>
         </div>
       )}
+
+      {total > 0 && filtersOpen && <TaskFilters issues={[...(issues as Issue[]), ...pinnedAll]} value={filter} onChange={changeFilter} />}
 
       <div className="scroll-thin flex grow flex-col gap-3 overflow-x-hidden overflow-y-auto px-4 pb-4">
         {!issues && !error && <div className="rounded-2xl bg-card p-4"><SkeletonRows rows={5} /></div>}
@@ -305,7 +323,7 @@ export default function Tasks({ ctx }: { ctx: PopupCtx }): ReactElement {
           </section>
         )}
 
-        {mineTotal > 0 && groups.length + pinnedList.length === 0 && <EmptyState icon={<Search size={18} />} title={tr('Нічого не знайдено')} text={tr('Зміни запит або очисти пошук.')} />}
+        {mineTotal > 0 && groups.length + pinnedList.length === 0 && <EmptyState icon={<Search size={18} />} title={tr('Нічого не знайдено')} text={filterSize(filter) > 0 ? tr('Зміни або скинь фільтри.') : tr('Зміни запит або очисти пошук.')} />}
 
         {renderGroups(groups, true)}
 

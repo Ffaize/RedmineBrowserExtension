@@ -4,7 +4,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import Tasks from '../entrypoints/popup/Tasks';
 import type { Issue, IssueRelation } from '../types/redmine';
-import { togglePinned } from '../lib/storage';
+import { loadTaskFilter, saveTaskFilter, togglePinned } from '../lib/storage';
 import { fakeBrowser } from './fakeBrowser';
 import type { Handler } from './fakeRedmine';
 import { TEAM, myIssue, tasksServer } from './fakeTasks';
@@ -95,6 +95,55 @@ describe('таски — дерево, трекер, related', () => {
     const { user } = await open();
     await user.click(screen.getByRole('button', { name: 'Граф' }));
     expect(fakeBrowser.tabs.create).toHaveBeenCalledWith({ url: 'chrome-extension://test/graph.html' });
+  });
+});
+
+describe('таски — фільтри', () => {
+  const V = { id: 9, name: '3.9.97' };
+  const list = (): Issue[] => [
+    { ...myIssue(1, 'Баг', 1), tracker: { id: 1, name: 'Bug' }, fixed_version: V },
+    { ...myIssue(2, 'Фіча', 3), fixed_version: V },
+    { ...myIssue(3, 'Без версії', 3) },
+  ];
+  const start = async () => {
+    await withServer(CONFIGURED, tasksServer({ issues: list() }).routes);
+    const ui = renderWithToast(<Tasks ctx={makeCtx({ settings: CONFIGURED })} />);
+    await screen.findByRole('button', { name: 'Граф' });
+    return ui;
+  };
+  const shown = (): string[] => ['Баг', 'Фіча', 'Без версії'].filter((t) => screen.queryByText(t));
+  const options = (name: string): (string | null)[] => within(screen.getByLabelText(name)).getAllByRole('option').map((o) => o.textContent);
+
+  it('поля поєднуються; варіанти — з задач; «Скинути» повертає все', async () => {
+    const user = userEvent.setup();
+    await start();
+    await user.click(screen.getByRole('button', { name: 'Фільтри' }));
+    expect(options('Трекер')).toEqual(['Трекер', 'Bug', 'Feature']);
+    expect(options('Версія')).toEqual(['Версія', '(без версії)', '3.9.97']);
+    await user.selectOptions(screen.getByLabelText('Версія'), '3.9.97');
+    expect(shown()).toEqual(['Баг', 'Фіча']);
+    await user.selectOptions(screen.getByLabelText('Статус'), 'In Progress');
+    expect(shown()).toEqual(['Фіча']);
+    await user.selectOptions(screen.getByLabelText('Трекер'), 'Bug');
+    expect(shown()).toEqual([]);
+    expect(screen.getByText('Зміни або скинь фільтри.')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Скинути' }));
+    expect(shown()).toHaveLength(3);
+    await user.selectOptions(screen.getByLabelText('Версія'), '(без версії)');
+    expect(shown()).toEqual(['Без версії']);
+  });
+
+  it('вибір переживає закриття popup і одразу видно; зниклий варіант лишається вибраним', async () => {
+    const user = userEvent.setup();
+    const ui = await start();
+    await user.click(screen.getByRole('button', { name: 'Фільтри' }));
+    await user.selectOptions(screen.getByLabelText('Трекер'), 'Bug');
+    ui.unmount();
+    await saveTaskFilter({ ...(await loadTaskFilter()), status: 'Зниклий' });
+    await start();
+    await waitFor(() => expect((screen.getByLabelText('Трекер') as HTMLSelectElement).value).toBe('Bug'));
+    expect((screen.getByLabelText('Статус') as HTMLSelectElement).value).toBe('Зниклий');
+    expect(screen.getByRole('button', { name: 'Фільтри' }).textContent).toBe('2');
   });
 });
 

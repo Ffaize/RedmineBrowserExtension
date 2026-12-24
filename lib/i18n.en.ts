@@ -635,4 +635,7 @@ export const EN: Record<string, string> = {
   'скопійована з': 'copied from',
   '#{0}: Redmine повернув не все — перевір статус і виконавця': '#{0}: Redmine did not restore everything — check the status and assignee',
   'Без змін у Redmine {0} {1}': 'No changes in Redmine for {0} {1}',
+  'Фільтри': 'Filters',
+  'Скинути': 'Reset',
+  'Зміни або скинь фільтри.': 'Change or reset the filters.',
 };
