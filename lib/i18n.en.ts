@@ -643,4 +643,6 @@ export const EN: Record<string, string> = {
   'Лише ланцюжок блокерів': 'Only the chain of blockers',
   'Тебе ніщо не блокує': 'Nothing blocks you',
   'Відкритих блокерів у твоїх задач немає': 'Your issues have no open blockers',
+  'Взяти на себе #{0}': 'Assign #{0} to me',
+  'Залогувати час у #{0}': 'Log time on #{0}',
 };

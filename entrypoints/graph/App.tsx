@@ -1,18 +1,19 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent, type ReactElement } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type ReactElement } from 'react';
 import { browser } from 'wxt/browser';
 import type { Issue, IssueStatus } from '../../types/redmine';
 import { useSettings, useTheme } from '../../components/hooks';
-import { Check, External, Graph, Minus, Plus, Refresh, Search } from '../../components/icons';
+import { Check, Clock, External, Flag, Graph, Minus, Plus, Refresh, Search } from '../../components/icons';
 import { CenterState, ErrorState, NotConfigured, SkeletonRows } from '../../components/States';
 import { StatusBadge } from '../../components/StatusBadge';
 import { useToast } from '../../components/Toast';
 import { TRACKER_STYLE, TrackerBadge } from '../../components/TrackerBadge';
 import { Button, IconButton, Spinner, Switch, cx } from '../../components/ui';
-import { clearGraphCache, getBlockerChain, getEpicProgress, getIssueNet, getMe, getMyTasks, getStatuses } from '../../lib/data';
+import { clearGraphCache, getBlockerChain, getEpicProgress, getIssueNet, getMe, getMyTasks, getStatuses, takeIssue } from '../../lib/data';
 import { layoutGraph, NODE_H, NODE_W, relationLabel, trackerKind, type EpicProgress, type GraphEdge, type GraphNode } from '../../lib/issueGraph';
+import { sendMessage } from '../../lib/messages';
 import { errorMessage } from '../../lib/redmine';
 import { isConfigured, type Settings } from '../../lib/settings';
-import { splitByAssignee } from '../../lib/taskActions';
+import { planSummary, splitByAssignee, takeAction } from '../../lib/taskActions';
 import { edgePath, fitView, zoomAt, type View } from './view';
 import { tr } from '../../lib/i18n';
 
@@ -55,6 +56,21 @@ function GraphScreen({ s }: { s: Settings }): ReactElement {
   );
   const layout = useMemo(() => layoutGraph(chain ?? (issues ? visible(issues) : [])), [chain, issues, visible]);
   const nodes = useMemo(() => new Map(layout.nodes.map((n) => [n.issue.id, n])), [layout]);
+
+  // Нові картки зсувають розкладку: задача, з якою працюємо, лишається на тому ж місці екрана
+  const keep = useRef(0);
+  const prevNodes = useRef(nodes);
+  useLayoutEffect(() => {
+    const a = prevNodes.current.get(keep.current);
+    const b = nodes.get(keep.current);
+    if (a && b) setView((v) => ({ ...v, x: v.x + (a.x - b.x) * v.k, y: v.y + (a.y - b.y) * v.k }));
+    keep.current = 0;
+    prevNodes.current = nodes;
+  }, [nodes]);
+  const addAround = (id: number, net: Issue[]): void => {
+    keep.current = id;
+    setIssues((prev) => new Map([...(prev as Map<number, Issue>), ...byId(net)])); // картка є ⇒ задачі завантажені
+  };
 
   const load = useCallback(async (force: boolean) => {
     setLoading(true);
@@ -150,13 +166,32 @@ function GraphScreen({ s }: { s: Settings }): ReactElement {
     if (chain) return; // у ланцюжку лише підсвічуємо — сусіди тут зайві
     setBusy(id);
     try {
-      const net = byId(await getIssueNet(s, [id]));
-      const all = new Map([...(issues as Map<number, Issue>), ...net]); // вузол є ⇒ задачі завантажені
-      const moved = layoutGraph(visible(all)).nodes.find((n) => n.issue.id === id) as GraphNode; // вузол видимий ⇒ лишається й після доповнення
-      setIssues(all);
-      setView((v) => ({ ...v, x: v.x + (node.x - moved.x) * v.k, y: v.y + (node.y - moved.y) * v.k }));
+      addAround(id, await getIssueNet(s, [id]));
     } catch (e) {
       toast({ text: errorMessage(e), tone: 'error', duration: 5000 });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  /** Перечитати задачу з оточенням і список моїх — без скидання камери. */
+  const refreshAround = async (id: number): Promise<void> => {
+    const [list, me, net] = await Promise.all([getMyTasks(s, true), getMe(s), getIssueNet(s, [id], true)]);
+    setOwn(new Set(splitByAssignee(list, me.id).mine.map((i) => i.id)));
+    addAround(id, net);
+  };
+
+  const take = async (id: number): Promise<void> => {
+    setBusy(id);
+    try {
+      const { plan, undo } = await takeIssue(s, id);
+      toast({
+        text: planSummary(id, takeAction().name, plan), duration: s.form.undoSeconds * 1000,
+        undo: async () => { try { await undo(); } finally { await refreshAround(id); } },
+      });
+      await refreshAround(id);
+    } catch (e) {
+      toast({ text: errorMessage(e), tone: 'error', duration: 7000 });
     } finally {
       setBusy(null);
     }
@@ -233,6 +268,7 @@ function GraphScreen({ s }: { s: Settings }): ReactElement {
               <NodeCard
                 key={n.issue.id} node={n} own={own.has(n.issue.id)} closed={closed.has(n.issue.status.id)} busy={busy === n.issue.id}
                 progress={progress[n.issue.id]} selected={selected === n.issue.id} dim={lit !== null && !lit.has(n.issue.id)}
+                onTake={() => void take(n.issue.id)} onLog={() => void sendMessage({ type: 'openLog', issueId: n.issue.id })}
                 onSelect={() => void select(n)} onOpen={() => void browser.tabs.create({ url: `${s.url}/issues/${n.issue.id}` })}
               />
             ))}
@@ -316,8 +352,11 @@ function Edges({ edges, nodes, lit, selected, w, h }: {
   );
 }
 
-function NodeCard({ node, own, closed, busy, progress, selected, dim, onSelect, onOpen }: {
+const CARD_BTN = 'flex h-6 w-6 items-center justify-center rounded-full bg-accent-bg text-accent cursor-pointer hover:bg-accent hover:text-white disabled:opacity-50';
+
+function NodeCard({ node, own, closed, busy, progress, selected, dim, onSelect, onOpen, onTake, onLog }: {
   node: GraphNode; own: boolean; closed: boolean; busy: boolean; progress?: EpicProgress; selected: boolean; dim: boolean; onSelect: () => void; onOpen: () => void;
+  onTake: () => void; onLog: () => void;
 }): ReactElement {
   const { issue } = node;
   const kind = trackerKind(issue.tracker.name);
@@ -344,6 +383,12 @@ function NodeCard({ node, own, closed, busy, progress, selected, dim, onSelect, 
           </span>
         )}
       </button>
+      {!closed && (
+        <span className="absolute right-1.5 bottom-1.5 flex gap-1 rounded-full bg-card opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+          {!own && <button type="button" disabled={busy} aria-label={tr('Взяти на себе #{0}', issue.id)} title={tr('Взяти на себе')} onClick={onTake} className={CARD_BTN}><Flag size={12} /></button>}
+          <button type="button" aria-label={tr('Залогувати час у #{0}', issue.id)} title={tr('Залогувати час')} onClick={onLog} className={CARD_BTN}><Clock size={12} /></button>
+        </span>
+      )}
       <span className="absolute top-1.5 right-1.5 flex h-5 w-5 items-center justify-center text-muted">
         {busy ? <Spinner size={12} /> : (
           <button type="button" aria-label={tr('Відкрити #{0} в Redmine', issue.id)} title={tr('Відкрити в Redmine')} onClick={onOpen} className="cursor-pointer hover:text-accent"><External size={13} /></button>

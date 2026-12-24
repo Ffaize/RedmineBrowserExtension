@@ -169,6 +169,29 @@ describe('граф задач', () => {
     expect(screen.queryByText(/500/)).toBeNull();
   });
 
+  it('«Взяти на себе» на картці: задача стає моєю, «Скасувати» повертає', async () => {
+    const { user, srv } = await open();
+    await screen.findByText('Моя');
+    expect(screen.queryByRole('button', { name: 'Взяти на себе #2' })).toBeNull(); // моя
+    expect(screen.queryByRole('button', { name: /#3$/ })).toBeNull(); // закрита
+    await user.click(screen.getByRole('button', { name: 'Взяти на себе #5' }));
+    expect(await screen.findByText('#5 · Взяти на себе: Призначено → Іван Петренко, Статус → To Do')).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Взяти на себе #5' })).toBeNull());
+    expect(within(node('Блокер')).getByText('To Do')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Скасувати' }));
+    expect(await screen.findByRole('button', { name: 'Взяти на себе #5' })).toBeTruthy();
+    expect(srv.puts.map((p) => p.body)).toEqual([{ issue: { assigned_to_id: 5, status_id: 2 } }, { issue: { assigned_to_id: 7, status_id: 1 } }]);
+  });
+
+  it('взяти не вдалося — тост; «Залогувати час» просить фон відкрити форму', async () => {
+    const { user } = await open(make(), { 'PUT /issues/*': () => new Response('', { status: 403 }) });
+    await screen.findByText('Моя');
+    await user.click(screen.getByRole('button', { name: 'Взяти на себе #5' }));
+    expect(await screen.findByText('Немає доступу або REST API вимкнено')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Залогувати час у #2' }));
+    expect(fakeBrowser.runtime.sendMessage).toHaveBeenCalledWith({ type: 'openLog', issueId: 2 });
+  });
+
   it('масштаб, перетягування, відкрити в Redmine', async () => {
     const { user } = await open();
     await screen.findByText('Моя');
