@@ -47,6 +47,10 @@ export default function SettingsPage({ settings, openMeetings, openTasks, openWi
       toast({ text: tr('Обери хоча б один робочий день'), tone: 'error' });
       return;
     }
+    if (draft.lunch.from > draft.lunch.to) {
+      toast({ text: tr('Обід: час «з» має бути раніше за «до»'), tone: 'error' });
+      return;
+    }
     setSaving(true);
     try {
       const saved = await saveSettings(draft);
@@ -82,6 +86,14 @@ export default function SettingsPage({ settings, openMeetings, openTasks, openWi
         <div className="flex items-center gap-3 rounded-2xl bg-card px-4 py-3.5">
           <div className="grow">{tr('Робочі дні')}</div>
           <WeekdayPicker value={draft.workdays} onChange={(w) => set('workdays', w)} />
+        </div>
+        <div className="flex items-center gap-3 rounded-2xl bg-card px-4 py-3.5">
+          <div className="grow">
+            <div>{tr('Обід')}</div>
+            <div className="text-[12px] text-muted">{tr('Не віднімається від норми, коли позначаєш відсутність годинами. Без обіду — постав однаковий час')}</div>
+          </div>
+          <TimeField label={tr('Обід: з')} value={draft.lunch.from} onChange={(from) => set('lunch', { ...draft.lunch, from })} />
+          <TimeField label={tr('Обід: до')} value={draft.lunch.to} onChange={(to) => set('lunch', { ...draft.lunch, to })} />
         </div>
         <div className="rounded-2xl bg-card px-4 py-1.5">
           {([

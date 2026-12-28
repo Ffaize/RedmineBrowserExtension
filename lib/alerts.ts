@@ -6,9 +6,10 @@
  * 3. warning  — попередній робочий день менше норми, ще відкритий
  */
 import {
-  addDays, eachDay, formatDayHuman, formatDayShort, formatTime, isWorkday, monthKey, monthName,
-  monthStart, previousWorkday, todayISO, toISO, type ISODate,
+  addDays, eachDay, formatDayHuman, formatDayShort, formatTime, monthKey, monthName,
+  monthStart, todayISO, toISO, type ISODate,
 } from './dates';
+import { isActiveDay, normFor, previousActiveDay } from './absences';
 import { formatHours, plural, round2 } from './format';
 import { canLog, closeMoment, deadline } from './rules';
 import type { StatsConfig } from './stats';
@@ -47,9 +48,9 @@ export interface AlertToggles {
 const PRIORITY: Record<AlertLevel, number> = { critical: 0, urgent: 1, warning: 2 };
 
 function gapFor(date: ISODate, byDay: Map<ISODate, number>, cfg: StatsConfig, ok: OkMarks): DayGap | null {
-  if (!isWorkday(date, cfg.workdays) || ok[date]) return null;
+  if (!isActiveDay(date, cfg) || ok[date]) return null;
   const hours = byDay.get(date) ?? 0;
-  const missing = round2(cfg.normHours - hours);
+  const missing = round2(normFor(date, cfg) - hours);
   return missing > 0 ? { date, hours, missing } : null;
 }
 
@@ -121,7 +122,7 @@ export function computeAlerts(
 
   // 3. Попередній робочий день менше норми
   if (toggles.yesterday) {
-    const prev = previousWorkday(today, cfg.workdays);
+    const prev = previousActiveDay(today, cfg);
     if (prev && !used.has(prev) && canLog(prev, now, cfg.rules, cfg.workdays)) {
       const g = gapFor(prev, byDay, cfg, ok);
       if (g) {
@@ -134,7 +135,7 @@ export function computeAlerts(
           days: [g],
           missing: g.missing,
           deadline: dl,
-          strong: tr('{0}: {1} з {2} год', label, formatHours(g.hours), formatHours(cfg.normHours)),
+          strong: tr('{0}: {1} з {2} год', label, formatHours(g.hours), formatHours(normFor(prev, cfg))),
           text: tr('можна до {0}', formatDayHuman(lastDay)),
         });
       }

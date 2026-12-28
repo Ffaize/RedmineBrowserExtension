@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState,type ReactElement, type ReactNode } from 'react';
 import type { Issue, TimeEntry } from '../../types/redmine';
-import { useOkMarks, useSettings, useTheme } from '../../components/hooks';
+import { useAbsences, useOkMarks, useSettings, useTheme } from '../../components/hooks';
 import { ErrorState, NotConfigured } from '../../components/States';
 import { Spinner } from '../../components/ui';
 import { OPEN_FRESH_MS, getEntries, getIssuesByIds, getRecentEntries, getVersions, type Force } from '../../lib/data';
@@ -14,6 +14,7 @@ import { LogDetails, LogPick } from './LogFlow';
 import Meetings from './Meetings';
 import EntryEdit from './EntryEdit';
 import AsyncDaily from './AsyncDaily';
+import CalendarScreen from './CalendarScreen';
 import CopyDay from './CopyDay';
 import DayEntries from './DayEntries';
 import Tasks from './Tasks';
@@ -26,6 +27,7 @@ type Screen =
   | { name: 'edit'; entry: TimeEntry; fromDay?: boolean }
   | { name: 'day'; date: string }
   | { name: 'daily'; date: string }
+  | { name: 'calendar'; date?: string }
   | { name: 'meetings' }
   | { name: 'copy' }
   | { name: 'tasks' };
@@ -33,9 +35,12 @@ type Screen =
 export default function App(): ReactElement {
   const { settings } = useSettings();
   const okMarks = useOkMarks();
+  const absences = useAbsences();
   useTheme(settings?.view.theme);
 
   const [screen, setScreen] = useState<Screen>({ name: 'overview' });
+  // Екран дня відкрито з календаря — «Назад» (і після правок записів теж) веде в календар
+  const [viaCalendar, setViaCalendar] = useState(false);
   const [month, setMonth] = useState<MonthKey>(monthKey(todayISO()));
   const [recent, setRecent] = useState<TimeEntry[] | null>(null);
   const [monthEntries, setMonthEntries] = useState<TimeEntry[] | null>(null);
@@ -121,6 +126,7 @@ export default function App(): ReactElement {
   const ctx: PopupCtx = {
     settings,
     okMarks,
+    absences,
     recent,
     monthEntries,
     month,
@@ -132,12 +138,13 @@ export default function App(): ReactElement {
     reload: load,
     freshOnce,
     go: {
-      overview: () => { setScreen({ name: 'overview' }); void savePopupTab('time'); },
+      overview: () => { setViaCalendar(false); setScreen({ name: 'overview' }); void savePopupTab('time'); },
       pick: (date?: string, fromDay?: boolean) => setScreen({ name: 'pick', date, fromDay }),
       details: (issue: Issue, date?: string, from?: 'tasks' | 'day') => setScreen({ name: 'details', issue, date, from }),
       edit: (entry: TimeEntry, fromDay?: boolean) => setScreen({ name: 'edit', entry, fromDay }),
       day: (date: string) => setScreen({ name: 'day', date }),
       daily: (date: string) => setScreen({ name: 'daily', date }),
+      calendar: (date?: string) => { setViaCalendar(true); setScreen({ name: 'calendar', date }); },
       meetings: () => setScreen({ name: 'meetings' }),
       copy: () => setScreen({ name: 'copy' }),
       tasks: () => { setScreen({ name: 'tasks' }); void savePopupTab('tasks'); },
@@ -151,7 +158,8 @@ export default function App(): ReactElement {
         {screen.name === 'pick' && <LogPick ctx={ctx} date={screen.date} fromDay={screen.fromDay} />}
         {screen.name === 'details' && <LogDetails ctx={ctx} issue={screen.issue} date={screen.date} from={screen.from} />}
         {screen.name === 'edit' && <EntryEdit ctx={ctx} entry={screen.entry} fromDay={screen.fromDay} />}
-        {screen.name === 'day' && <DayEntries ctx={ctx} date={screen.date} />}
+        {screen.name === 'day' && <DayEntries ctx={ctx} date={screen.date} onBack={viaCalendar ? () => ctx.go.calendar(screen.date) : ctx.go.overview} />}
+        {screen.name === 'calendar' && <CalendarScreen ctx={ctx} date={screen.date} />}
         {screen.name === 'daily' && <AsyncDaily ctx={ctx} date={screen.date} />}
         {screen.name === 'meetings' && <Meetings ctx={ctx} />}
         {screen.name === 'copy' && <CopyDay ctx={ctx} />}

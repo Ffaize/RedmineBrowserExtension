@@ -25,18 +25,18 @@ export function PopupHeader({
 }: {
   ctx: PopupCtx; tab: 'time' | 'tasks'; tasksCount?: number; busy?: boolean; onReload?: () => Promise<void>;
 }): ReactElement {
-  const { settings: s, okMarks, recent } = ctx;
+  const { settings: s, okMarks, absences, recent } = ctx;
   const toast = useToast();
   const [reloading, setReloading] = useState(false);
 
   const byDay = useMemo(() => hoursByDay(recent ?? []), [recent]);
-  const cfg = statsConfig(s);
+  const cfg = statsConfig(s, absences);
   const today = todayISO();
   const st = useMemo(() => streak(byDay, today, cfg, okMarks), [byDay, today, cfg, okMarks]);
   const alerts = useMemo(
     () => (recent ? computeAlerts(new Date(), byDay, cfg, okMarks, s.alerts) : []),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [recent, byDay, okMarks, s],
+    [recent, byDay, okMarks, absences, s],
   );
 
   const markOk = async (a: Alert, reason: string): Promise<void> => {

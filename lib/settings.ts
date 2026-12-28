@@ -1,8 +1,9 @@
 /** Тип налаштувань і дефолти (чисті дані, без browser API). */
+import { DEFAULT_LUNCH, type Lunch } from './absences';
 import { DEFAULT_RULES, type LogRules } from './rules';
 import { DEFAULT_SCHEDULE, DEFAULT_VERSION_RULE, ruleFromVersions, type SprintSchedule, type VersionDef, type VersionRule } from './sprints';
 import { DEFAULT_QUICK_TASKS, type QuickTask } from './quickTasks';
-import type { ISODate } from './dates';
+import { parseTime, type ISODate } from './dates';
 import { DEFAULT_ACTIONS, normalizeActions, type TaskAction } from './taskActions';
 import type { GitLabSettings } from './gitlab';
 import { LANG_SETTINGS, type LangSetting } from './i18n';
@@ -26,6 +27,8 @@ export interface Settings {
   normHours: number;
   /** Пн..Нд */
   workdays: boolean[];
+  /** Обід: не віднімається від норми, коли відсутність задано годинами */
+  lunch: Lunch;
   reminders: {
     morning: Reminder;
     evening: Reminder;
@@ -99,6 +102,7 @@ export const DEFAULT_SETTINGS: Settings = {
   setupDone: false,
   normHours: 8,
   workdays: [true, true, true, true, true, false, false],
+  lunch: DEFAULT_LUNCH,
   reminders: {
     morning: { enabled: true, time: '10:00' },
     evening: { enabled: true, time: '17:30' },
@@ -187,6 +191,7 @@ export function migrateSettings(raw: unknown): Settings {
   // Копія дефолтів, щоб результат не ділив об'єкти з DEFAULT_SETTINGS
   const merged = deepMerge(structuredClone(DEFAULT_SETTINGS), raw);
   if (merged.workdays.length !== 7) merged.workdays = DEFAULT_SETTINGS.workdays;
+  if (!(parseTime(merged.lunch.from) <= parseTime(merged.lunch.to))) merged.lunch = { ...DEFAULT_LUNCH };
   merged.version = SETTINGS_VERSION;
   merged.url = normalizeUrl(merged.url);
   merged.gitlab.url = normalizeUrl(merged.gitlab.url);

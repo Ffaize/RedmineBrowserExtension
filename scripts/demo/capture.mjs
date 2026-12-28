@@ -22,12 +22,16 @@ const SHOTS = [
   {
     name: 'day', page: 'popup',
     steps: [
-      // Клік по вчорашньому дню (перший рядок із записами — сьогодні) → екран дня, дві галочки, панель «Дата»
-      `[...document.querySelectorAll('div[title]')].filter((d) => /записи дня|day’s entries/.test(d.title))[1].click()`,
+      // Клік по вчорашньому дню (перший рядок із записами — сьогодні; у понеділок п’ятниця вже закрита — тоді сьогодні) → екран дня, дві галочки, панель «Дата»
+      `(([today, prev]) => (prev ?? today).click())([...document.querySelectorAll('div[title]')].filter((d) => /записи дня|day’s entries/.test(d.title)))`,
       `document.querySelectorAll('[role=checkbox]')[1].click()`,
       `document.querySelectorAll('[role=checkbox]')[3].click()`,
       `[...document.querySelectorAll('button[aria-pressed]')][0].click()`,
     ],
+  },
+  {
+    name: 'calendar', page: 'popup',
+    steps: [`[...document.querySelectorAll('button')].find((b) => /^(Календар|Calendar)$/.test(b.ariaLabel)).click()`],
   },
   { name: 'log-pick', page: 'popup', query: 'intent=pick' },
   { name: 'log-details', page: 'popup', query: 'intent=details&issue=4210' },

@@ -4,16 +4,15 @@
 import type { TimeEntry } from '../types/redmine';
 import {
   addDays, eachDay, endOfWeek, isWorkday, minDate, weeksOfMonth,
-  type ISODate, type MonthKey, type Workdays,
+  type ISODate, type MonthKey,
 } from './dates';
+import { absencesOn, isActiveDay, isDayOff, normFor, type Absence, type NormConfig } from './absences';
 import { round2 } from './format';
 import { tr } from './i18n';
 import { canLog, type LogRules } from './rules';
 import type { OkMarks } from './settings';
 
-export interface StatsConfig {
-  normHours: number;
-  workdays: Workdays;
+export interface StatsConfig extends NormConfig {
   rules: LogRules;
 }
 
@@ -42,18 +41,20 @@ export function inRange(entries: readonly TimeEntry[], from: ISODate, to: ISODat
   return entries.filter((e) => e.spent_on >= from && e.spent_on <= to);
 }
 
-/** Норма на день з урахуванням «Це норм»: позначений день не дає нестачі. */
+/** Норма на день з урахуванням відсутностей і «Це норм»: позначений день не дає нестачі. */
 export function dayNorm(date: ISODate, hours: number, cfg: StatsConfig, ok: OkMarks): number {
-  if (!isWorkday(date, cfg.workdays)) return 0;
-  if (ok[date]) return Math.min(cfg.normHours, hours);
-  return cfg.normHours;
+  const norm = normFor(date, cfg);
+  return ok[date] ? Math.min(norm, hours) : norm;
 }
 
 export interface DaySummary {
   date: ISODate;
   hours: number;
   norm: number;
+  /** Робочий день, у який я працюю (вихідний або відпустка цілий день — false) */
   workday: boolean;
+  /** Відсутності в цей день (у вихідний — порожньо) */
+  absences: Absence[];
   entries: TimeEntry[];
   /** День закритий для логування */
   closed: boolean;
@@ -68,11 +69,12 @@ export function summarizeDay(
 ): DaySummary {
   const entries = byDay.get(date) ?? [];
   const hours = sumHours(entries);
-  const workday = isWorkday(date, cfg.workdays);
-  const norm = workday ? cfg.normHours : 0;
+  const workday = isActiveDay(date, cfg);
+  const norm = normFor(date, cfg);
   const isOk = Boolean(ok[date]);
   return {
     date, hours, norm, workday, entries,
+    absences: isWorkday(date, cfg.workdays) ? absencesOn(date, cfg.absences ?? []) : [],
     closed: !canLog(date, now, cfg.rules, cfg.workdays),
     ok: isOk,
     missing: workday && !isOk ? round2(Math.max(0, norm - hours)) : 0,
@@ -124,7 +126,7 @@ function buildWeeks(
       .map((d) => summarizeDay(d, byDay, cfg, ok, now))
       .reverse();
     // Тиждень лише з вихідними без логів — порожня картка не потрібна
-    if (!days.some((d) => d.workday || d.hours > 0)) continue;
+    if (!days.some((d) => d.workday || d.hours > 0 || d.absences.length > 0)) continue;
     const total = round2(days.reduce((s, d) => s + d.hours, 0));
     const norm = round2(days.reduce((s, d) => s + dayNorm(d.date, d.hours, cfg, ok), 0));
     const scale = Math.max(cfg.normHours, ...days.map((d) => d.hours), 0.01);
@@ -177,7 +179,7 @@ export function byIssue(entries: readonly TimeEntry[]): GroupRow[] {
 
 /**
  * Стрік: кількість поспіль робочих днів із виконаною нормою (або «Це норм»),
- * рахуючи назад від сьогодні. Сьогодні враховується, лише якщо норму вже виконано.
+ * рахуючи назад від сьогодні. Відпустка пропускається, як вихідний. Сьогодні враховується, лише якщо норму вже виконано.
  */
 export function streak(
   byDay: Map<ISODate, number>, today: ISODate, cfg: StatsConfig, ok: OkMarks, limitDays = 400,
@@ -185,11 +187,11 @@ export function streak(
   if (!cfg.workdays.some(Boolean)) return 0;
   let count = 0;
   let d = today;
-  const met = (date: ISODate): boolean => Boolean(ok[date]) || (byDay.get(date) ?? 0) >= cfg.normHours;
-  if (isWorkday(d, cfg.workdays) && met(d)) count++;
+  const met = (date: ISODate): boolean => Boolean(ok[date]) || (byDay.get(date) ?? 0) >= normFor(date, cfg);
+  if (isActiveDay(d, cfg) && met(d)) count++;
   for (let i = 0; i < limitDays; i++) {
     d = addDays(d, -1);
-    if (!isWorkday(d, cfg.workdays)) continue;
+    if (!isActiveDay(d, cfg)) continue;
     if (!met(d)) break;
     count++;
   }
@@ -203,8 +205,8 @@ export function bestStreak(
   let best = 0;
   let cur = 0;
   for (const d of eachDay(from, to)) {
-    if (!isWorkday(d, cfg.workdays)) continue;
-    if (ok[d] || (byDay.get(d) ?? 0) >= cfg.normHours) {
+    if (!isActiveDay(d, cfg)) continue;
+    if (ok[d] || (byDay.get(d) ?? 0) >= normFor(d, cfg)) {
       cur++;
       best = Math.max(best, cur);
     } else cur = 0;
@@ -216,9 +218,9 @@ export interface PeriodKpis {
   total: number;
   /** Норма до сьогодні (включно) */
   norm: number;
-  /** Повна норма до сьогодні (включно): робочі дні × норма, без урахування «Це норм» */
+  /** Повна норма до сьогодні (включно): норма робочих днів мінус відсутності, без урахування «Це норм» */
   fullNorm: number;
-  /** Повна норма за весь період (усі робочі дні × норма), без урахування «Це норм» */
+  /** Повна норма за весь період (усі робочі дні мінус відсутності), без урахування «Це норм» */
   periodNorm: number;
   diff: number;
   avgPerWorkday: number;
@@ -241,28 +243,29 @@ export function periodKpis(
   const total = sumHours(list);
   const end = minDate(to, today);
   let norm = 0;
+  let fullNorm = 0;
   let workdays = 0;
   let without = 0;
   if (from <= end) {
     for (const d of eachDay(from, end)) {
       const h = byDay.get(d) ?? 0;
       norm += dayNorm(d, h, cfg, ok);
-      if (!isWorkday(d, cfg.workdays)) continue;
+      // Максимум до сьогодні: позначки «Це норм» не зменшують, відсутності — так
+      fullNorm += normFor(d, cfg);
+      if (!isActiveDay(d, cfg)) continue;
       workdays++;
       if (d < today && h === 0 && !ok[d]) without++;
     }
   }
   norm = round2(norm);
-  // Максимум до сьогодні: робочі дні × норма, позначки «Це норм» не зменшують
-  const fullNorm = round2(workdays * cfg.normHours);
-  // Максимум за період: усі робочі дні × норма, позначки «Це норм» не зменшують
+  // Максимум за період
   let periodNorm = 0;
-  for (const d of eachDay(from, to)) if (isWorkday(d, cfg.workdays)) periodNorm += cfg.normHours;
+  for (const d of eachDay(from, to)) periodNorm += normFor(d, cfg);
   const allByDay = hoursByDay(allEntries);
   return {
     total,
     norm,
-    fullNorm,
+    fullNorm: round2(fullNorm),
     periodNorm: round2(periodNorm),
     diff: round2(total - norm),
     avgPerWorkday: workdays ? round2(total / workdays) : 0,
@@ -314,14 +317,15 @@ export function lastDayWithEntries(entries: readonly TimeEntry[], today: ISODate
   return best;
 }
 
-export type HeatLevel = 'none' | 'zero' | 'low' | 'full' | 'ok' | 'future';
+export type HeatLevel = 'none' | 'zero' | 'low' | 'full' | 'ok' | 'off' | 'future';
 
-/** Рівень клітинки хітмапу. */
+/** Рівень клітинки хітмапу; відпустку видно й наперед. */
 export function heatLevel(date: ISODate, hours: number, today: ISODate, cfg: StatsConfig, ok: OkMarks): HeatLevel {
+  if (isDayOff(date, cfg)) return hours > 0 ? 'full' : 'off';
   if (date > today) return 'future';
   if (ok[date]) return 'ok';
   if (!isWorkday(date, cfg.workdays)) return hours > 0 ? 'full' : 'none';
-  if (hours >= cfg.normHours) return 'full';
+  if (hours >= normFor(date, cfg)) return 'full';
   if (hours > 0) return 'low';
   return date === today ? 'none' : 'zero';
 }

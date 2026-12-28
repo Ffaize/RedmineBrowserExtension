@@ -4,6 +4,7 @@ import { StatusBadge } from './StatusBadge';
 import type { TimeEntry } from '../types/redmine';
 import { formatDM, formatDayShort } from '../lib/dates';
 import { formatHours } from '../lib/format';
+import { KIND_LABELS, absenceText, type Absence } from '../lib/absences';
 import type { DaySummary, WeekSummary } from '../lib/stats';
 import { Check, Copy, Lock, Plus } from './icons';
 import { cx } from './ui';
@@ -96,12 +97,16 @@ function DayRow({
   const zero = day.workday && day.hours === 0 && !day.ok;
   // Вихідний без логів — не нестача: спокійна лінія з галочкою замість смуги
   const rest = !day.workday && day.hours === 0;
+  // Рядок без логів цілий день відсутнього: назва замість галочки
+  const away = rest ? day.absences[0] : undefined;
+  const absent = day.absences.map((a: Absence) => absenceText(a)).join(', ');
+  const restText = away ? absent : tr('Вихідний');
   const normPct = day.norm > 0 ? Math.min(100, (day.norm / scale) * 100) : null;
   return (
     <div
       className={cx('group flex h-7 items-center gap-2.5 rounded-lg px-1.5 -mx-1.5 transition-colors duration-200', onClick && 'cursor-pointer hover:bg-hover')}
       onClick={onClick}
-      title={onClick ? (rest ? tr('Вихідний · можна залогувати') : day.entries.length > 0 ? tr('Переглянути й змінити записи дня') : tr('Залогувати на цей день')) : rest ? tr('Вихідний') : undefined}
+      title={onClick ? (rest ? tr('{0} · можна залогувати', restText) : day.entries.length > 0 ? tr('Переглянути й змінити записи дня') : tr('Залогувати на цей день')) : rest ? restText : absent || undefined}
     >
       <span className={cx('w-[54px] shrink-0 text-[12px]', isToday ? 'font-semibold text-fg' : 'text-muted', !day.workday && 'opacity-70')}>
         {isToday ? tr('сьогодні') : formatDayShort(day.date)}
@@ -112,9 +117,13 @@ function DayRow({
       {rest ? (
         <div className="relative flex h-2 grow items-center" data-testid="rest-day">
           <span className="h-px w-full bg-line" aria-hidden="true" />
-          <span className="absolute left-1/2 flex h-4 w-4 -translate-x-1/2 items-center justify-center rounded-full bg-card text-muted ring-1 ring-line" aria-hidden="true">
-            <Check size={9} />
-          </span>
+          {away ? (
+            <span className="absolute left-1/2 -translate-x-1/2 rounded-full bg-accent-bg px-2 text-[11px] leading-4 font-semibold text-accent">{tr(KIND_LABELS[away.kind])}</span>
+          ) : (
+            <span className="absolute left-1/2 flex h-4 w-4 -translate-x-1/2 items-center justify-center rounded-full bg-card text-muted ring-1 ring-line" aria-hidden="true">
+              <Check size={9} />
+            </span>
+          )}
         </div>
       ) : (
         <div className="relative flex h-2 grow overflow-visible rounded-full bg-track">

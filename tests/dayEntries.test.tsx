@@ -35,7 +35,7 @@ async function open(opts: { extra?: Record<string, Handler>; entries?: TimeEntry
   const settings = opts.settings ?? CONFIGURED;
   const f = await withServer(settings, { ...srv.routes, ...opts.extra });
   const ctx = makeCtx({ settings, recent: [...list, other], monthEntries: [...list, other] });
-  renderWithToast(<DayEntries ctx={ctx} date={opts.date ?? '2026-12-01'} />);
+  renderWithToast(<DayEntries ctx={ctx} date={opts.date ?? '2026-12-01'} onBack={ctx.go.overview} />);
   return { srv, f, ctx, list, user: userEvent.setup() };
 }
 

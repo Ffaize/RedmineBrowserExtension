@@ -1,6 +1,7 @@
 /** Типізована обгортка над browser.storage.local + кеш з TTL. */
 import { browser } from 'wxt/browser';
 import { migrateSettings, normalizeUrl, type OkMark, type OkMarks, type Settings } from './settings';
+import { normalizeAbsences, type Absence } from './absences';
 import type { ISODate } from './dates';
 import type { MrSeen } from './mrComments';
 import type { TaskWatch } from './taskWatch';
@@ -10,6 +11,7 @@ import { resolveLang, setLang, tr } from './i18n';
 
 const KEY_SETTINGS = 'settings';
 const KEY_OK = 'okMarks';
+const KEY_ABSENCES = 'absences';
 const KEY_NOTIFIED = 'notified';
 const KEY_META = 'meta';
 const CACHE_PREFIX = 'cache:';
@@ -159,6 +161,21 @@ export async function saveOkMarks(marks: OkMarks): Promise<void> {
   await browser.storage.local.set({ [KEY_OK]: marks });
 }
 
+/** Відпустки й відсутності з календаря. */
+export async function loadAbsences(): Promise<Absence[]> {
+  return normalizeAbsences(await getRaw(KEY_ABSENCES));
+}
+
+/** Додати відсутність або замінити наявну з тим самим id. */
+export async function saveAbsence(a: Absence): Promise<void> {
+  const rest = (await loadAbsences()).filter((x) => x.id !== a.id);
+  await browser.storage.local.set({ [KEY_ABSENCES]: [...rest, a].sort((x, y) => x.from.localeCompare(y.from)) });
+}
+
+export async function removeAbsence(id: string): Promise<void> {
+  await browser.storage.local.set({ [KEY_ABSENCES]: (await loadAbsences()).filter((x) => x.id !== id) });
+}
+
 export async function loadMeta(): Promise<Meta> {
   const raw = await getRaw(KEY_META);
   const m = (typeof raw === 'object' && raw !== null ? raw : {}) as Partial<Meta>;
@@ -236,6 +253,7 @@ export async function cacheClear(prefix = ''): Promise<void> {
 export interface ExportData {
   settings: Settings;
   okMarks: OkMarks;
+  absences: Absence[];
 }
 
 export async function exportAll(includeKey: boolean): Promise<ExportData> {
@@ -243,6 +261,7 @@ export async function exportAll(includeKey: boolean): Promise<ExportData> {
   return {
     settings: includeKey ? settings : { ...settings, apiKey: '', gitlab: { ...settings.gitlab, token: '' } },
     okMarks: await loadOkMarks(),
+    absences: await loadAbsences(),
   };
 }
 
@@ -250,7 +269,7 @@ export async function importAll(raw: unknown): Promise<Settings> {
   if (typeof raw !== 'object' || raw === null || !('settings' in raw)) {
     throw new Error(tr('Файл не схожий на експорт налаштувань'));
   }
-  const data = raw as { settings: unknown; okMarks?: unknown };
+  const data = raw as { settings: unknown; okMarks?: unknown; absences?: unknown };
   const current = await loadSettings();
   const incoming = migrateSettings(data.settings);
   const merged: Settings = {
@@ -265,6 +284,8 @@ export async function importAll(raw: unknown): Promise<Settings> {
   if (typeof data.okMarks === 'object' && data.okMarks !== null) {
     await browser.storage.local.set({ [KEY_OK]: data.okMarks });
   }
+  // У файлах старих версій відсутностей немає — свої лишаються
+  if (Array.isArray(data.absences)) await browser.storage.local.set({ [KEY_ABSENCES]: normalizeAbsences(data.absences) });
   return merged;
 }
 

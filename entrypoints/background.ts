@@ -1,16 +1,17 @@
 import { browser } from 'wxt/browser';
 import { defineBackground } from 'wxt/utils/define-background';
+import { isActiveDay, normFor } from '../lib/absences';
 import { computeAlerts, hasDeadlineToday } from '../lib/alerts';
 import { computeBadge } from '../lib/badge';
 import { getRecentEntries, invalidateEntries, recentEntriesStorageKey } from '../lib/data';
 import { redmineScriptMatches } from '../lib/redminePage';
-import { isWorkday, todayISO } from '../lib/dates';
+import { todayISO } from '../lib/dates';
 import { COMMAND_INTENTS, saveIntent, type PopupIntent } from '../lib/intent';
 import { isMessage } from '../lib/messages';
 import { dueNotifications, statsConfig, type DueNotification } from '../lib/notifications';
 import { isConfigured, type Settings } from '../lib/settings';
 import { hoursByDay, streak } from '../lib/stats';
-import { loadMeta, loadOkMarks, loadSettings, markNotified, savePopupTab, updateMeta, wasNotified } from '../lib/storage';
+import { loadAbsences, loadMeta, loadOkMarks, loadSettings, markNotified, savePopupTab, updateMeta, wasNotified } from '../lib/storage';
 import { checkTasks, notifiedIssue } from '../lib/taskWatch';
 import { tr } from '../lib/i18n';
 
@@ -145,16 +146,16 @@ async function doRefresh(force: boolean, settings?: Settings): Promise<void> {
   try {
     const now = new Date();
     const today = todayISO(now);
-    const [entries, ok, meta] = await Promise.all([getRecentEntries(s, force), loadOkMarks(), loadMeta()]);
+    const [entries, ok, meta, absences] = await Promise.all([getRecentEntries(s, force), loadOkMarks(), loadMeta(), loadAbsences()]);
     const byDay = hoursByDay(entries);
-    const cfg = statsConfig(s);
+    const cfg = statsConfig(s, absences);
     const alerts = computeAlerts(now, byDay, cfg, ok, s.alerts);
 
     const badge = computeBadge({
       mode: s.view.badge,
       todayHours: byDay.get(today) ?? 0,
-      norm: s.normHours,
-      workday: isWorkday(today, s.workdays),
+      norm: normFor(today, cfg),
+      workday: isActiveDay(today, cfg),
       deadlineToday: hasDeadlineToday(alerts, now),
     });
     if (badge) {
@@ -163,7 +164,7 @@ async function doRefresh(force: boolean, settings?: Settings): Promise<void> {
       await browser.action.setTitle({ title: badge.title });
     } else await clearBadge();
 
-    for (const n of dueNotifications(now, byDay, s, ok, meta.bestStreak)) {
+    for (const n of dueNotifications(now, byDay, s, ok, meta.bestStreak, absences)) {
       if (await wasNotified(n.key)) continue;
       await markNotified(n.key);
       await notify(n);

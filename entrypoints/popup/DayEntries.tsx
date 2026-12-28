@@ -6,9 +6,11 @@ import { StatusBadge } from '../../components/StatusBadge';
 import { useToast } from '../../components/Toast';
 import { Button, Spinner, cx } from '../../components/ui';
 import { createEntries, deleteEntries, entryValues, getActivities, getIssuesByIds, updateEntries, updateEntry } from '../../lib/data';
+import { normAfterAbsences } from '../../lib/absences';
 import { todayISO } from '../../lib/dates';
 import { formatHours, round2 } from '../../lib/format';
 import { sendMessage } from '../../lib/messages';
+import { statsConfig } from '../../lib/notifications';
 import { errorMessage } from '../../lib/redmine';
 import { openDates } from '../../lib/rules';
 import { dayLabel } from './LogFlow';
@@ -24,7 +26,7 @@ type Mode = 'date' | 'activity' | 'comment';
  * змінити їм активність чи коментар або видалити — одним кліком, з «Скасувати» в тості.
  * Клік по запису — звичайний екран «Змінити запис», після нього — назад сюди.
  */
-export default function DayEntries({ ctx, date }: { ctx: PopupCtx; date: string }): ReactElement {
+export default function DayEntries({ ctx, date, onBack }: { ctx: PopupCtx; date: string; onBack: () => void }): ReactElement {
   const s = ctx.settings;
   const toast = useToast();
   const now = new Date();
@@ -140,8 +142,8 @@ export default function DayEntries({ ctx, date }: { ctx: PopupCtx; date: string 
     <>
       <ScreenHeader
         title={dayLabel(date, today)}
-        sub={trx('{0} / {1} год · записів: {2}', formatHours(total), formatHours(s.normHours), entries.length)}
-        onBack={ctx.go.overview}
+        sub={trx('{0} / {1} год · записів: {2}', formatHours(total), formatHours(normAfterAbsences(date, statsConfig(s, ctx.absences))), entries.length)}
+        onBack={onBack}
       />
       <div className="scroll-thin flex grow flex-col gap-3 overflow-x-hidden overflow-y-auto px-4 pb-4">
         {entries.length === 0 ? (

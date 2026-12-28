@@ -4,9 +4,11 @@ import { StatusBadge } from '../../components/StatusBadge';
 import { useToast } from '../../components/Toast';
 import { Button, Spinner, cx } from '../../components/ui';
 import { createEntries, deleteEntries, entryValues, getActivities, getIssuesByIds, updateEntry } from '../../lib/data';
+import { normAfterAbsences } from '../../lib/absences';
 import { todayISO } from '../../lib/dates';
 import { formatHours, round2 } from '../../lib/format';
 import { sendMessage } from '../../lib/messages';
+import { statsConfig } from '../../lib/notifications';
 import { errorMessage } from '../../lib/redmine';
 import { openDates } from '../../lib/rules';
 import { hoursByDay } from '../../lib/stats';
@@ -33,6 +35,7 @@ export default function EntryEdit({ ctx, entry, fromDay }: { ctx: PopupCtx; entr
   const quick = useQuickHours(s, recent);
 
   const [day, setDay] = useState(entry.spent_on);
+  const norm = normAfterAbsences(day, statsConfig(s, ctx.absences));
   const [hours, setHours] = useState(entry.hours);
   const [comment, setComment] = useState(entry.comments);
   const [activityId, setActivityId] = useState(entry.activity.id);
@@ -157,7 +160,7 @@ export default function EntryEdit({ ctx, entry, fromDay }: { ctx: PopupCtx; entr
           {busy === 'delete' ? <Spinner size={14} /> : null}{tr('Видалити')}
         </Button>
         <span className="grow text-right text-[13px] text-muted">
-          {trx('{0} стане', dayLabel(day, today))}{' '}<b className={cx(dayTotal > s.normHours ? 'text-warn' : 'text-fg')}>{formatHours(dayTotal)}</b> / {formatHours(s.normHours)}
+          {trx('{0} стане', dayLabel(day, today))}{' '}<b className={cx(dayTotal > norm ? 'text-warn' : 'text-fg')}>{formatHours(dayTotal)}</b> / {formatHours(norm)}
         </span>
         <Button variant="primary" disabled={!canSave} onClick={() => void save()}>
           {busy === 'save' ? <Spinner size={14} /> : null}{tr('Зберегти')}

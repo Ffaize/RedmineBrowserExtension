@@ -4,11 +4,12 @@
  */
 import type { IdName, Issue, IssueStatus, Journal } from '../types/redmine';
 import { getClient, getMe, getMyTasks, getStatuses, issuesBy } from './data';
-import { atTime, isWorkday, todayISO } from './dates';
+import { isActiveDay, type Absence } from './absences';
+import { atTime, todayISO } from './dates';
 import { blockersOf } from './issueGraph';
-import type { DueNotification } from './notifications';
+import { statsConfig, type DueNotification } from './notifications';
 import type { Settings } from './settings';
-import { clearTaskWatch, loadTaskWatch, saveTaskWatch } from './storage';
+import { clearTaskWatch, loadAbsences, loadTaskWatch, saveTaskWatch } from './storage';
 import { splitByAssignee } from './taskActions';
 import { tr } from './i18n';
 
@@ -41,10 +42,10 @@ const wantsAny = (s: Settings): boolean => {
   return assigned || status || comments || unblocked;
 };
 
-/** Робочий день і час у межах «з–до» (з пізнішим «з», ніж «до», — через північ). */
-export function inWatchHours(s: Settings, now: Date): boolean {
+/** Робочий день (не відпустка) і час у межах «з–до» (з пізнішим «з», ніж «до», — через північ). */
+export function inWatchHours(s: Settings, now: Date, absences: readonly Absence[] = []): boolean {
   const today = todayISO(now);
-  if (!isWorkday(today, s.workdays)) return false;
+  if (!isActiveDay(today, statsConfig(s, absences))) return false;
   const from = atTime(today, s.alerts.tasks.from);
   const to = atTime(today, s.alerts.tasks.to);
   return from < to ? now >= from && now < to : now >= from || now < to;
@@ -119,7 +120,7 @@ export async function checkTasks(s: Settings, now: Date): Promise<DueNotificatio
     return [];
   }
   const prev = await loadTaskWatch();
-  if (!inWatchHours(s, now) || (prev && Math.abs(now.getTime() - prev.at) < s.view.refreshMinutes * 60_000)) return [];
+  if (!inWatchHours(s, now, await loadAbsences()) || (prev && Math.abs(now.getTime() - prev.at) < s.view.refreshMinutes * 60_000)) return [];
 
   const client = await getClient(s);
   const [list, me, statuses] = await Promise.all([getMyTasks(s, true), getMe(s), getStatuses(s)]);

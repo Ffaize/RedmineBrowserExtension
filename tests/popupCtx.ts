@@ -6,11 +6,11 @@ import { CONFIGURED } from './dom';
 
 export function makeCtx(over: Partial<PopupCtx> = {}): PopupCtx {
   return {
-    settings: CONFIGURED, okMarks: {}, recent: [], monthEntries: [], month: '2026-12' as MonthKey, setMonth: vi.fn(),
+    settings: CONFIGURED, okMarks: {}, absences: [], recent: [], monthEntries: [], month: '2026-12' as MonthKey, setMonth: vi.fn(),
     sprint: null, meta: { lastActivityId: null, bestStreak: 0 }, refreshing: false, error: null,
     reload: vi.fn(async () => undefined),
     freshOnce: () => true,
-    go: { overview: vi.fn(), pick: vi.fn(), details: vi.fn(), edit: vi.fn(), day: vi.fn(), daily: vi.fn(), meetings: vi.fn(), copy: vi.fn(), tasks: vi.fn() },
+    go: { overview: vi.fn(), pick: vi.fn(), details: vi.fn(), edit: vi.fn(), day: vi.fn(), daily: vi.fn(), calendar: vi.fn(), meetings: vi.fn(), copy: vi.fn(), tasks: vi.fn() },
     ...over,
   };
 }

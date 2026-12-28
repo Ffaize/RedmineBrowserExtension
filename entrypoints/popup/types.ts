@@ -1,4 +1,5 @@
 import type { Issue, TimeEntry } from '../../types/redmine';
+import type { Absence } from '../../lib/absences';
 import type { MonthKey } from '../../lib/dates';
 import type { OkMarks, Settings } from '../../lib/settings';
 import type { SprintContext } from '../../lib/sprints';
@@ -7,6 +8,8 @@ import type { Meta } from '../../lib/storage';
 export interface PopupCtx {
   settings: Settings;
   okMarks: OkMarks;
+  /** Відпустки й відсутності */
+  absences: Absence[];
   /** Нещодавні записи (від початку попереднього місяця / 45 днів) */
   recent: TimeEntry[] | null;
   /** Записи обраного місяця */
@@ -32,6 +35,8 @@ export interface PopupCtx {
     day: (date: string) => void;
     /** Скопіювати логи дня у форматі AsyncDaily */
     daily: (date: string) => void;
+    /** Календар; date — одразу вибрати цей день */
+    calendar: (date?: string) => void;
     meetings: () => void;
     copy: () => void;
     tasks: () => void;

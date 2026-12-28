@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { Issue } from '../types/redmine';
+import type { Absence } from '../lib/absences';
 import { getIssuesByIds } from '../lib/data';
 import type { OkMarks, Settings } from '../lib/settings';
-import { loadOkMarks, loadPinned, loadSettings, onStorageChanged, togglePinned } from '../lib/storage';
+import { loadAbsences, loadOkMarks, loadPinned, loadSettings, onStorageChanged, togglePinned } from '../lib/storage';
 import { getLang } from '../lib/i18n';
 
 /** Налаштування з автооновленням при зміні storage. */
@@ -32,6 +33,19 @@ export function useOkMarks(): OkMarks {
     });
   }, []);
   return marks;
+}
+
+/** Відпустки й відсутності з автооновленням. */
+export function useAbsences(): Absence[] {
+  const [list, setList] = useState<Absence[]>([]);
+  useEffect(() => {
+    const load = async (): Promise<void> => setList(await loadAbsences());
+    void load();
+    return onStorageChanged((keys) => {
+      if (keys.includes('absences')) void load();
+    });
+  }, []);
+  return list;
 }
 
 /** Застосовує тему (клас `dark` на <html>). */

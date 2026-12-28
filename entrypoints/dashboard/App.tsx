@@ -5,15 +5,16 @@ import {
 } from 'chart.js';
 import { Chart, Doughnut } from 'react-chartjs-2';
 import type { TimeEntry } from '../../types/redmine';
-import { useOkMarks, useSettings, useTheme } from '../../components/hooks';
+import { useAbsences, useOkMarks, useSettings, useTheme } from '../../components/hooks';
 import { Calendar, ChevronLeft, ChevronRight, Download, External, Refresh } from '../../components/icons';
 import { EmptyState, ErrorState, NotConfigured, SkeletonRows } from '../../components/States';
 import { WeekCard } from '../../components/WeekCard';
 import { Button, IconButton, Segmented, Spinner, cx } from '../../components/ui';
 import { entriesToCsv } from '../../lib/csv';
 import { getEntries, getIssuesByIds, getRecentEntries, getVersions } from '../../lib/data';
-import { eachDay, formatDM, formatDMY, isWorkday, minDate, todayISO, weekdayIndex, weekdayLabels, weekdayShort, type ISODate } from '../../lib/dates';
+import { eachDay, formatDM, formatDMY, minDate, todayISO, weekdayIndex, weekdayLabels, weekdayShort, type ISODate } from '../../lib/dates';
 import { formatHours, formatSigned } from '../../lib/format';
+import { absenceText, absencesOn, isActiveDay, normFor, type Absence } from '../../lib/absences';
 import { statsConfig } from '../../lib/notifications';
 import { isConfigured } from '../../lib/settings';
 import { ruleVersions, sprintContext, type VersionDef } from '../../lib/sprints';
@@ -40,12 +41,13 @@ Object.assign(ChartJS.defaults.plugins.tooltip, {
 // Пастельна палітра: кольори розрізняються, але не «кричать»
 const PALETTE = ['#7d93f2', '#f0b66e', '#5fc4b4', '#a3a8b6', '#e889a8', '#b195f0', '#72bde8', '#cfd06e', '#ec9a7f', '#8acb7c'];
 const HEAT: Record<HeatLevel, string> = {
-  none: 'var(--c-track)', future: 'transparent', zero: '#e08a83', low: '#ebc277', full: '#6cc79a', ok: '#7fcfc3',
+  none: 'var(--c-track)', future: 'transparent', zero: '#e08a83', low: '#ebc277', full: '#6cc79a', ok: '#7fcfc3', off: '#b195f0',
 };
 
 export default function App(): ReactElement {
   const { settings: s } = useSettings();
   const okMarks = useOkMarks();
+  const absences = useAbsences();
   useTheme(s?.view.theme);
   const today = todayISO();
 
@@ -108,7 +110,7 @@ export default function App(): ReactElement {
   if (!isConfigured(s)) return <div className="flex min-h-screen"><NotConfigured /></div>;
   const period = periodOrNull as NonNullable<typeof periodOrNull>; // є налаштування ⇒ є період
 
-  const cfg = statsConfig(s);
+  const cfg = statsConfig(s, absences);
   const allProjects = byProject(entries ?? []);
   const filtered = (entries ?? []).filter((e) => projects.size === 0 || projects.has(String(e.project.id)));
   const all = [...recent, ...filtered.filter((e) => !recent.some((r) => r.id === e.id))];
@@ -199,7 +201,7 @@ export default function App(): ReactElement {
             <>
               <div className="grid gap-4 lg:grid-cols-[1.6fr_1fr]">
                 <Panel title={tr('Години по днях')}>
-                  <DaysChart entries={filtered} from={period.from} to={minDate(period.to, today)} norm={s.normHours} workdays={s.workdays} />
+                  <DaysChart entries={filtered} from={period.from} to={minDate(period.to, today)} cfg={cfg} />
                 </Panel>
                 <Panel title={tr('Календар')}>
                   <Heatmap entries={filtered} from={period.from} to={period.to} today={today} cfg={cfg} ok={okMarks} />
@@ -274,8 +276,8 @@ function DashboardSkeleton(): ReactElement {
 const MUTED = '#9a9eab';
 const GRID = 'rgba(138,143,156,0.12)';
 
-function DaysChart({ entries, from, to, norm, workdays }: {
-  entries: TimeEntry[]; from: ISODate; to: ISODate; norm: number; workdays: boolean[];
+function DaysChart({ entries, from, to, cfg }: {
+  entries: TimeEntry[]; from: ISODate; to: ISODate; cfg: ReturnType<typeof statsConfig>;
 }): ReactElement {
   // графік рендериться лише з записами, а записи є лише коли from <= to (див. load)
   const days = eachDay(from, to);
@@ -284,12 +286,12 @@ function DaysChart({ entries, from, to, norm, workdays }: {
     labels: days.map((d) => `${weekdayShort(d)} ${formatDM(d)}`),
     datasets: [
       {
-        type: 'line', label: tr('Норма'), data: days.map((d) => (isWorkday(d, workdays) ? norm : 0)),
+        type: 'line', label: tr('Норма'), data: days.map((d) => normFor(d, cfg)),
         borderColor: '#f0b66e', borderDash: [5, 5], borderWidth: 1.5, pointRadius: 0, stepped: 'middle',
       },
       {
         type: 'bar', label: tr('Години'), data: days.map((d) => by.get(d) ?? 0), borderRadius: 8, borderSkipped: false, maxBarThickness: 28,
-        backgroundColor: days.map((d) => (isWorkday(d, workdays) ? '#7d93f2' : 'rgba(138,143,156,0.35)')),
+        backgroundColor: days.map((d) => (isActiveDay(d, cfg) ? '#7d93f2' : 'rgba(138,143,156,0.35)')),
       },
     ],
   };
@@ -322,10 +324,11 @@ function Heatmap({ entries, from, to, today, cfg, ok }: {
         {cells.map((d, i) => {
           if (!d) return <span key={`e${i}`} />;
           const h = by.get(d) ?? 0;
+          const notes = [ok[d]?.reason, ...absencesOn(d, cfg.absences as Absence[] /* statsConfig завжди їх передає */).map(absenceText)].filter(Boolean);
           const lvl = heatLevel(d, h, today, cfg, ok);
           return (
-            <span key={d} title={tr('{0}: {1} год{2}', formatDMY(d), formatHours(h), ok[d] ? ` · ${ok[d]?.reason}` : '')}
-              className={cx('flex aspect-square items-center justify-center rounded-md text-[11px] font-semibold', lvl === 'future' && 'ring-1 ring-line', ['zero', 'low', 'full', 'ok'].includes(lvl) ? 'text-black/65' : 'text-muted')}
+            <span key={d} title={tr('{0}: {1} год{2}', formatDMY(d), formatHours(h), notes.map((n) => ` · ${n}`).join(''))}
+              className={cx('flex aspect-square items-center justify-center rounded-md text-[11px] font-semibold', lvl === 'future' && 'ring-1 ring-line', ['zero', 'low', 'full', 'ok', 'off'].includes(lvl) ? 'text-black/65' : 'text-muted')}
               style={{ background: HEAT[lvl] }}>
               {Number(d.slice(8, 10))}
             </span>
@@ -333,7 +336,7 @@ function Heatmap({ entries, from, to, today, cfg, ok }: {
         })}
       </div>
       <div className="flex flex-wrap gap-3 text-[11px] text-muted">
-        {([['zero', tr('0 год')], ['low', tr('менше норми')], ['full', tr('норма')], ['ok', tr('«Це норм»')]] as const).map(([k, l]) => (
+        {([['zero', tr('0 год')], ['low', tr('менше норми')], ['full', tr('норма')], ['ok', tr('«Це норм»')], ['off', tr('відсутність')]] as const).map(([k, l]) => (
           <span key={k} className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm" style={{ background: HEAT[k] }} />{l}</span>
         ))}
       </div>

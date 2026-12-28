@@ -57,6 +57,7 @@
 - 🏷️ **Бейдж** на іконці — години за сьогодні або залишок; колір від червоного до зеленого за часткою норми.
 - ➕ **Логування за 2 кроки** — «На що логуємо?» (закріплені → логував у цей день → на мені → на команду → активність, пошук за назвою чи номером) і «Скільки і що робив?». Понад ліміт на запис — автоматичне розбиття (6 → 4 + 2). «Скасувати» в тості.
 - 📅 **Екран дня** — клік по дню: записи з галочками; масово перенести на іншу дату, змінити активність чи коментар, видалити (з «Скасувати»).
+- 🗓️ **Календар** — години по днях місяця; відпустки, лікарняні й відгули наперед, відсутність до / після обіду чи на конкретні години — норма дня зменшується одразу.
 - 👥 **Мітинги** — шаблони з темою задачі `{sprint}`, `{sprint+1}`, `{sprint-1}`, `{version}`; є години й коментар — один клік.
 - ✅ **Таски** — відкриті задачі на мені, згруповані за проєктом; екшени («Взяти в роботу», «На код-рев’ю», свої) з перевіркою воркфлоу Redmine.
 - 🌳 **Дерево і граф задач** — трекер, батьки й дочірні, пов’язані задачі; граф у вкладці по проєктах з прогресом епіків, режимом «Що мене блокує» і експортом у PNG; «Взяти на себе» для чужих задач, фільтри, позначка залежаних.
@@ -75,6 +76,8 @@
 | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/uk/dark/overview.png"><img src="docs/screenshots/uk/light/overview.png" width="260" alt="Огляд"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/uk/dark/day.png"><img src="docs/screenshots/uk/light/day.png" width="260" alt="Екран дня"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/uk/dark/log-pick.png"><img src="docs/screenshots/uk/light/log-pick.png" width="260" alt="На що логуємо?"></picture> |
 | **Скільки і що робив?** | **Таски** | **Мітинги** |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/uk/dark/log-details.png"><img src="docs/screenshots/uk/light/log-details.png" width="260" alt="Скільки і що робив?"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/uk/dark/tasks.png"><img src="docs/screenshots/uk/light/tasks.png" width="260" alt="Таски"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/uk/dark/meetings.png"><img src="docs/screenshots/uk/light/meetings.png" width="260" alt="Мітинги"></picture> |
+| **Календар** | | |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/uk/dark/calendar.png"><img src="docs/screenshots/uk/light/calendar.png" width="260" alt="Календар"></picture> | | |
 
 **Дашборд**
 

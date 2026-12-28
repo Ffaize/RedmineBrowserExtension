@@ -57,6 +57,7 @@ A Chrome and Firefox extension: today's hours on the toolbar badge, the month by
 - 🏷️ **Toolbar badge** — today's hours or what's left; the color goes from red to green as you approach the daily norm.
 - ➕ **Two-step logging** — "What are we logging to?" (pinned → logged that day → assigned to me → team → activity; search by subject or number) and "How long and what did you do?". Hours above the per-entry limit are split automatically (6 → 4 + 2). Undo from the toast.
 - 📅 **Day screen** — click a day: entries with checkboxes; move several to another date, change activity or comment, delete (with Undo).
+- 🗓️ **Calendar** — hours for every day of the month; vacations, sick leave and days off in advance, absences before / after lunch or for specific hours — the day norm shrinks right away.
 - 👥 **Meetings** — templates whose issue subject uses `{sprint}`, `{sprint+1}`, `{sprint-1}`, `{version}`; with hours and comment set it's a single click.
 - ✅ **Tasks** — open issues assigned to me, grouped by project; actions (take into work, send to code review, your own) checked against the Redmine workflow.
 - 🌳 **Issue tree and graph** — tracker, parents and subtasks, related issues; a graph by project in a tab with epic progress, a “What blocks me” mode and PNG export; “Assign to me” for issues that are not yours, filters, a badge on stale issues.
@@ -75,6 +76,8 @@ A Chrome and Firefox extension: today's hours on the toolbar badge, the month by
 | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en/dark/overview.png"><img src="docs/screenshots/en/light/overview.png" width="260" alt="Overview"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en/dark/day.png"><img src="docs/screenshots/en/light/day.png" width="260" alt="Day screen"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en/dark/log-pick.png"><img src="docs/screenshots/en/light/log-pick.png" width="260" alt="What are we logging to?"></picture> |
 | **How long and what did you do?** | **Tasks** | **Meetings** |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en/dark/log-details.png"><img src="docs/screenshots/en/light/log-details.png" width="260" alt="How long and what did you do?"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en/dark/tasks.png"><img src="docs/screenshots/en/light/tasks.png" width="260" alt="Tasks"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en/dark/meetings.png"><img src="docs/screenshots/en/light/meetings.png" width="260" alt="Meetings"></picture> |
+| **Calendar** | | |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en/dark/calendar.png"><img src="docs/screenshots/en/light/calendar.png" width="260" alt="Calendar"></picture> | | |
 
 **Dashboard**
 

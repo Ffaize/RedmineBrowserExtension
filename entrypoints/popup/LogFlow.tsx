@@ -11,6 +11,8 @@ import { Button, Spinner, cx } from '../../components/ui';
 import { createEntries, deleteEntries, getActivities, getGitLabTodayIds, getIssuesByIds, getMe, getMyTasks, getUpdatedSince, searchIssues } from '../../lib/data';
 import { addDays, formatDayShort, todayISO } from '../../lib/dates';
 import { formatHours, round2 } from '../../lib/format';
+import { normAfterAbsences } from '../../lib/absences';
+import { statsConfig } from '../../lib/notifications';
 import { sendMessage } from '../../lib/messages';
 import { errorMessage } from '../../lib/redmine';
 import { openDates, splitHours } from '../../lib/rules';
@@ -255,6 +257,7 @@ export function LogDetails({ ctx, issue, date, from }: { ctx: PopupCtx; issue: I
   const open = openDates(now, s.rules, s.workdays);
   // Сьогодні завжди відкрите (місяць закривається лише в наступному місяці), тому дефолт — сьогодні
   const [day, setDay] = useState<string>(date && open.includes(date) ? date : today);
+  const norm = normAfterAbsences(day, statsConfig(s, ctx.absences));
   const [hours, setHours] = useState<number>(1);
   const { pinned, toggle: togglePin } = usePinned();
   const [comment, setComment] = useState('');
@@ -351,7 +354,7 @@ export function LogDetails({ ctx, issue, date, from }: { ctx: PopupCtx; issue: I
       </div>
       <Footer>
         <span className="grow text-[13px] text-muted">
-          {trx('{0} стане', dayLabel(day, today))}{' '}<b className={cx(dayTotal > s.normHours ? 'text-warn' : 'text-fg')}>{formatHours(dayTotal)}</b> / {formatHours(s.normHours)}
+          {trx('{0} стане', dayLabel(day, today))}{' '}<b className={cx(dayTotal > norm ? 'text-warn' : 'text-fg')}>{formatHours(dayTotal)}</b> / {formatHours(norm)}
         </span>
         <Button variant="primary" disabled={!canSave} onClick={() => void save()}>
           {saving ? <Spinner size={14} /> : null}{tr('Зберегти')}</Button>

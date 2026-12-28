@@ -4,9 +4,11 @@ import { Button, Spinner, cx } from '../../components/ui';
 import { Check, Copy } from '../../components/icons';
 import { EmptyState } from '../../components/States';
 import { createEntries, deleteEntries, getIssuesByIds } from '../../lib/data';
+import { normAfterAbsences } from '../../lib/absences';
 import { formatDayShort, todayISO } from '../../lib/dates';
 import { formatHours, parseHours, round2 } from '../../lib/format';
 import { sendMessage } from '../../lib/messages';
+import { statsConfig } from '../../lib/notifications';
 import { errorMessage } from '../../lib/redmine';
 import { openDates } from '../../lib/rules';
 import { entriesByDay, hoursByDay, lastDayWithEntries } from '../../lib/stats';
@@ -32,6 +34,7 @@ export default function CopyDay({ ctx }: { ctx: PopupCtx }): ReactElement {
   const open = openDates(now, s.rules, s.workdays).filter((d) => d !== source);
   // Сьогодні завжди відкрите і не є джерелом (джерело — день до сьогодні)
   const [target, setTarget] = useState(today);
+  const norm = normAfterAbsences(target, statsConfig(s, ctx.absences));
   const [rows, setRows] = useState<Row[]>([]);
   const [titles, setTitles] = useState<Map<number, string>>(new Map());
   const [saving, setSaving] = useState(false);
@@ -127,8 +130,8 @@ export default function CopyDay({ ctx }: { ctx: PopupCtx }): ReactElement {
                 </button>
               ))}
             </div>
-            {result > s.normHours && (
-              <div className="rounded-lg bg-warn-bg px-3 py-2 text-[12px] text-warn">{trx('Буде {0} год — більше норми {1}', formatHours(result), formatHours(s.normHours))}</div>
+            {result > norm && (
+              <div className="rounded-lg bg-warn-bg px-3 py-2 text-[12px] text-warn">{trx('Буде {0} год — більше норми {1}', formatHours(result), formatHours(norm))}</div>
             )}
             {error && <div role="alert" className="anim-expand rounded-xl bg-bad-bg px-3.5 py-2.5 text-[13px] text-bad">{error}</div>}
           </>
@@ -136,7 +139,7 @@ export default function CopyDay({ ctx }: { ctx: PopupCtx }): ReactElement {
       </div>
       {source && (
         <Footer>
-          <span className="grow text-[13px] text-muted">{trx('{0} стане', target === today ? tr('Сьогодні') : formatDayShort(target))}{' '}<b className="text-fg">{formatHours(result)}</b> / {formatHours(s.normHours)}
+          <span className="grow text-[13px] text-muted">{trx('{0} стане', target === today ? tr('Сьогодні') : formatDayShort(target))}{' '}<b className="text-fg">{formatHours(result)}</b> / {formatHours(norm)}
           </span>
           <Button variant="primary" disabled={saving || selected.length === 0 || open.length === 0} onClick={() => void copy()}>
             {saving && <Spinner size={14} />}{trx('Скопіювати {0}', selected.length)}</Button>

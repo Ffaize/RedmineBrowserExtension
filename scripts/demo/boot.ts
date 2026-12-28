@@ -3,6 +3,7 @@
  * Параметри адреси: `lang=uk|en`, `theme=light|dark`, `intent=pick|meetings|daily|details`, `issue=<id>`,
  * `tab=tasks`, `static=1` (без анімацій — для скріншотів).
  */
+import { addDays, todayISO } from '../../lib/dates';
 import { DEFAULT_SETTINGS, type Settings } from '../../lib/settings';
 import { seedStorage } from './fakeBrowser';
 import { DEMO_URL, createRedmine, installFetch } from './fakeRedmine';
@@ -38,12 +39,19 @@ if (lang === 'en') {
 }
 
 const pinned =db.issues.filter((i) => /Export invoices|Login form/.test(i.subject)).map((i) => i.id);
+const tomorrow = addDays(todayISO(), 1);
+const absence = { start: '', end: '', note: '' };
 const intent = params.get('intent');
 const issue = Number(params.get('issue') ?? db.issues[0]?.id);
 
 seedStorage({
   settings,
   pinned,
+  // Лише майбутнє — щоб норма вже показаних днів не змінилась
+  absences: [
+    { ...absence, id: 'a', kind: 'vacation', part: 'day', from: tomorrow, to: addDays(tomorrow, 1) },
+    { ...absence, id: 'b', kind: 'sick', part: 'morning', from: addDays(tomorrow, 2), to: addDays(tomorrow, 2) },
+  ],
   meta: { lastActivityId: 9, bestStreak: 14 },
   ...(params.get('tab') === 'tasks' ? { popupTab: 'tasks' } : {}),
   ...(intent ? { popupIntent: { screen: intent, issueId: issue, at: Date.now() } } : {}),

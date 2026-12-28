@@ -4,7 +4,8 @@ import { EmptyState, SkeletonRows } from '../../components/States';
 import { WeekCard } from '../../components/WeekCard';
 import { Button, IconButton, cx } from '../../components/ui';
 import { getIssuesByIds } from '../../lib/data';
-import { addMonths, isWorkday, monthEnd, monthKey, monthStart, monthTitle, todayISO } from '../../lib/dates';
+import { absenceText, absencesOn, isActiveDay, normFor } from '../../lib/absences';
+import { addMonths, monthEnd, monthKey, monthStart, monthTitle, todayISO } from '../../lib/dates';
 import { formatHours, formatSigned } from '../../lib/format';
 import { statsConfig } from '../../lib/notifications';
 import { hoursByDay, monthWeeks, periodKpis } from '../../lib/stats';
@@ -14,10 +15,10 @@ import { tr } from '../../lib/i18n';
 import { trx } from '../../components/trx';
 
 export default function Overview({ ctx }: { ctx: PopupCtx }): ReactElement {
-  const { settings: s, okMarks, recent, monthEntries, month } = ctx;
+  const { settings: s, okMarks, absences, recent, monthEntries, month } = ctx;
   const now = new Date();
   const today = todayISO(now);
-  const cfg = statsConfig(s);
+  const cfg = statsConfig(s, absences);
 
   const byDay = useMemo(() => hoursByDay(recent ?? []), [recent]);
   const todayHours = byDay.get(today) ?? 0;
@@ -25,12 +26,12 @@ export default function Overview({ ctx }: { ctx: PopupCtx }): ReactElement {
   const weeks = useMemo(
     () => (monthEntries ? monthWeeks(monthEntries, month, today, cfg, okMarks, now) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [monthEntries, month, today, okMarks, s],
+    [monthEntries, month, today, okMarks, absences, s],
   );
   const kpi = useMemo(
     () => (monthEntries ? periodKpis(monthEntries, monthStart(month), monthEnd(month), today, cfg, okMarks) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [monthEntries, month, today, okMarks, s],
+    [monthEntries, month, today, okMarks, absences, s],
   );
 
   const [titles, setTitles] = useState<Map<number, string>>(new Map());
@@ -47,8 +48,10 @@ export default function Overview({ ctx }: { ctx: PopupCtx }): ReactElement {
   }, [monthEntries, s]);
 
   const isCurrentMonth = month === monthKey(today);
-  const workday = isWorkday(today, s.workdays);
-  const pct = s.normHours > 0 ? Math.min(100, (todayHours / s.normHours) * 100) : 0;
+  const workday = isActiveDay(today, cfg);
+  const norm = normFor(today, cfg);
+  const pct = norm > 0 ? Math.min(100, (todayHours / norm) * 100) : 0;
+  const away = absencesOn(today, absences);
 
   return (
     <>
@@ -59,23 +62,26 @@ export default function Overview({ ctx }: { ctx: PopupCtx }): ReactElement {
         <div className="anim-rise rounded-2xl bg-card px-4 py-3.5">
           <div className="flex items-baseline gap-1.5">
             <span className="text-[34px] font-bold leading-none tracking-[-0.02em] tabular-nums">{formatHours(todayHours)}</span>
-            <span className="text-[15px] text-muted">{trx('/ {0} год сьогодні', formatHours(workday ? s.normHours : 0))}</span>
+            <span className="text-[15px] text-muted">{trx('/ {0} год сьогодні', formatHours(norm))}</span>
           </div>
           {workday && (
             <>
               <div className="mt-3 h-2 rounded-full bg-track" aria-hidden="true">
                 <div
-                  className={cx('anim-bar h-full rounded-full transition-[width,background-color] duration-700 ease-out', todayHours >= s.normHours ? 'bg-good' : 'bg-accent')}
+                  className={cx('anim-bar h-full rounded-full transition-[width,background-color] duration-700 ease-out', todayHours >= norm ? 'bg-good' : 'bg-accent')}
                   style={{ width: `${pct}%` }}
                 />
               </div>
               <div className="mt-2 text-[12px] text-muted">
-                {todayHours >= s.normHours
+                {todayHours >= norm
                   ? <span className="text-good">{tr('Норму на сьогодні виконано ✓')}</span>
-                  : tr('Ще {0} год до норми', formatHours(s.normHours - todayHours))}
+                  : tr('Ще {0} год до норми', formatHours(norm - todayHours))}
               </div>
             </>
           )}
+          {away.map((a) => (
+            <button key={a.id} type="button" title={tr('Відкрити в календарі')} onClick={() => ctx.go.calendar(today)} className="mt-1.5 block max-w-full truncate text-left text-[12px] text-accent hover:underline cursor-pointer">{absenceText(a)}</button>
+          ))}
         </div>
 
         {/* Місяць */}
@@ -85,6 +91,7 @@ export default function Overview({ ctx }: { ctx: PopupCtx }): ReactElement {
           <IconButton label={tr('Наступний місяць')} disabled={isCurrentMonth} className="disabled:opacity-30" onClick={() => ctx.setMonth(addMonths(month, 1))}>
             <ChevronRight />
           </IconButton>
+          <IconButton label={tr('Календар')} onClick={() => ctx.go.calendar()}><Calendar size={16} /></IconButton>
           <span className="grow" />
           {kpi && (
             <span className="text-[13px] text-muted" title={tr('Залоговано / норма до сьогодні · норма за весь місяць')}>
