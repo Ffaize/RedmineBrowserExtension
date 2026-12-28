@@ -194,6 +194,17 @@ button {
   to { opacity: 1; transform: none; }
 }
 
+/* Гортання місяців: новий приїжджає з боку, куди крутимо */
+@keyframes month-next {
+  from { opacity: 0; transform: translateY(28px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes month-prev {
+  from { opacity: 0; transform: translateY(-28px); }
+  to { opacity: 1; transform: none; }
+}
+
 @keyframes pop-in {
   from { opacity: 0; transform: scale(0.94) translateY(-4px); }
   to { opacity: 1; transform: none; }
@@ -221,6 +232,9 @@ button {
 
 .anim-screen { animation: screen-in 260ms var(--ease-out) both; }
 .anim-rise { animation: rise-in 360ms var(--ease-out) both; }
+
+.anim-month-next { animation: month-next 220ms var(--ease-out) both; }
+.anim-month-prev { animation: month-prev 220ms var(--ease-out) both; }
 .anim-pop { animation: pop-in 180ms var(--ease-spring) both; transform-origin: top right; }
 .anim-tip { animation: tip-in 160ms var(--ease-out) both; transform-origin: bottom center; }
 .anim-toast { animation: toast-in 280ms var(--ease-spring) both; }

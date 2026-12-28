@@ -166,14 +166,19 @@ export async function loadAbsences(): Promise<Absence[]> {
   return normalizeAbsences(await getRaw(KEY_ABSENCES));
 }
 
-/** Додати відсутність або замінити наявну з тим самим id. */
-export async function saveAbsence(a: Absence): Promise<void> {
-  const rest = (await loadAbsences()).filter((x) => x.id !== a.id);
-  await browser.storage.local.set({ [KEY_ABSENCES]: [...rest, a].sort((x, y) => x.from.localeCompare(y.from)) });
+/** Замінити весь список відсутностей. */
+export async function replaceAbsences(list: readonly Absence[]): Promise<void> {
+  await browser.storage.local.set({ [KEY_ABSENCES]: list });
+}
+
+/** Додати відсутності або замінити наявні з тими самими id. */
+export async function saveAbsence(...items: Absence[]): Promise<void> {
+  const rest = (await loadAbsences()).filter((x) => !items.some((a) => a.id === x.id));
+  await replaceAbsences([...rest, ...items].sort((x, y) => x.from.localeCompare(y.from)));
 }
 
 export async function removeAbsence(id: string): Promise<void> {
-  await browser.storage.local.set({ [KEY_ABSENCES]: (await loadAbsences()).filter((x) => x.id !== id) });
+  await replaceAbsences((await loadAbsences()).filter((x) => x.id !== id));
 }
 
 export async function loadMeta(): Promise<Meta> {
@@ -285,7 +290,7 @@ export async function importAll(raw: unknown): Promise<Settings> {
     await browser.storage.local.set({ [KEY_OK]: data.okMarks });
   }
   // У файлах старих версій відсутностей немає — свої лишаються
-  if (Array.isArray(data.absences)) await browser.storage.local.set({ [KEY_ABSENCES]: normalizeAbsences(data.absences) });
+  if (Array.isArray(data.absences)) await replaceAbsences(normalizeAbsences(data.absences));
   return merged;
 }
 

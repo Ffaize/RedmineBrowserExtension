@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
-  absenceText, absentHours, isActiveDay, isDayOff, isValidAbsence, normAfterAbsences, normFor, normalizeAbsences,
+  MAX_ABSENCE_DAYS, absenceText, absencesFor, absentHours, cutAbsences, dateRuns, datesText, isActiveDay, isDayOff, isValidAbsence, normAfterAbsences, normFor, normalizeAbsences,
   previousActiveDay, type Absence, type NormConfig,
 } from '../lib/absences';
 import { computeAlerts } from '../lib/alerts';
 import { dueNotifications } from '../lib/notifications';
+import { eachDay } from '../lib/dates';
 import { DEFAULT_RULES } from '../lib/rules';
 import { DEFAULT_SETTINGS, migrateSettings } from '../lib/settings';
 import { bestStreak, heatLevel, monthWeeks, periodKpis, streak, type StatsConfig } from '../lib/stats';
@@ -87,6 +88,45 @@ describe('перевірка й текст', () => {
     expect(absenceText(abs({ to: '2026-12-10' }))).toBe('Відпустка · 02.12 – 10.12');
     expect(absenceText(abs({ kind: 'sick', part: 'morning' }))).toBe('Лікарняний · до обіду');
     expect(absenceText(abs({ kind: 'other', part: 'hours', start: '10:00', end: '11:00', note: 'банк' }))).toBe('Інше · 10:00–11:00 · банк');
+  });
+});
+
+describe('кілька днів', () => {
+  const span = (list: Absence[]): string[] => list.map((a) => `${a.from}/${a.to}`);
+
+  it('дні поспіль — один період, через межу місяця теж; порядок і повтори не важать', () => {
+    expect(dateRuns(['2027-01-01', '2026-12-31', '2026-12-05', '2026-12-31'])).toEqual([
+      { from: '2026-12-05', to: '2026-12-05' }, { from: '2026-12-31', to: '2027-01-01' },
+    ]);
+    expect(datesText(['2026-12-05', '2026-12-31', '2027-01-01'])).toBe('05.12, 31.12 – 01.01');
+  });
+
+  it('період довший за дозволений ділиться на правильні', () => {
+    const runs = dateRuns(eachDay('2026-01-01', '2027-06-01'));
+    expect(runs).toHaveLength(2);
+    expect(eachDay(runs[0]?.from as string, runs[0]?.to as string)).toHaveLength(MAX_ABSENCE_DAYS);
+    expect(runs.every((r) => isValidAbsence(abs(r)))).toBe(true);
+  });
+
+  it('цілі дні — періодами разом з вихідними; частина дня — окремо на робочі', () => {
+    const dates = eachDay('2026-12-04', '2026-12-07'); // пт–пн
+    const whole = absencesFor(abs(), [...dates, '2026-12-10'], WORKDAYS);
+    expect(span(whole)).toEqual(['2026-12-04/2026-12-07', '2026-12-10/2026-12-10']);
+    expect(new Set(whole.map((a) => a.id)).size).toBe(2);
+    expect(span(absencesFor(abs({ part: 'morning' }), dates, WORKDAYS))).toEqual(['2026-12-04/2026-12-04', '2026-12-07/2026-12-07']);
+    expect(span(absencesFor(abs({ part: 'morning' }), ['2026-12-05'], WORKDAYS))).toEqual(['2026-12-05/2026-12-05']);
+  });
+
+  it('зняти дні: відпустка ділиться, шматок лише з вихідних зникає, інші не чіпаємо', () => {
+    const long = abs({ from: '2026-12-07', to: '2026-12-20' });
+    const other = abs({ id: 'z', from: '2026-12-22', to: '2026-12-22' });
+    const mid = cutAbsences([long, other], ['2026-12-09'], WORKDAYS);
+    expect(span(mid)).toEqual(['2026-12-07/2026-12-08', '2026-12-10/2026-12-20', '2026-12-22/2026-12-22']);
+    expect(mid[0]?.id).toBe('a');
+    expect(mid[1]?.id).not.toBe('a');
+    expect(mid[2]).toBe(other);
+    expect(span(cutAbsences([long], eachDay('2026-12-14', '2026-12-18'), WORKDAYS))).toEqual(['2026-12-07/2026-12-13']);
+    expect(cutAbsences([long], eachDay('2026-12-07', '2026-12-18'), WORKDAYS)).toEqual([]);
   });
 });
 

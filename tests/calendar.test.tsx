@@ -4,6 +4,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import SettingsPage from '../entrypoints/options/SettingsPage';
 import App from '../entrypoints/popup/App';
+import { WHEEL_PAUSE } from '../entrypoints/popup/CalendarScreen';
 import type { Absence } from '../lib/absences';
 import { loadAbsences, loadSettings, saveAbsence, setOkMark } from '../lib/storage';
 import { CONFIGURED, freezeNow, renderWithToast, withServer } from './dom';
@@ -134,7 +135,8 @@ describe('Календар', () => {
     await user.click(screen.getByRole('button', { name: 'Наступний місяць' }));
     expect(screen.getByText('Січень 2027')).toBeTruthy();
     expect(await screen.findByText(/^Залоговано 0 год/)).toBeTruthy();
-    expect(screen.getByText(/^Обери день/)).toBeTruthy();
+    // вибраний день лишається вибраним — діапазон можна продовжити в іншому місяці
+    expect(screen.getByText('ср, 9 груд.')).toBeTruthy();
     expect(f.calls.length).toBe(before);
     await user.click(day('чт, 31 груд'));
     expect(screen.getByText('Грудень 2026')).toBeTruthy();
@@ -210,6 +212,129 @@ describe('Календар — порядок завантаження', () => {
     await new Promise((r) => setTimeout(r, 20));
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.getByText(/^Залоговано 0 год/)).toBeTruthy();
+  });
+});
+
+describe('Календар — вибір кількох днів', () => {
+  const pressed = (): string[] => within(screen.getByTestId('calendar')).getAllByRole('button', { pressed: true }).map((b) => b.getAttribute('aria-label')?.split(',')[1]?.trim().split(' ')[0] as string);
+
+  it('Shift: підсвічує від клікнутого до курсора, клік вибирає; масова відпустка з вихідними — один період', async () => {
+    const { user } = await open();
+    await screen.findByText(/Залоговано 14.5/);
+    await user.click(day('чт, 10 груд'));
+    await user.keyboard('{Shift>}');
+    await user.hover(day('вт, 15 груд'));
+    const lit = (): number => screen.getByTestId('calendar').querySelectorAll('.ring-accent-2').length;
+    expect(lit()).toBe(5);
+    expect(pressed()).toEqual(['10']);
+    await user.click(day('вт, 15 груд'));
+    await user.keyboard('{/Shift}');
+    expect(lit()).toBe(0);
+    expect(pressed()).toEqual(['10', '11', '12', '13', '14', '15']);
+    expect(screen.getByText('6 днів')).toBeTruthy();
+    expect(screen.getByText('10.12 – 15.12')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Прибрати відсутності' })).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Мене не буде' }));
+    expect(screen.queryByLabelText('Перший день')).toBeNull();
+    expect(screen.getByText('Норма за ці дні: 32 → 0 год')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Зберегти' }));
+    expect(await screen.findByText('Збережено: Відпустка · 10.12 – 15.12')).toBeTruthy();
+    expect(await loadAbsences()).toMatchObject([{ from: '2026-12-10', to: '2026-12-15', part: 'day' }]);
+
+    // знімаємо лише 11-те, «Скасувати» повертає як було
+    await user.click(await waitFor(() => day('пт, 11 груд')));
+    await user.keyboard('{Control>}');
+    await user.click(day('чт, 17 груд'));
+    await user.keyboard('{/Control}');
+    await user.click(await screen.findByRole('button', { name: 'Прибрати відсутності' }));
+    expect(await screen.findByText('Відсутності прибрано: 11.12, 17.12')).toBeTruthy();
+    expect((await loadAbsences()).map((a) => [a.from, a.to])).toEqual([['2026-12-10', '2026-12-10'], ['2026-12-12', '2026-12-15']]);
+    await user.click(screen.getByRole('button', { name: 'Скасувати' }));
+    await waitFor(async () => expect((await loadAbsences()).map((a) => [a.from, a.to])).toEqual([['2026-12-10', '2026-12-15']]));
+  });
+
+  it('Ctrl: по одному, повторний клік знімає; Ctrl+Shift додає діапазон; сума годин', async () => {
+    const { user } = await open();
+    await screen.findByText(/Залоговано 14.5/);
+    await user.click(day('пн, 7 груд'));
+    await user.keyboard('{Control>}');
+    await user.click(day('вт, 8 груд'));
+    expect(screen.getByText('14.5')).toBeTruthy();
+    expect(screen.getByText('/ 16 год')).toBeTruthy();
+    // сусідні місяці теж рахуються, хоч їх і не гортали
+    for (const d of ['пн, 30 лист', 'пт, 1 січ']) await user.click(day(d));
+    expect(await screen.findByText('/ 32 год')).toBeTruthy();
+    await waitFor(() => expect(screen.getByText('14.5')).toBeTruthy());
+    for (const d of ['пн, 30 лист', 'пт, 1 січ']) await user.click(day(d));
+    await user.click(day('пн, 14 груд'));
+    await user.keyboard('{Shift>}');
+    await user.click(day('ср, 16 груд'));
+    await user.keyboard('{/Shift}');
+    expect(pressed()).toEqual(['7', '8', '14', '15', '16']);
+    for (const d of ['пн, 7', 'вт, 8', 'пн, 14', 'вт, 15', 'ср, 16']) await user.click(day(`${d} груд`));
+    await user.keyboard('{/Control}');
+    expect(screen.getByText(/^Обери день/)).toBeTruthy();
+  });
+
+  it('Shift назад і без попереднього кліку; діапазон через межу місяця не гортає', async () => {
+    const { user } = await open();
+    await user.click(screen.getByRole('button', { name: 'Назад' }));
+    await user.click(await screen.findByRole('button', { name: 'Попередній місяць' }));
+    await user.click(screen.getByRole('button', { name: 'Календар' }));
+    await user.keyboard('{Shift>}');
+    await user.click(day('пн, 30 лист')); // ще нічого не клікали — звичайний вибір
+    await user.click(day('ср, 2 груд'));
+    expect(screen.getByText('Листопад 2026')).toBeTruthy();
+    expect(pressed()).toEqual(['30', '1', '2']);
+    await user.click(day('чт, 26 лист'));
+    await user.keyboard('{/Shift}');
+    expect(pressed()).toEqual(['26', '27', '28', '29', '30']);
+  });
+
+  it('поки місяць вибраних днів не завантажився — «…» замість суми', async () => {
+    const { user } = await open([], {
+      'GET /time_entries.json': ({ url }) => (url.searchParams.get('from') === '2026-09-01'
+        ? new Promise<Response>(() => undefined)
+        : json({ time_entries: [], total_count: 0, offset: 0, limit: 100 })),
+    });
+    for (let i = 0; i < 3; i++) await user.click(screen.getByRole('button', { name: 'Попередній місяць' }));
+    await user.click(day('вт, 1 вер'));
+    await user.keyboard('{Shift>}');
+    await user.click(day('ср, 2 вер'));
+    await user.keyboard('{/Shift}');
+    expect(screen.getByText('2 дні')).toBeTruthy();
+    expect(screen.getByText('…')).toBeTruthy();
+  });
+
+  it('курсор пішов із календаря — підсвітки немає', async () => {
+    const { user } = await open();
+    await user.keyboard('{Shift>}');
+    await user.hover(day('пт, 11 груд'));
+    expect(screen.getByTestId('calendar').querySelectorAll('.ring-accent-2')).toHaveLength(2);
+    await user.hover(day('пт, 1 січ'));
+    expect(screen.getByTestId('calendar').querySelectorAll('.ring-accent-2')).toHaveLength(23);
+    await user.unhover(day('пт, 1 січ'));
+    await user.keyboard('{/Shift}');
+    expect(screen.getByTestId('calendar').querySelectorAll('.ring-accent-2')).toHaveLength(0);
+  });
+
+  it('коліщатко: вниз — наступний, вгору — попередній, один рух — один місяць, сторінка не їде', async () => {
+    await open();
+    const card = screen.getByTestId('calendar');
+    const wheel = (init: WheelEventInit): boolean => fireEvent.wheel(card, init);
+    // jsdom бере timeStamp події із замороженого Date
+    const pause = (): unknown => vi.setSystemTime(Date.now() + WHEEL_PAUSE);
+    expect(wheel({ deltaY: 0 })).toBe(false);
+    expect(wheel({ deltaY: 100 })).toBe(false); // false — стандартну прокрутку скасовано
+    wheel({ deltaY: 100 });
+    expect(screen.getByText('Січень 2027')).toBeTruthy();
+    pause();
+    wheel({ deltaY: -100 });
+    expect(screen.getByText('Грудень 2026')).toBeTruthy();
+    pause();
+    wheel({ deltaX: 100, shiftKey: true });
+    expect(screen.getByText('Січень 2027')).toBeTruthy();
   });
 });
 

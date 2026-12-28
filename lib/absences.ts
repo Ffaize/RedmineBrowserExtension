@@ -2,7 +2,7 @@
  * Відсутності (відпустка, лікарняний, «мене не буде до обіду» тощо) і норма дня з їх урахуванням.
  * Чисті функції, без browser API.
  */
-import { diffDays, formatDM, isISODate, isWorkday, parseTime, previousWorkday, type ISODate, type Workdays } from './dates';
+import { addDays, diffDays, eachDay, formatDM, isISODate, isWorkday, parseTime, previousWorkday, type DateRange, type ISODate, type Workdays } from './dates';
 import { round2 } from './format';
 import { tr } from './i18n';
 
@@ -143,6 +143,46 @@ export function previousActiveDay(date: ISODate, cfg: NormConfig): ISODate | nul
   let d = previousWorkday(date, cfg.workdays);
   while (d !== null && isDayOff(d, cfg)) d = previousWorkday(d, cfg.workdays);
   return d;
+}
+
+/** Дні → періоди поспіль (не довші за найдовшу відсутність), за порядком. */
+export function dateRuns(dates: readonly ISODate[]): DateRange[] {
+  const out: DateRange[] = [];
+  for (const d of [...new Set(dates)].sort()) {
+    const last = out[out.length - 1];
+    if (last && addDays(last.to, 1) === d && diffDays(last.from, d) < MAX_ABSENCE_DAYS) last.to = d;
+    else out.push({ from: d, to: d });
+  }
+  return out;
+}
+
+/** `05.12, 14.12 – 16.12` */
+export function datesText(dates: readonly ISODate[]): string {
+  return dateRuns(dates).map((r) => (r.from === r.to ? formatDM(r.from) : `${formatDM(r.from)} – ${formatDM(r.to)}`)).join(', ');
+}
+
+/**
+ * Відсутність за зразком на всі вибрані дні. Цілі дні поспіль — один період (вихідні всередині теж);
+ * частина дня — окрема позначка на кожен робочий день.
+ */
+export function absencesFor(sample: Absence, dates: readonly ISODate[], workdays: Workdays): Absence[] {
+  const work = dates.filter((d) => isWorkday(d, workdays));
+  const ranges = sample.part === 'day' ? dateRuns(dates) : (work.length ? work : dates).map((d) => ({ from: d, to: d }));
+  return ranges.map((r) => ({ ...sample, ...r, id: crypto.randomUUID() }));
+}
+
+/** Прибирає відсутності з вибраних днів: довший період коротшає або ділиться, решта його днів лишається. */
+export function cutAbsences(list: readonly Absence[], dates: readonly ISODate[], workdays: Workdays): Absence[] {
+  const cut = new Set(dates);
+  return list.flatMap((a) => {
+    const days = eachDay(a.from, a.to);
+    const left = days.filter((d) => !cut.has(d));
+    if (left.length === days.length) return [a];
+    return dateRuns(left)
+      // Шматок лише з вихідних ні на що не впливає і в календарі не видний
+      .filter((r) => eachDay(r.from, r.to).some((d) => isWorkday(d, workdays)))
+      .map((r, i) => ({ ...a, ...r, id: i === 0 ? a.id : crypto.randomUUID() }));
+  });
 }
 
 /** `Відпустка · 28.12 – 10.01`, `Лікарняний · до обіду`, `Інше · 14:00–16:30` (з коментарем, якщо є). */

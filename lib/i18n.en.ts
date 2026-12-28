@@ -702,4 +702,8 @@ export const EN: Record<string, string> = {
   'Час «з» має бути раніше за «до»': '“From” must be earlier than “to”',
   'Перевір дати: останній день не раніше за перший, не більше {0} днів': 'Check the dates: the last day can’t be before the first, {0} days at most',
   'Інше': 'Other',
+  'Прибрати відсутності': 'Clear absences',
+  'Відсутності прибрано: {0}': 'Absences cleared: {0}',
+  'Норма за ці дні: {0} → {1} год': 'Norm for these days: {0} → {1} h',
+  'Shift — дні підряд, Ctrl — по одному, коліщатко — місяці': 'Shift — a range, Ctrl — one by one, wheel — months',
 };
