@@ -5,8 +5,14 @@ import { at, WORKDAYS } from './helpers';
 const R = DEFAULT_RULES;
 
 describe('rules — додаткові сценарії', () => {
-  it('майбутні дні не можна логувати', () => {
-    expect(canLog('2026-12-03', at('2026-12-02', '23:59'), R, WORKDAYS)).toBe(false);
+  it('майбутні дні відкриті, але у списку дат — лише та, на яку відкрито форму', () => {
+    const now = at('2026-12-02', '23:59');
+    expect(canLog('2026-12-03', now, R, WORKDAYS)).toBe(true);
+    expect(canLog('2027-02-15', now, R, WORKDAYS)).toBe(true);
+    expect(openDates(now, R, WORKDAYS, '2026-12-10')).toEqual(['2026-12-10', '2026-12-02', '2026-12-01']);
+    // сьогоднішня й закрита минула дата нічого не додають
+    expect(openDates(now, R, WORKDAYS, '2026-12-02')).toEqual(['2026-12-02', '2026-12-01']);
+    expect(openDates(now, R, WORKDAYS, '2026-11-20')).toEqual(['2026-12-02', '2026-12-01']);
   });
 
   it('1 число — вихідний: закриття все одно 1-го о 12:00 (SPEC §12)', () => {

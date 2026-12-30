@@ -13,7 +13,7 @@ import { errorMessage } from '../../lib/redmine';
 import { openDates } from '../../lib/rules';
 import { hoursByDay } from '../../lib/stats';
 import { CommentField, DayChips, HoursPicker, dayLabel, useQuickHours } from './LogFlow';
-import { Footer, ScreenHeader } from './parts';
+import { Footer, ScreenHeader, entriesNear } from './parts';
 import type { PopupCtx } from './types';
 import { tr } from '../../lib/i18n';
 import { trx } from '../../components/trx';
@@ -29,7 +29,7 @@ export default function EntryEdit({ ctx, entry, fromDay }: { ctx: PopupCtx; entr
   const toast = useToast();
   const now = new Date();
   const today = todayISO(now);
-  const open = openDates(now, s.rules, s.workdays);
+  const open = openDates(now, s.rules, s.workdays, entry.spent_on);
   // Екран відкривається кліком по сегменту, а тижні показуються лише після завантаження записів (recent — у тому ж запиті)
   const recent = ctx.recent as TimeEntry[];
   const quick = useQuickHours(s, recent);
@@ -63,7 +63,7 @@ export default function EntryEdit({ ctx, entry, fromDay }: { ctx: PopupCtx; entr
   const tooMuch = hours > s.rules.maxPerEntry;
   const canSave = changed && hours > 0 && !tooMuch && busy === null;
 
-  const byDay = hoursByDay(recent);
+  const byDay = hoursByDay(entriesNear(ctx, day));
   const dayTotal = round2((byDay.get(day) ?? 0) - (day === entry.spent_on ? entry.hours : 0) + hours);
 
   const done = async (): Promise<void> => {

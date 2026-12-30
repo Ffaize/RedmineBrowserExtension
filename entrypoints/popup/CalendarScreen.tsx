@@ -8,7 +8,7 @@ import {
 } from '../../lib/absences';
 import { getEntries } from '../../lib/data';
 import {
-  addDays, addMonths, eachDay, formatDayHuman, isWorkday, minDate, monthEnd, monthKey, monthStart, monthTitle,
+  addDays, addMonths, eachDay, formatDayHuman, isWorkday, monthEnd, monthKey, monthStart, monthTitle,
   startOfWeek, todayISO, weekdayLabels, type ISODate, type MonthKey,
 } from '../../lib/dates';
 import { daysWord, formatHours, round2 } from '../../lib/format';
@@ -62,14 +62,11 @@ export default function CalendarScreen({ ctx, date }: { ctx: PopupCtx; date?: IS
   const needed = [...new Set([month, ...selected.map(monthKey)])].sort().join(',');
   useEffect(() => needed.split(',').forEach((m) => {
     setErrors((all) => ({ ...all, [m]: '' }));
-    // Майбутній місяць — записів ще немає, запит не потрібен
-    const request = monthStart(m) > today
-      ? Promise.resolve([])
-      : getEntries(s, monthStart(m), minDate(monthEnd(m), today));
-    request
+    // Увесь місяць, з майбутніми днями: їх теж логують
+    getEntries(s, monthStart(m), monthEnd(m))
       .then((list) => setLoaded((all) => ({ ...all, [m]: list })))
       .catch((e: unknown) => setErrors((all) => ({ ...all, [m]: errorMessage(e) })));
-  }), [s, needed, today, ctx.monthEntries]); // monthEntries змінюється після оновлення даних — перечитуємо кеш
+  }), [s, needed, ctx.monthEntries]); // monthEntries змінюється після оновлення даних — перечитуємо кеш
 
   // Shift затиснуто — підсвічуємо дні від останнього клікнутого до того, що під курсором
   useEffect(() => {
@@ -185,6 +182,8 @@ export default function CalendarScreen({ ctx, date }: { ctx: PopupCtx; date?: IS
   const normOf = (list: readonly Absence[]): number => round2(selected.reduce((n, d) => n + normFor(d, { ...cfg, absences: list }), 0));
   const ready = selected.every((d) => loaded[monthKey(d)]);
   const one = selected[0];
+  // Майбутній день без записів — лише норма
+  const showHours = one !== undefined && (one <= today || byDay.has(one));
 
   return (
     <>
@@ -267,8 +266,8 @@ export default function CalendarScreen({ ctx, date }: { ctx: PopupCtx; date?: IS
             <div className="flex items-baseline gap-2">
               <span className="grow text-[14px] font-semibold">{formatDayHuman(one)}</span>
               <span className="text-[13px] text-muted">
-                {one <= today && <b className="text-fg">{ready ? formatHours(byDay.get(one) ?? 0) : '…'}</b>}
-                {' '}{one <= today ? tr('/ {0} год', formatHours(normFor(one, cfg))) : tr('норма {0} год', formatHours(normFor(one, cfg)))}
+                {showHours && <b className="text-fg">{ready ? formatHours(byDay.get(one) ?? 0) : '…'}</b>}
+                {' '}{showHours ? tr('/ {0} год', formatHours(normFor(one, cfg))) : tr('норма {0} год', formatHours(normFor(one, cfg)))}
               </span>
             </div>
             {absencesOn(one, absences).map((a) => (
@@ -284,7 +283,7 @@ export default function CalendarScreen({ ctx, date }: { ctx: PopupCtx; date?: IS
                 <Button size="sm" disabled={!ready} onClick={() => openDay(one)}>
                   {byDay.has(one) ? <><ListTodo size={14} />{tr('Записи дня')}</> : <><Plus size={14} />{tr('Залогувати')}</>}
                 </Button>
-              ) : one < today && (
+              ) : (
                 <span className="flex items-center gap-1.5 text-[12px] text-muted"><Lock size={13} />{tr('День закрито для логування')}</span>
               )}
               <Button size="sm" variant="primary" onClick={() => setDraft(newAbsence(one))}><Plus size={14} />{tr('Мене не буде')}</Button>

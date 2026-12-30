@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactElement } from 'react';
-import { Calendar, ChevronLeft, ChevronRight, Inbox, Plus, Users } from '../../components/icons';
+import { Calendar, Check, ChevronLeft, ChevronRight, Inbox, Plus, Users } from '../../components/icons';
 import { EmptyState, SkeletonRows } from '../../components/States';
 import { WeekCard } from '../../components/WeekCard';
 import { Button, IconButton, cx } from '../../components/ui';
@@ -10,14 +10,18 @@ import { formatHours, formatSigned } from '../../lib/format';
 import { statsConfig } from '../../lib/notifications';
 import { hoursByDay, monthWeeks, periodKpis } from '../../lib/stats';
 import { PopupHeader } from './Header';
+import { useOkToggle } from './parts';
 import type { PopupCtx } from './types';
 import { tr } from '../../lib/i18n';
 import { trx } from '../../components/trx';
 
 export default function Overview({ ctx }: { ctx: PopupCtx }): ReactElement {
-  const { settings: s, okMarks, absences, recent, monthEntries, month } = ctx;
+  const { settings: s, okMarks, absences, recent, month } = ctx;
   const now = new Date();
   const today = todayISO(now);
+  // Залоговане наперед видно в календарі; тут воно лише збило б «залоговано / норма до сьогодні»
+  const monthEntries = useMemo(() => ctx.monthEntries && ctx.monthEntries.filter((e) => e.spent_on <= today), [ctx.monthEntries, today]);
+  const toggleOk = useOkToggle(ctx);
   const cfg = statsConfig(s, absences);
 
   const byDay = useMemo(() => hoursByDay(recent ?? []), [recent]);
@@ -52,6 +56,7 @@ export default function Overview({ ctx }: { ctx: PopupCtx }): ReactElement {
   const norm = normFor(today, cfg);
   const pct = norm > 0 ? Math.min(100, (todayHours / norm) * 100) : 0;
   const away = absencesOn(today, absences);
+  const todayOk = Boolean(okMarks[today]);
 
   return (
     <>
@@ -68,14 +73,26 @@ export default function Overview({ ctx }: { ctx: PopupCtx }): ReactElement {
             <>
               <div className="mt-3 h-2 rounded-full bg-track" aria-hidden="true">
                 <div
-                  className={cx('anim-bar h-full rounded-full transition-[width,background-color] duration-700 ease-out', todayHours >= norm ? 'bg-good' : 'bg-accent')}
+                  className={cx('anim-bar h-full rounded-full transition-[width,background-color] duration-700 ease-out', todayHours >= norm || todayOk ? 'bg-good' : 'bg-accent')}
                   style={{ width: `${pct}%` }}
                 />
               </div>
-              <div className="mt-2 text-[12px] text-muted">
-                {todayHours >= norm
-                  ? <span className="text-good">{tr('Норму на сьогодні виконано ✓')}</span>
-                  : tr('Ще {0} год до норми', formatHours(norm - todayHours))}
+              <div className="mt-2 flex min-h-7 items-center gap-2 text-[12px] text-muted">
+                <span className={cx('grow', (todayHours >= norm || todayOk) && 'text-good')}>
+                  {todayHours >= norm ? tr('Норму на сьогодні виконано ✓')
+                    : todayOk ? tr('На сьогодні досить')
+                      : tr('Ще {0} год до норми', formatHours(norm - todayHours))}
+                </span>
+                {recent && (todayHours < norm || todayOk) && (
+                  <button
+                    type="button" aria-pressed={todayOk} onClick={() => void toggleOk(today)}
+                    title={todayOk ? tr('Зняти позначку «Це норм»') : tr('Годин на сьогодні досить — не нагадувати')}
+                    className={cx('press group/ok h-7 shrink-0 rounded-full px-3 font-semibold cursor-pointer', todayOk ? 'bg-good-bg' : 'bg-chip hover:bg-good-bg')}
+                  >
+                    {/* Колір — на вкладеному вузлі, див. OkButton у WeekCard */}
+                    <span className={cx('flex items-center gap-1.5', todayOk ? 'text-good' : 'text-fg group-hover/ok:text-good')}><Check size={13} />{tr('Це норм')}</span>
+                  </button>
+                )}
               </div>
             </>
           )}
@@ -113,7 +130,7 @@ export default function Overview({ ctx }: { ctx: PopupCtx }): ReactElement {
               key={w.from} week={w} today={today} issueTitles={titles} issueStatuses={statuses} style={{ animationDelay: `${i * 50}ms` }}
               // День із записами — екран дня (перегляд, масові зміни); порожній — одразу логування
               onDayClick={(d) => (d.entries.length > 0 ? ctx.go.day(d.date) : ctx.go.pick(d.date))} onEntryClick={(e) => ctx.go.edit(e)}
-              onDayCopy={(d) => ctx.go.daily(d.date)}
+              onDayCopy={(d) => ctx.go.daily(d.date)} onDayOk={(d) => void toggleOk(d.date)}
             />
           ))
         )}

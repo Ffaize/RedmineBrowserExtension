@@ -7,7 +7,7 @@ import App from '../entrypoints/popup/App';
 import { WHEEL_PAUSE } from '../entrypoints/popup/CalendarScreen';
 import type { Absence } from '../lib/absences';
 import { loadAbsences, loadSettings, saveAbsence, setOkMark } from '../lib/storage';
-import { CONFIGURED, freezeNow, renderWithToast, withServer } from './dom';
+import { CONFIGURED, freezeNow, posts, renderWithToast, withServer } from './dom';
 import { fakeBrowser } from './fakeBrowser';
 import { json, issue, redmineServer, type Handler } from './fakeRedmine';
 import { entry } from './helpers';
@@ -128,16 +128,15 @@ describe('Календар', () => {
     expect(await loadAbsences()).toEqual([]);
   });
 
-  it('місяці: майбутній без запиту, сусідні дні, повернення на сьогодні', async () => {
+  it('місяці: майбутній — теж із записами, сусідні дні, повернення на сьогодні', async () => {
     const { user, f } = await open();
     await screen.findByText(/Залоговано 14.5/);
-    const before = f.calls.length;
     await user.click(screen.getByRole('button', { name: 'Наступний місяць' }));
     expect(screen.getByText('Січень 2027')).toBeTruthy();
     expect(await screen.findByText(/^Залоговано 0 год/)).toBeTruthy();
     // вибраний день лишається вибраним — діапазон можна продовжити в іншому місяці
     expect(screen.getByText('ср, 9 груд.')).toBeTruthy();
-    expect(f.calls.length).toBe(before);
+    expect(f.calls.some((c) => c.url.searchParams.get('from') === '2027-01-01' && c.url.searchParams.get('to') === '2027-01-31')).toBe(true);
     await user.click(day('чт, 31 груд'));
     expect(screen.getByText('Грудень 2026')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Попередній місяць' }));
@@ -158,6 +157,37 @@ describe('Календар', () => {
     await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Залогувати' }).disabled).toBe(false));
     await user.click(screen.getByRole('button', { name: 'Залогувати' }));
     expect(await screen.findByText('На що логуємо?')).toBeTruthy();
+  });
+
+  it('логування наперед: майбутній день іншого місяця → запис видно в календарі, його можна змінити; огляд — поточний місяць', async () => {
+    const { user, f } = await open();
+    await screen.findByText(/Залоговано 14.5/);
+    await user.click(screen.getByRole('button', { name: 'Наступний місяць' }));
+    await user.click(day('пн, 11 січ'));
+    expect(screen.getByText('норма 8 год')).toBeTruthy();
+    await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Залогувати' }).disabled).toBe(false));
+    await user.click(screen.getByRole('button', { name: 'Залогувати' }));
+    expect(await screen.findByText('на пн 11.01')).toBeTruthy();
+    // «оновлені» шукаємо до сьогодні, а не від майбутньої дати
+    expect(f.calls.some((c) => (c.url.searchParams.get('updated_on') ?? '').includes('2027'))).toBe(false);
+    await user.click(await screen.findByRole('button', { name: /^На команду/ }));
+    await user.click(await screen.findByText('Сторінка звітів'));
+    expect((await screen.findByRole('radio', { name: 'пн 11.01' })).getAttribute('aria-checked')).toBe('true');
+    await user.click(screen.getByRole('button', { name: 'Зберегти' }));
+
+    // екран дня: запис є, після «Змінити запис» — та сама дата
+    expect(await screen.findByText('1 / 8 год · записів: 1')).toBeTruthy();
+    expect(posts(f.calls)).toMatchObject([{ issue_id: 100, spent_on: '2027-01-11', hours: 1 }]);
+    await user.click(screen.getByTitle('Змінити запис'));
+    expect((await screen.findByRole('radio', { name: 'пн 11.01' })).getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByText((_, el) => el?.tagName === 'SPAN' && el.textContent === 'пн 11.01 стане 1 / 8')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Назад' }));
+
+    await user.click(await screen.findByRole('button', { name: 'Назад' }));
+    await waitFor(() => expect(day('пн, 11 січ').textContent).toBe('111'));
+    expect(screen.getByText('/ 8 год')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Назад' }));
+    expect(await screen.findByText('Грудень 2026')).toBeTruthy();
   });
 
   it('години у відпустці й дві відсутності — головна та, що на цілий день', async () => {

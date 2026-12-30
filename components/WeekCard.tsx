@@ -31,7 +31,7 @@ export const SEGMENT_GAP = 2;
 const TIP_GAP = 8;
 
 export function WeekCard({
-  week, today, issueTitles, issueStatuses, onDayClick, onEntryClick, onDayCopy, style,
+  week, today, issueTitles, issueStatuses, onDayClick, onEntryClick, onDayCopy, onDayOk, style,
 }: {
   week: WeekSummary;
   today: string;
@@ -43,6 +43,8 @@ export function WeekCard({
   onEntryClick?: (entry: TimeEntry) => void;
   /** Кнопка «AsyncDaily» у дні з записами */
   onDayCopy?: (day: DaySummary) => void;
+  /** Поставити / зняти «Це норм»: галочка в дні з нестачею або з позначкою (і в закритому) */
+  onDayOk?: (day: DaySummary) => void;
   style?: CSSProperties;
 }): ReactElement {
   const [tip, setTip] = useState<Tip | null>(null);
@@ -74,6 +76,7 @@ export function WeekCard({
             onHover={hover} onClick={onDayClick && !d.closed ? () => onDayClick(d) : undefined}
             onEntry={onEntryClick && !d.closed ? (e) => { window.clearTimeout(timer.current); setTip(null); onEntryClick(e); } : undefined}
             onCopy={onDayCopy ? () => onDayCopy(d) : undefined}
+            onOk={onDayOk && (d.ok || d.missing > 0) ? () => onDayOk(d) : undefined}
           />
         ))}
       </div>
@@ -89,10 +92,10 @@ export function WeekCard({
 }
 
 function DayRow({
-  day, scale, isToday, onHover, onClick, onEntry, onCopy,
+  day, scale, isToday, onHover, onClick, onEntry, onCopy, onOk,
 }: {
   day: DaySummary; scale: number; isToday: boolean; onHover: (t: Tip | null) => void; onClick?: () => void;
-  onEntry?: (e: TimeEntry) => void; onCopy?: () => void;
+  onEntry?: (e: TimeEntry) => void; onCopy?: () => void; onOk?: () => void;
 }): ReactElement {
   const zero = day.workday && day.hours === 0 && !day.ok;
   // Вихідний без логів — не нестача: спокійна лінія з галочкою замість смуги
@@ -176,7 +179,9 @@ function DayRow({
         </span>
       )}
       <span className="flex w-4 shrink-0 justify-center">
-        {day.ok ? (
+        {onOk ? (
+          <OkButton day={day} onClick={onOk} />
+        ) : day.ok ? (
           <span title={tr('Позначено «Це норм»')} className="text-good"><Check size={14} /></span>
         ) : day.norm > 0 && day.hours >= day.norm ? (
           <span title={tr('Норму виконано')} className="text-good"><Check size={14} /></span>
@@ -187,6 +192,30 @@ function DayRow({
         ) : null}
       </span>
     </div>
+  );
+}
+
+/** Галочка «Це норм» у рядку дня. Закритий день лишається із замком, галочка з’являється при наведенні. */
+function OkButton({ day, onClick }: { day: DaySummary; onClick: () => void }): ReactElement {
+  const locked = day.closed && !day.ok;
+  return (
+    <button
+      type="button" aria-pressed={day.ok} aria-label={tr('«Це норм» за {0}', formatDayShort(day.date))}
+      title={day.ok ? tr('Зняти позначку «Це норм»')
+        : locked ? tr('День закрито · не вистачає {0} год · клік — «Це норм»', formatHours(day.missing))
+          : tr('Не вистачає {0} год · клік — «Це норм»', formatHours(day.missing))}
+      onClick={(ev) => { ev.stopPropagation(); onClick(); }}
+      className={cx(
+        'press group/ok flex h-5 w-5 shrink-0 items-center justify-center rounded-full hover:bg-good-bg cursor-pointer',
+        !day.ok && !locked && 'ring-1 ring-line ring-inset',
+      )}
+    >
+      {/* Колір — на вкладеному вузлі: `button { color: inherit }` в app.css сильніший за класи text-* на кнопці */}
+      <span className={day.ok ? 'text-good' : 'text-muted group-hover/ok:text-good'}>
+        {locked && <Lock size={13} className="group-hover/ok:hidden group-focus-visible/ok:hidden" />}
+        <Check size={day.ok ? 14 : 11} className={cx(locked && 'hidden group-hover/ok:block group-focus-visible/ok:block')} />
+      </span>
+    </button>
   );
 }
 

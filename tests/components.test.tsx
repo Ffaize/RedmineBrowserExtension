@@ -7,7 +7,7 @@ import { useToast } from '../components/Toast';
 import { Switch, Segmented } from '../components/ui';
 import { useTheme } from '../components/hooks';
 import { DEFAULT_RULES } from '../lib/rules';
-import { monthWeeks } from '../lib/stats';
+import { monthWeeks, type WeekSummary } from '../lib/stats';
 import { at, entry, WORKDAYS } from './helpers';
 import { renderWithToast } from './dom';
 
@@ -140,6 +140,25 @@ describe('WeekCard', () => {
     expect(onCopy).toHaveBeenCalledWith(expect.objectContaining({ date: '2026-11-30' }));
     expect(onDay).not.toHaveBeenCalled();
     expect(screen.getAllByRole('button', { name: /AsyncDaily/ })).toHaveLength(1);
+  });
+
+  it('«Це норм» кнопкою: відкритий, закритий і позначений день; клік не відкриває день', async () => {
+    const onDay = vi.fn();
+    const onOk = vi.fn();
+    const list = [entry('2026-12-09', 2), entry('2026-12-08', 2)];
+    const w = monthWeeks(list, '2026-12', '2026-12-09', cfg, { '2026-12-08': { date: '2026-12-08', reason: 'Відгул' } }, new Date(2026, 11, 9, 11)).find((x) => x.from === '2026-12-07');
+    const old = monthWeeks(list, '2026-12', '2026-12-09', cfg, {}, new Date(2026, 11, 9, 11)).find((x) => x.from === '2026-12-01');
+    const { unmount } = render(<WeekCard week={w as WeekSummary} today="2026-12-09" onDayClick={onDay} onDayOk={onOk} />);
+    const user = userEvent.setup();
+    await user.click(screen.getByTitle('Не вистачає 6 год · клік — «Це норм»'));
+    expect(onOk).toHaveBeenLastCalledWith(expect.objectContaining({ date: '2026-12-09' }));
+    await user.click(screen.getByTitle('Зняти позначку «Це норм»'));
+    expect(onOk).toHaveBeenLastCalledWith(expect.objectContaining({ date: '2026-12-08' }));
+    unmount();
+    render(<WeekCard week={old as WeekSummary} today="2026-12-09" onDayClick={onDay} onDayOk={onOk} />);
+    await user.click(screen.getAllByTitle('День закрито · не вистачає 8 год · клік — «Це норм»')[0] as HTMLElement);
+    expect(onOk).toHaveBeenCalledTimes(3);
+    expect(onDay).not.toHaveBeenCalled();
   });
 
   it('«Це норм» — галочка', () => {

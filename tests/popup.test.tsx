@@ -64,7 +64,7 @@ describe('popup — свіжі дані при відкритті', () => {
     const at = Date.now() - ageMs;
     await fakeBrowser.storage.local.set({
       [`cache:entries:${from}:${to}`]: { at, data: [] },
-      'cache:entries:2026-12-01:2026-12-02': { at, data: [] },
+      'cache:entries:2026-12-01:2026-12-31': { at, data: [] },
     });
     renderWithToast(<App />);
     await screen.findByText('Грудень 2026');
@@ -119,6 +119,45 @@ describe('popup — огляд (головне)', () => {
     expect(screen.getByText('Усе залоговано')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Скасувати' }));
     await waitFor(async () => expect(await loadOkMarks()).toEqual({}));
+  });
+
+  it('«Це норм» на сьогодні одним кліком: позначка, повторний клік знімає, «Скасувати» повертає', async () => {
+    const { user } = await openPopup();
+    const btn = (): HTMLElement => screen.getByRole('button', { name: 'Це норм' });
+    expect(btn().getAttribute('aria-pressed')).toBe('false');
+    await user.click(btn());
+    expect(await screen.findByText('На сьогодні досить')).toBeTruthy();
+    expect(await loadOkMarks()).toEqual({ '2026-12-02': { date: '2026-12-02', reason: 'Це норм' } });
+    expect(await screen.findByText('Позначено «Це норм» · 02.12')).toBeTruthy();
+    expect(btn().getAttribute('aria-pressed')).toBe('true');
+    expect(fakeBrowser.runtime.sendMessage).toHaveBeenCalledWith({ type: 'refreshBadge' });
+
+    await user.click(btn());
+    expect(await screen.findByText('Ще 6 год до норми')).toBeTruthy();
+    expect(await loadOkMarks()).toEqual({});
+    await screen.findByText('Позначку знято · 02.12');
+    await user.click(screen.getAllByRole('button', { name: 'Скасувати' }).at(-1) as HTMLElement);
+    await waitFor(async () => expect(await loadOkMarks()).toHaveProperty('2026-12-02'));
+  });
+
+  it('норму на сьогодні виконано — «Це норм» не потрібне', async () => {
+    await openPopup([entry('2026-12-02', 8, { issue: 100 })]);
+    expect(screen.getByText('Норму на сьогодні виконано ✓')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Це норм' })).toBeNull();
+  });
+
+  it('галочка «Це норм» у рядку дня: лише де не вистачає, екран дня не відкривається', async () => {
+    const { user } = await openPopup([entry('2026-12-02', 8, { issue: 100 }), entry('2026-12-01', 6, { issue: 101 })]);
+    expect(screen.queryByRole('button', { name: '«Це норм» за ср 02.12' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: '«Це норм» за вт 01.12' }));
+    await waitFor(async () => expect(await loadOkMarks()).toHaveProperty('2026-12-01'));
+    expect(await screen.findByTitle('Зняти позначку «Це норм»')).toBeTruthy();
+    expect(screen.getByText('01.12 – 06.12')).toBeTruthy();
+  });
+
+  it('залоговане наперед не входить у «залоговано / норма до сьогодні»', async () => {
+    await openPopup([entry('2026-12-02', 2, { issue: 100 }), entry('2026-12-10', 8, { issue: 100 })]);
+    expect(screen.getByText((_, el) => el?.tagName === 'SPAN' && el.textContent === '2 / 16 · 184 год')).toBeTruthy();
   });
 
   it('«Дозалогувати» з алерту відкриває логування на той день', async () => {

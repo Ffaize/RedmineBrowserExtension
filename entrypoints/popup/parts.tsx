@@ -1,9 +1,39 @@
 import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
 import { ChevronDown, ChevronLeft, Clock, ListTodo, Users } from '../../components/icons';
-import { loadTeamOpen, saveTeamOpen } from '../../lib/storage';
+import { useToast } from '../../components/Toast';
 import { IconButton, cx } from '../../components/ui';
+import { formatDM, todayISO, type ISODate } from '../../lib/dates';
+import { sendMessage } from '../../lib/messages';
+import { loadTeamOpen, saveTeamOpen, setOkMark } from '../../lib/storage';
+import type { TimeEntry } from '../../types/redmine';
 import type { PopupCtx } from './types';
 import { tr } from '../../lib/i18n';
+
+const NO_ENTRIES: TimeEntry[] = [];
+
+/** Записи, серед яких є цей день: «нещодавні» закінчуються сьогодні, майбутній день — у записах обраного місяця. */
+export function entriesNear(ctx: PopupCtx, day: ISODate): TimeEntry[] {
+  return (day > todayISO() ? ctx.monthEntries : ctx.recent) ?? NO_ENTRIES;
+}
+
+/** «Це норм» одним кліком, без вибору причини: ставить позначку на день або знімає її; у тості — «Скасувати». */
+export function useOkToggle(ctx: PopupCtx): (date: ISODate) => Promise<void> {
+  const toast = useToast();
+  const mark = async (date: ISODate, reason: string | null): Promise<void> => {
+    await setOkMark(date, reason);
+    await sendMessage({ type: 'refreshBadge' });
+  };
+  return async (date) => {
+    const before = ctx.okMarks[date]?.reason ?? null;
+    const reason = tr('Це норм');
+    await mark(date, before === null ? reason : null);
+    toast({
+      text: before === null ? tr('Позначено «{0}» · {1}', reason, formatDM(date)) : tr('Позначку знято · {0}', formatDM(date)),
+      undo: () => mark(date, before),
+      duration: ctx.settings.form.undoSeconds * 1000,
+    });
+  };
+}
 
 export function ScreenHeader({ title, sub, onBack, right }: { title: string; sub?: ReactNode; onBack: () => void; right?: ReactNode }): ReactElement {
   return (

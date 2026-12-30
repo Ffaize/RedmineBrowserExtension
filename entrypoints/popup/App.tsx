@@ -77,10 +77,9 @@ export default function App(): ReactElement {
     if (!settings || !isConfigured(settings)) return;
     setRefreshing(true);
     try {
-      const today = todayISO();
       const [r, m, v, mt] = await Promise.all([
         getRecentEntries(settings, force),
-        getEntries(settings, monthStart(month), minDate(monthEnd(month), today), force),
+        getEntries(settings, monthStart(month), monthEnd(month), force), // з майбутніми днями: їх логують наперед
         getVersions(settings, force === true), // версії — денний кеш, свіжість при відкритті не потрібна
         loadMeta(),
       ]);
@@ -138,7 +137,13 @@ export default function App(): ReactElement {
     reload: load,
     freshOnce,
     go: {
-      overview: () => { setViaCalendar(false); setScreen({ name: 'overview' }); void savePopupTab('time'); },
+      overview: () => {
+        // З календаря можна прийти з майбутнього місяця, а в огляді такого немає
+        setMonth((m) => minDate(m, monthKey(todayISO())));
+        setViaCalendar(false);
+        setScreen({ name: 'overview' });
+        void savePopupTab('time');
+      },
       pick: (date?: string, fromDay?: boolean) => setScreen({ name: 'pick', date, fromDay }),
       details: (issue: Issue, date?: string, from?: 'tasks' | 'day') => setScreen({ name: 'details', issue, date, from }),
       edit: (entry: TimeEntry, fromDay?: boolean) => setScreen({ name: 'edit', entry, fromDay }),

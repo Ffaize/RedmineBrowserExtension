@@ -15,7 +15,7 @@ describe('rules', () => {
     expect(canLog('2026-12-02', now, R, WORKDAYS)).toBe(true);
     expect(canLog('2026-12-01', now, R, WORKDAYS)).toBe(true);
     expect(canLog('2026-11-30', now, R, WORKDAYS)).toBe(false);
-    expect(canLog('2026-12-03', now, R, WORKDAYS)).toBe(false);
+    expect(canLog('2026-12-03', now, R, WORKDAYS)).toBe(true); // наперед
     expect(openDates(now, R, WORKDAYS)).toEqual(['2026-12-02', '2026-12-01']);
   });
 

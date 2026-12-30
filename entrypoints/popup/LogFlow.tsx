@@ -9,7 +9,7 @@ import { StatusBadge } from '../../components/StatusBadge';
 import { useToast } from '../../components/Toast';
 import { Button, Spinner, cx } from '../../components/ui';
 import { createEntries, deleteEntries, getActivities, getGitLabTodayIds, getIssuesByIds, getMe, getMyTasks, getUpdatedSince, searchIssues } from '../../lib/data';
-import { addDays, formatDayShort, todayISO } from '../../lib/dates';
+import { addDays, formatDayShort, minDate, todayISO } from '../../lib/dates';
 import { formatHours, round2 } from '../../lib/format';
 import { normAfterAbsences } from '../../lib/absences';
 import { statsConfig } from '../../lib/notifications';
@@ -19,7 +19,7 @@ import { openDates, splitHours } from '../../lib/rules';
 import { frequentHours, hoursByDay, inRange, issueHoursOnDay, recentIssueIds } from '../../lib/stats';
 import { updateMeta } from '../../lib/storage';
 import { splitByAssignee } from '../../lib/taskActions';
-import { Footer, ScreenHeader, TeamSection } from './parts';
+import { Footer, ScreenHeader, TeamSection, entriesNear } from './parts';
 import type { PopupCtx } from './types';
 import { tr } from '../../lib/i18n';
 import { trx } from '../../components/trx';
@@ -51,7 +51,8 @@ export function LogPick({ ctx, date, fromDay }: { ctx: PopupCtx; date?: string; 
   useEffect(() => inputRef.current?.focus(), []);
 
   const recent = ctx.recent ?? [];
-  const dayHours = useMemo(() => issueHoursOnDay(recent, day), [recent, day]);
+  const dayEntries = entriesNear(ctx, day);
+  const dayHours = useMemo(() => issueHoursOnDay(dayEntries, day), [dayEntries, day]);
   const recentIds = useMemo(
     () => recentIssueIds(inRange(recent, addDays(today, -s.form.recentDays), today)),
     [recent, today, s.form.recentDays],
@@ -70,10 +71,10 @@ export function LogPick({ ctx, date, fromDay }: { ctx: PopupCtx; date?: string; 
     Promise.all([getMyTasks(s), getMe(s)])
       .then(([list, me]) => setAssigned(splitByAssignee(list, me.id)))
       .catch(() => setAssigned({ mine: [], team: [] }));
-    Promise.all([getUpdatedSince(s, day), getMe(s)])
+    Promise.all([getUpdatedSince(s, minDate(day, today)), getMe(s)])
       .then(([list, me]) => setUpdated(splitByAssignee(list, me.id)))
       .catch(() => setUpdated({ mine: [], team: [] }));
-  }, [s, day]);
+  }, [s, day, today]);
 
   // Над чим сьогодні працював у GitLab (коміти, MR, рев’ю) — лише для сьогодні; збій GitLab — без групи
   useEffect(() => {
@@ -189,7 +190,7 @@ export function LogPick({ ctx, date, fromDay }: { ctx: PopupCtx; date?: string; 
               </Group>
             )}
             {updatedList.length > 0 && (
-              <Group title={day === today ? tr('Оновлені сьогодні') : tr('Оновлені з {0}', formatDayShort(day))}>
+              <Group title={day >= today ? tr('Оновлені сьогодні') : tr('Оновлені з {0}', formatDayShort(day))}>
                 {updatedList.slice(0, 8).map((i) => row(i))}
               </Group>
             )}
@@ -254,7 +255,7 @@ export function LogDetails({ ctx, issue, date, from }: { ctx: PopupCtx; issue: I
   const toast = useToast();
   const now = new Date();
   const today = todayISO(now);
-  const open = openDates(now, s.rules, s.workdays);
+  const open = openDates(now, s.rules, s.workdays, date);
   // Сьогодні завжди відкрите (місяць закривається лише в наступному місяці), тому дефолт — сьогодні
   const [day, setDay] = useState<string>(date && open.includes(date) ? date : today);
   const norm = normAfterAbsences(day, statsConfig(s, ctx.absences));
@@ -281,7 +282,7 @@ export function LogDetails({ ctx, issue, date, from }: { ctx: PopupCtx; issue: I
   }, [s, ctx.meta.lastActivityId]);
 
   const parts = splitHours(hours, s.rules.maxPerEntry);
-  const dayTotal = round2((hoursByDay(recent).get(day) ?? 0) + hours);
+  const dayTotal = round2((hoursByDay(entriesNear(ctx, day)).get(day) ?? 0) + hours);
   const canSave = hours > 0 && open.includes(day) && !saving;
 
   const save = async (): Promise<void> => {

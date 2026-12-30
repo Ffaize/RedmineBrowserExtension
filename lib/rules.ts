@@ -50,10 +50,9 @@ export function earliestByBackDays(today: ISODate, rules: LogRules, workdays: Wo
   return d;
 }
 
-/** Чи можна логувати на дату `date` у момент `now`. */
+/** Чи можна логувати на дату `date` у момент `now`. Майбутні дні відкриті завжди (логування наперед — з календаря). */
 export function canLog(date: ISODate, now: Date, rules: LogRules, workdays: Workdays): boolean {
   const today = todayISO(now);
-  if (date > today) return false;
   if (date < earliestByBackDays(today, rules, workdays)) return false;
   return now.getTime() < closeMoment(monthKey(date), rules).getTime();
 }
@@ -76,10 +75,13 @@ export function deadline(date: ISODate, rules: LogRules, workdays: Workdays): Da
   return byBack.getTime() < byMonth.getTime() ? byBack : byMonth;
 }
 
-/** Відкриті для логування дати (новіші першими). */
-export function openDates(now: Date, rules: LogRules, workdays: Workdays): ISODate[] {
+/**
+ * Відкриті для логування дати (новіші першими): сьогодні й дні назад.
+ * `ahead` — дата, на яку відкрито форму: майбутня (обрана в календарі) теж потрапляє у список.
+ */
+export function openDates(now: Date, rules: LogRules, workdays: Workdays, ahead?: ISODate): ISODate[] {
   const today = todayISO(now);
-  const out: ISODate[] = [];
+  const out: ISODate[] = ahead && ahead > today ? [ahead] : [];
   const from = earliestByBackDays(today, rules, workdays);
   for (let d = today; d >= from; d = addDays(d, -1)) {
     if (canLog(d, now, rules, workdays)) out.push(d);
