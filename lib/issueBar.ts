@@ -8,6 +8,7 @@ import { ACTION_ICON } from '../components/actionIcons';
 import type { ActionReply, FormReply, IssueButton } from './issueActions';
 import { request, sendMessage } from './messages';
 import { issueIdFromPath } from './redminePage';
+import type { Settings } from './settings';
 import {
   describeValue, fieldLabel, inputDefault, keepsValue, mrAnswerKey, pendingInputs, whoAnswerKey, type ActionIcon,
 } from './taskActions';
@@ -33,19 +34,10 @@ function iconNode(doc: Document, node: ReactElement): Element {
   return el;
 }
 
-/** Фон теми під елементом: панель має бути непрозорою і в світлій, і в темній темі Redmine. */
-function pageBackground(from: Element): string {
-  for (let el: Element | null = from; el; el = el.parentElement) {
-    const c = getComputedStyle(el).backgroundColor;
-    if (c && c !== 'transparent' && !/^rgba\(.*,\s*0\)$/.test(c)) return c;
-  }
-  return '#fff';
-}
-
 const noticeKey = (id: number): string => `rts-notice:${id}`;
 
 /** Додає рамку з кнопками в панель дій задачі (`#content > .contextual`); повторно не додає. */
-export async function mountIssueBar(doc: Document, pathname: string, reload: () => void): Promise<boolean> {
+export async function mountIssueBar(doc: Document, pathname: string, theme: Settings['view']['theme'], reload: () => void): Promise<boolean> {
   const id = issueIdFromPath(pathname);
   const native = doc.querySelector('#content > .contextual');
   if (id === null || !native || doc.getElementById(BAR_ID)) return false;
@@ -58,6 +50,7 @@ export async function mountIssueBar(doc: Document, pathname: string, reload: () 
   /** Кнопка, форма якої відкрита */
   let opened: HTMLElement | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let panel: HTMLElement | null = null;
 
   const button = (icon: ActionIcon, title: string, onClick: (a: HTMLElement) => void): HTMLAnchorElement => {
     const a = doc.createElement('a');
@@ -75,21 +68,29 @@ export async function mountIssueBar(doc: Document, pathname: string, reload: () 
 
   const closePanel = (): void => {
     clearTimeout(timer);
-    doc.getElementById(PANEL_ID)?.remove();
+    doc.removeEventListener('mousedown', onOutside, true);
+    panel?.remove();
+    panel = null;
     opened?.removeAttribute('aria-expanded');
     opened = null;
   };
 
+  // mousedown, а не click: виділення тексту, що почалось у полі й закінчилось повз вікно, його не закриває
+  const onOutside = (e: Event): void => {
+    if (!bar.contains(e.target as Node)) closePanel();
+  };
+
   const openPanel = (content: Node): void => {
     closePanel();
-    const panel = doc.createElement('div');
+    panel = doc.createElement('div');
     panel.id = PANEL_ID;
-    panel.style.backgroundColor = pageBackground(bar);
+    panel.dataset.theme = theme; // кольори — як у popup, а не від теми Redmine
     // Redmine слухає ці події на document: стежить за незбереженими полями й гарячими клавішами — наша форма йому не потрібна
     for (const type of ['submit', 'change', 'keydown']) panel.addEventListener(type, (e) => e.stopPropagation());
     panel.addEventListener('keydown', (e) => { if (e.key === 'Escape') closePanel(); });
     panel.append(content);
     bar.append(panel);
+    doc.addEventListener('mousedown', onOutside, true);
     // На вузькому екрані Redmine ставить кнопки ліворуч — панель, притиснута до правого краю рамки, обрізалась би
     if (panel.getBoundingClientRect().left < (native.parentElement as Element /* #content із селектора */).getBoundingClientRect().left) {
       panel.style.right = 'auto';
@@ -136,7 +137,10 @@ export async function mountIssueBar(doc: Document, pathname: string, reload: () 
     doc.querySelector<HTMLElement>(`#${PANEL_ID} :is(input, textarea, select, button[type=submit])`)?.focus();
   };
 
-  const log = button('log', tr('Залогувати час (Time Stats)'), () => void sendMessage({ type: 'openLog', issueId: id }));
+  const log = button('log', tr('Залогувати час (Time Stats)'), () => {
+    closePanel();
+    void sendMessage({ type: 'openLog', issueId: id });
+  });
   log.id = LOG_ID;
   bar.append(log);
 
@@ -191,7 +195,11 @@ function buildForm(
     const own = inputs.filter((i) => i.change === ci);
     if (choose?.change === ci) field('select', whoAnswerKey(ci), name, choose.users);
     else if (mrManual && c.value.kind === 'mrLinks') field('textarea', mrAnswerKey(ci), tr('{0} — MR не знайдено, встав посилання (кожне з нового рядка)', name));
-    else if (own.length === 0) el('div', `${name} → ${keepsValue(c, issue) ? tr('вже заповнено — не чіпаю') : describeValue(c.value)}`, root);
+    else if (own.length === 0) {
+      const row = el('div', `${name} → `, root);
+      row.className = 'rts-change';
+      el('b', keepsValue(c, issue) ? tr('вже заповнено — не чіпаю') : describeValue(c.value), row);
+    }
     for (const i of own) {
       // Текст довкола плейсхолдера (напр. «Зібрано в ‹версія›») — біля назви поля
       const around = own.length === 1 && c.value.kind === 'value' && c.value.value.trim().length !== i.token.end - i.token.start;

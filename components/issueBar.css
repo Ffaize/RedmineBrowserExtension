@@ -1,4 +1,4 @@
-/* Кнопки розширення на сторінці задачі Redmine. Кольори — від теми Redmine (currentColor), щоб пасувало й темним темам. */
+/* Кнопки розширення на сторінці задачі Redmine. Рамка бере кольори теми Redmine (currentColor), вікно — кольори popup. */
 #rts-actions {
   position: relative;
   display: inline-flex;
@@ -40,55 +40,148 @@
   to { opacity: 0.25; }
 }
 
-#rts-panel {
+/* Вікно (форма, повідомлення) — у стилі popup: значення ті самі, що в assets/app.css (:root / .dark).
+   Два id у селекторах — щоб тема Redmine не перебила стилі полів і кнопок. */
+#rts-actions #rts-panel {
+  --rts-card: light-dark(#ffffff, #1f2026);
+  --rts-input: light-dark(#f0f2f6, #24262d);
+  --rts-accent: light-dark(#5873e8, #7d93f2);
+  --rts-text: light-dark(#252833, #e2e4ea);
+  --rts-muted: light-dark(#6b7080, #9a9eab);
+  --rts-line: light-dark(#ebedf2, #2a2c33);
+  --rts-hover: light-dark(#f3f4f8, #262830);
+  --rts-amber: light-dark(#a77612, #e2bd6e);
+  --rts-amber-bg: light-dark(#fdf4e1, #2f2919);
+  color-scheme: light dark;
   position: absolute;
   z-index: 100;
-  top: calc(100% + 6px);
+  top: calc(100% + 8px);
   right: 0;
   box-sizing: border-box;
   width: min(320px, 80vw);
-  padding: 12px;
-  border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
-  border-radius: 10px;
-  box-shadow: 0 6px 24px rgb(0 0 0 / 30%);
-  font-size: 13px;
-  line-height: 1.4;
+  padding: 14px;
+  border: 1px solid var(--rts-line);
+  border-radius: 16px;
+  background: var(--rts-card);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 28%);
+  color: var(--rts-text);
+  font: 13px/1.45 Inter, "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
   text-align: left;
   white-space: normal;
   overflow-wrap: anywhere;
 }
 
-#rts-panel p {
+#rts-actions #rts-panel[data-theme='light'] {
+  color-scheme: light;
+}
+
+#rts-actions #rts-panel[data-theme='dark'] {
+  color-scheme: dark;
+}
+
+#rts-actions #rts-panel p {
   margin: 0;
 }
 
-#rts-panel form {
+#rts-actions #rts-panel p[role='alert'] {
+  padding: 6px 10px;
+  border-radius: 12px;
+  background: var(--rts-amber-bg);
+  color: var(--rts-amber);
+  font-size: 12px;
+}
+
+#rts-actions #rts-panel form {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
   margin: 0;
 }
 
-#rts-panel label {
+#rts-actions #rts-panel strong {
+  font-weight: 600;
+}
+
+#rts-actions #rts-panel .rts-change {
+  color: var(--rts-muted);
+  font-size: 12px;
+}
+
+#rts-actions #rts-panel .rts-change b {
+  color: var(--rts-text);
+  font-weight: 500;
+}
+
+#rts-actions #rts-panel label {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
   float: none;
   width: auto;
   margin: 0;
+  color: var(--rts-muted);
+  font-size: 12px;
   font-weight: normal;
   text-align: left;
 }
 
-#rts-panel :is(input, textarea, select) {
+#rts-actions #rts-panel :is(input, textarea, select, button) {
+  all: unset;
   box-sizing: border-box;
-  width: 100%;
-  max-width: none;
-  margin: 0;
+  font: inherit;
+  font-size: 13px;
 }
 
-#rts-panel .rts-buttons {
+#rts-actions #rts-panel :is(input, textarea, select) {
+  width: 100%;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 12px;
+  background: var(--rts-input);
+  color: var(--rts-text);
+}
+
+#rts-actions #rts-panel textarea {
+  height: auto;
+  min-height: 56px;
+  padding: 8px 12px;
+  resize: vertical;
+  white-space: pre-wrap;
+}
+
+#rts-actions #rts-panel select {
+  appearance: auto;
+  cursor: pointer;
+}
+
+#rts-actions #rts-panel :is(input, textarea, select, button):focus-visible {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--rts-accent) 30%, transparent);
+}
+
+#rts-actions #rts-panel .rts-buttons {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
+}
+
+#rts-actions #rts-panel button {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 16px;
+  font-weight: 600;
+  line-height: 32px;
+  cursor: pointer;
+}
+
+#rts-actions #rts-panel button:hover {
+  background: var(--rts-hover);
+}
+
+#rts-actions #rts-panel button[type='submit'] {
+  background: var(--rts-accent);
+  color: #fff;
+}
+
+#rts-actions #rts-panel button[type='submit']:hover {
+  filter: brightness(1.05);
 }

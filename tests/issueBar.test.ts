@@ -43,7 +43,7 @@ async function open(issue: Issue, opts: { settings?: Settings; server?: Paramete
   }));
   page();
   const reload = vi.fn();
-  await mountIssueBar(document, `/issues/${issue.id}`, reload);
+  await mountIssueBar(document, `/issues/${issue.id}`, (opts.settings ?? S).view.theme, reload);
   return { srv, reload };
 }
 
@@ -59,15 +59,15 @@ describe('рамка з кнопками на сторінці задачі', ()
     expect(svg?.namespaceURI).toBe('http://www.w3.org/2000/svg');
     expect(svg?.getAttribute('stroke-width')).toBe('2.2');
     expect(svg?.querySelector('path')?.getAttribute('d')).toBeTruthy();
-    expect(await mountIssueBar(document, '/issues/1', vi.fn())).toBe(false);
+    expect(await mountIssueBar(document, '/issues/1', 'system', vi.fn())).toBe(false);
     expect(document.querySelectorAll(`#${BAR_ID}`)).toHaveLength(1);
   });
 
   it('не сторінка задачі або немає панелі дій — нічого', async () => {
     page();
-    expect(await mountIssueBar(document, '/projects/apm/issues', vi.fn())).toBe(false);
+    expect(await mountIssueBar(document, '/projects/apm/issues', 'system', vi.fn())).toBe(false);
     document.body.innerHTML = '<div id="content"></div>';
-    expect(await mountIssueBar(document, '/issues/1', vi.fn())).toBe(false);
+    expect(await mountIssueBar(document, '/issues/1', 'system', vi.fn())).toBe(false);
   });
 
   it('«Залогувати» → openLog у background, без переходу за посиланням', async () => {
@@ -97,7 +97,7 @@ describe('рамка з кнопками на сторінці задачі', ()
     expect(names()).toEqual(['Залогувати час (Time Stats)']);
     page();
     fakeBrowser.runtime.sendMessage.mockRejectedValue(new Error('context invalidated'));
-    await mountIssueBar(document, '/issues/1', vi.fn());
+    await mountIssueBar(document, '/issues/1', 'system', vi.fn());
     expect(names()).toEqual(['Залогувати час (Time Stats)']);
   });
 
@@ -126,12 +126,12 @@ describe('запуск екшену зі сторінки', () => {
     expect(srv.puts).toHaveLength(1);
     expect(srv.puts[0]?.body).toMatchObject({ issue: { assigned_to_id: ME.id, status_id: 3 } });
     page();
-    await mountIssueBar(document, '/issues/1', vi.fn());
+    await mountIssueBar(document, '/issues/1', 'system', vi.fn());
     expect(panel()?.textContent).toContain('#1 · Взяти в роботу: Призначено → Іван Петренко');
     (panel()?.querySelector('p') as HTMLElement).click();
     expect(panel()).toBeNull();
     page();
-    await mountIssueBar(document, '/issues/1', vi.fn());
+    await mountIssueBar(document, '/issues/1', 'system', vi.fn());
     expect(panel()).toBeNull();
   });
 
@@ -272,15 +272,31 @@ describe('запуск екшену зі сторінки', () => {
     expect(panel()?.style.right).toBe('auto');
   });
 
-  it('фон панелі — від теми Redmine, прозорі шари пропускаються; немає фону — білий', async () => {
-    await open(myIssue(1, 'A', 2), { server: { allowed: { 1: [4] } } });
-    btn('Взяти в роботу').click();
-    expect(panel()?.style.backgroundColor).toBe('rgb(255, 255, 255)');
-    bar().style.backgroundColor = 'rgba(0, 0, 0, 0)';
-    document.body.style.backgroundColor = 'rgb(20, 25, 35)';
-    btn('Взяти в роботу').click();
-    expect(panel()?.style.backgroundColor).toBe('rgb(20, 25, 35)');
-    document.body.style.backgroundColor = '';
+  it('клік повз вікно закриває його, у вікні — ні; «Залогувати» теж закриває', async () => {
+    await open(myIssue(1, 'A', 4));
+    const a = btn('Ready for testing');
+    const show = async (): Promise<void> => {
+      a.click();
+      await vi.waitFor(() => expect(panel()).not.toBeNull());
+    };
+    const press = (el: Element | undefined): boolean | undefined => el?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    await show();
+    press(fieldsOf()[0]);
+    expect(panel()).not.toBeNull();
+    press(document.querySelector('h2') as Element);
+    expect(panel()).toBeNull();
+    expect(a.hasAttribute('aria-expanded')).toBe(false);
+    await show();
+    document.getElementById(LOG_ID)?.click();
+    expect(panel()).toBeNull();
+  });
+
+  it('вікно — у темі з налаштувань розширення', async () => {
+    for (const theme of ['dark', 'system'] as const) {
+      await open(myIssue(1, 'A', 2), { settings: { ...S, view: { ...S.view, theme } }, server: { allowed: { 1: [4] } } });
+      btn('Взяти в роботу').click();
+      expect(panel()?.dataset.theme).toBe(theme);
+    }
   });
 });
 

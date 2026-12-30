@@ -15,7 +15,7 @@ export default defineContentScript({
   async main() {
     notifyIfSaved(document);
     // Мова кнопок — з налаштувань розширення (loadSettings застосовує її в цьому контексті)
-    await loadSettings();
-    await mountIssueBar(document, location.pathname, () => location.reload());
+    const s = await loadSettings();
+    await mountIssueBar(document, location.pathname, s.view.theme, () => location.reload());
   },
 });
