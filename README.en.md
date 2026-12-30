@@ -66,7 +66,7 @@ A Chrome and Firefox extension: today's hours on the toolbar badge, the month by
 - 🔔 **Reminders** — morning (yesterday was short), evening (today is below the norm), before the month closes; "It's fine" for partial days.
 - 📨 **Task notifications** — a new issue assigned to you, a status changed or a comment added by someone else, a blocker closed; only in working hours, each can be turned off.
 - 📊 **Dashboard** — week / sprint / version / month / range, KPIs, hours chart with the norm, calendar, projects and activities, top issues, CSV.
-- 🔗 **"Log time" button** right on the Redmine issue page.
+- 🔗 **Buttons on the Redmine issue page**: task actions and "Log time" as icons, without leaving Redmine.
 - 🌗 Light and dark theme, 🇬🇧 English / 🇺🇦 Ukrainian.
 
 ## Screenshots
@@ -219,7 +219,7 @@ entrypoints/
   options/            wizard, settings, meeting templates, task actions
   dashboard/          dashboard (separate tab)
   graph/              issue graph (separate tab)
-  redmine.content.ts  "Log time" button on the issue page
+  redmine.content.ts  task action and "Log time" buttons on the issue page
 components/           shared UI components
 lib/                  API clients, cache, pure functions (dates, rules, stats, sprints)
 tests/                Vitest

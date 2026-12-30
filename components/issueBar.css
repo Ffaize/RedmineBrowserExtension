@@ -1,0 +1,94 @@
+/* Кнопки розширення на сторінці задачі Redmine. Кольори — від теми Redmine (currentColor), щоб пасувало й темним темам. */
+#rts-actions {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-right: 10px;
+  padding: 2px 6px;
+  border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+  border-radius: 8px;
+  vertical-align: middle;
+}
+
+#rts-actions > a {
+  display: inline-flex;
+  margin: 0;
+  padding: 4px;
+  border-radius: 5px;
+  background: none;
+  line-height: 0;
+  text-decoration: none;
+}
+
+#rts-actions > a:hover,
+#rts-actions > a:focus-visible,
+#rts-actions > a[aria-expanded='true'] {
+  background: color-mix(in srgb, currentColor 18%, transparent);
+}
+
+#rts-actions > a[aria-disabled='true'] {
+  opacity: 0.4;
+  cursor: help;
+}
+
+#rts-actions > a[aria-busy='true'] {
+  animation: rts-pulse 0.8s ease-in-out infinite alternate;
+}
+
+@keyframes rts-pulse {
+  to { opacity: 0.25; }
+}
+
+#rts-panel {
+  position: absolute;
+  z-index: 100;
+  top: calc(100% + 6px);
+  right: 0;
+  box-sizing: border-box;
+  width: min(320px, 80vw);
+  padding: 12px;
+  border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+  border-radius: 10px;
+  box-shadow: 0 6px 24px rgb(0 0 0 / 30%);
+  font-size: 13px;
+  line-height: 1.4;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+#rts-panel p {
+  margin: 0;
+}
+
+#rts-panel form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+}
+
+#rts-panel label {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  float: none;
+  width: auto;
+  margin: 0;
+  font-weight: normal;
+  text-align: left;
+}
+
+#rts-panel :is(input, textarea, select) {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+}
+
+#rts-panel .rts-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}

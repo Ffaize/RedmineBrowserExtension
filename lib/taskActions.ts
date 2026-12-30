@@ -85,7 +85,7 @@ export const DEFAULT_ACTIONS: TaskAction[] = [
     changes: [{ field: std('status'), value: { kind: 'value', value: 'Code Review' } }],
   },
   {
-    id: 'testing', name: 'Ready for testing', icon: 'test', type: 'update', fromStatuses: ['Code Review'], confirm: false, enabled: true,
+    id: 'testing', name: 'Ready for testing', icon: 'test', type: 'update', fromStatuses: ['Code Review', 'Code Review Approved'], confirm: false, enabled: true,
     changes: [{ field: std('status'), value: { kind: 'value', value: 'Ready for testing' } }],
   },
   { id: 'log', name: 'Залогувати час', icon: 'log', type: 'log', fromStatuses: [], changes: [], confirm: false, enabled: true },

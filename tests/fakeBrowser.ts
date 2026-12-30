@@ -60,7 +60,7 @@ function createFake() {
       sendMessage: vi.fn(async (_msg: unknown) => undefined),
       getURL: vi.fn((p: string) => `chrome-extension://test${p}`),
       openOptionsPage: vi.fn(async () => undefined),
-      onMessage: event<[unknown]>(),
+      onMessage: event<[msg: unknown, sender?: unknown, sendResponse?: (reply: unknown) => void]>(),
       onInstalled: event<[{ reason: string }]>(),
       onStartup: event<[]>(),
     },

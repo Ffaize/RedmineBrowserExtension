@@ -67,6 +67,13 @@ describe('groupIssues', () => {
 });
 
 describe('стандартні екшени', () => {
+  it('«Ready for testing» доступний і з Code Review Approved', () => {
+    const from = (status: string): string[] => DEFAULT_ACTIONS.filter((a) => a.type === 'update' && isActionAvailable(a, status)).map((a) => a.id);
+    expect(from('Code Review')).toEqual(['testing']);
+    expect(from('Code Review Approved')).toEqual(['testing']);
+    expect(from('Closed')).toEqual([]);
+  });
+
   it('лише статуси й виконавець — без вгаданих кастомних полів і людей', () => {
     const custom = DEFAULT_ACTIONS.flatMap((a) => a.changes).filter((c) => c.field.kind === 'custom' || c.value.kind === 'user');
     expect(custom).toEqual([]);

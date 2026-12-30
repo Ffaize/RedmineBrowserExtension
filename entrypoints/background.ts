@@ -4,6 +4,7 @@ import { isActiveDay, normFor } from '../lib/absences';
 import { computeAlerts, hasDeadlineToday } from '../lib/alerts';
 import { computeBadge } from '../lib/badge';
 import { getRecentEntries, invalidateEntries, recentEntriesStorageKey } from '../lib/data';
+import { issueButtons, runIssueAction } from '../lib/issueActions';
 import { redmineScriptMatches } from '../lib/redminePage';
 import { todayISO } from '../lib/dates';
 import { COMMAND_INTENTS, saveIntent, type PopupIntent } from '../lib/intent';
@@ -31,8 +32,17 @@ export default defineBackground(() => {
     void watchTasks();
   });
 
-  browser.runtime.onMessage.addListener((msg: unknown) => {
+  browser.runtime.onMessage.addListener((msg: unknown, _sender: unknown, sendResponse: (reply: unknown) => void) => {
     if (!isMessage(msg)) return undefined;
+    // Відповідь асинхронна: true тримає канал відкритим (так працює і в Chrome, і у Firefox)
+    if (msg.type === 'issueActions') {
+      void issueButtons(msg.issueId).then(sendResponse);
+      return true;
+    }
+    if (msg.type === 'runIssueAction') {
+      void runIssueAction(msg.issueId, msg.actionId, msg.answers).then(sendResponse);
+      return true;
+    }
     if (msg.type === 'settingsSaved') void setup(true);
     else if (msg.type === 'openLog') void openPopup({ screen: 'details', issueId: msg.issueId });
     // Записи змінились (у popup або у вебі Redmine) — увесь кеш записів застарів
@@ -77,17 +87,18 @@ async function openPopup(intent?: PopupIntent): Promise<void> {
 
 const REDMINE_SCRIPT_ID = 'redmine-issue';
 
-/** Кнопка «Залогувати» на сторінках задач — лише на сайті Redmine з налаштувань (дозвіл на нього вже є). */
+/** Кнопки на сторінках задач — лише на сайті Redmine з налаштувань (дозвіл на нього вже є). */
 async function registerRedmineScript(s: Settings): Promise<void> {
   try {
     const existing = await browser.scripting.getRegisteredContentScripts({ ids: [REDMINE_SCRIPT_ID] });
     if (existing.length) await browser.scripting.unregisterContentScripts({ ids: [REDMINE_SCRIPT_ID] });
     if (!isConfigured(s)) return;
     await browser.scripting.registerContentScripts([{
-      id: REDMINE_SCRIPT_ID, matches: redmineScriptMatches(s.url), js: ['content-scripts/redmine.js'], runAt: 'document_idle',
+      id: REDMINE_SCRIPT_ID, matches: redmineScriptMatches(s.url), js: ['content-scripts/redmine.js'],
+      css: ['content-scripts/redmine.css'], runAt: 'document_idle',
     }]);
   } catch {
-    /* без дозволу на сайт кнопки просто не буде */
+    /* без дозволу на сайт кнопок просто не буде */
   }
 }
 
