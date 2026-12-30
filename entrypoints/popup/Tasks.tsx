@@ -5,6 +5,7 @@ import { ACTION_ICON } from '../../components/actionIcons';
 import { Alert, Chat, Check, ChevronDown, Clock, Filter, Graph, LinkIcon, Search } from '../../components/icons';
 import { CenterState, EmptyState, SkeletonRows } from '../../components/States';
 import { usePinned, usePinnedIssues } from '../../components/hooks';
+import { IssueIdButton } from '../../components/IssueIdButton';
 import { PinButton } from '../../components/PinButton';
 import { StatusBadge } from '../../components/StatusBadge';
 import { TrackerBadge } from '../../components/TrackerBadge';
@@ -365,14 +366,15 @@ function TaskRow({
             style={{ marginLeft: (Math.min(depth, MAX_INDENT) - 1) * INDENT }} />
         )}
         <div className={cx('min-w-0 grow', !own && 'opacity-60')}>
-          <button
-            type="button" title={own ? tr('Відкрити в Redmine') : tr('Не на тобі · відкрити в Redmine')}
+          {/* Клік будь-де відкриває задачу; з клавіатури — кнопка-назва (її клік спливає сюди) */}
+          <div
+            title={own ? tr('Відкрити в Redmine') : tr('Не на тобі · відкрити в Redmine')}
             onClick={() => openIssue(issue.id)}
-            className="block w-full text-left cursor-pointer group"
+            className="cursor-pointer group"
           >
-            <span className="flex flex-wrap items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
               <TrackerBadge name={issue.tracker.name} />
-              <span className="font-mono text-[12px] text-muted group-hover:text-accent">#{issue.id}</span>
+              <IssueIdButton id={issue.id} className="font-mono" />
               <StatusBadge name={issue.status.name} />
               {stale !== null && (
                 <span title={tr('Без змін у Redmine {0} {1}', stale, daysWord(stale))}
@@ -381,9 +383,11 @@ function TaskRow({
                 </span>
               )}
               {place.otherProject && <span className="max-w-[140px] truncate text-[11px] text-muted">{issue.project.name}</span>}
-            </span>
-            <span className="mt-0.5 line-clamp-2 block text-[13px] leading-snug [overflow-wrap:anywhere] group-hover:text-accent">{issue.subject}</span>
-          </button>
+            </div>
+            <button type="button" className="mt-0.5 block w-full text-left cursor-pointer">
+              <span className="line-clamp-2 text-[13px] leading-snug [overflow-wrap:anywhere] group-hover:text-accent">{issue.subject}</span>
+            </button>
+          </div>
           {mrs.length > 0 && (
             <div className="mt-1 flex flex-wrap gap-1">
               {mrs.map((c) => <MrChip key={c.url} c={c} fresh={newCount(c, seen)} withIid={mrs.length > 1} onOpen={() => onOpenMr(c.url)} />)}

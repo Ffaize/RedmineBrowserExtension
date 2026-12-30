@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode
 import type { Activity, Issue, TimeEntry } from '../../types/redmine';
 import type { Settings } from '../../lib/settings';
 import { useDebounced, usePinned, usePinnedIssues } from '../../components/hooks';
+import { IssueIdButton } from '../../components/IssueIdButton';
 import { PinButton } from '../../components/PinButton';
 import { Minus, Plus, Search } from '../../components/icons';
 import { EmptyState } from '../../components/States';
@@ -319,13 +320,15 @@ export function LogDetails({ ctx, issue, date, from }: { ctx: PopupCtx; issue: I
       <ScreenHeader title={tr('Скільки і що робив?')} onBack={back} />
       <div className="scroll-thin flex grow flex-col gap-4 overflow-y-auto px-4 pb-4">
         <div className="group/pin flex items-center rounded-2xl bg-card pr-2 hover:bg-hover">
-          <button type="button" onClick={toPick} className="min-w-0 grow px-3.5 py-3 text-left cursor-pointer" title={tr('Змінити задачу')}>
-            <div className="truncate text-[13px] font-semibold">{issue.subject}</div>
+          {/* Клік будь-де міняє задачу; з клавіатури — кнопка-назва (її клік спливає сюди) */}
+          <div onClick={toPick} className="min-w-0 grow px-3.5 py-3 cursor-pointer" title={tr('Змінити задачу')}>
+            <button type="button" className="block w-full truncate text-left text-[13px] font-semibold cursor-pointer">{issue.subject}</button>
             <div className="mt-0.5 flex items-center gap-1.5 text-[12px] text-muted">
               <StatusBadge name={issue.status.name} />
-              <span className="truncate">{trx('#{0} · {1} · змінити', issue.id, issue.project.name)}</span>
+              <IssueIdButton id={issue.id} />
+              <span className="truncate">{trx('· {0} · змінити', issue.project.name)}</span>
             </div>
-          </button>
+          </div>
           <PinButton id={issue.id} pinned={new Set(pinned).has(issue.id)} onToggle={togglePin} />
         </div>
 
