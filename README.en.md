@@ -170,10 +170,10 @@ Change them at `chrome://extensions/shortcuts`, or in Firefox via `about:addons`
 ## Privacy
 
 - Everything is stored only in this browser's `browser.storage.local` — no sync, no developer servers.
-- Requests go only to **your** Redmine (with the `X-Redmine-API-Key` header) and, if configured, **your** GitLab.
+- Requests go only to **your** Redmine (with the `X-Redmine-API-Key` header) and, if configured, **your** GitLab. With the salary estimate on, also to `bank.gov.ua` for the dollar rate: the request holds only a date.
 - Site access uses `optional_host_permissions`: the browser asks only for the addresses you enter.
 - No analytics or telemetry (`data_collection_permissions: none` on Firefox).
-- Settings export leaves out the API key and GitLab token by default.
+- Settings export leaves out the API key and GitLab token by default; the hourly rate and base salary are never exported.
 
 ## Troubleshooting
 

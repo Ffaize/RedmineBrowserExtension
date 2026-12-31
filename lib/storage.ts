@@ -3,6 +3,7 @@ import { browser } from 'wxt/browser';
 import { migrateSettings, normalizeUrl, type OkMark, type OkMarks, type Settings } from './settings';
 import { normalizeAbsences, type Absence } from './absences';
 import type { ISODate } from './dates';
+import { DEFAULT_SALARY } from './salary';
 import type { MrSeen } from './mrComments';
 import type { TaskWatch } from './taskWatch';
 import { NO_FILTER, type TaskFilter } from './taskActions';
@@ -262,7 +263,8 @@ export interface ExportData {
 }
 
 export async function exportAll(includeKey: boolean): Promise<ExportData> {
-  const settings = await loadSettings();
+  // Ставка й оклад — особисте: у файл не йдуть ніколи, навіть з ключами
+  const settings = { ...(await loadSettings()), salary: DEFAULT_SALARY };
   return {
     settings: includeKey ? settings : { ...settings, apiKey: '', gitlab: { ...settings.gitlab, token: '' } },
     okMarks: await loadOkMarks(),
@@ -283,6 +285,7 @@ export async function importAll(raw: unknown): Promise<Settings> {
     url: incoming.url || current.url,
     apiKey: incoming.apiKey || current.apiKey,
     userName: incoming.apiKey ? incoming.userName : current.userName,
+    salary: current.salary,
     gitlab: { ...incoming.gitlab, url: incoming.gitlab.url || current.gitlab.url, token: incoming.gitlab.token || current.gitlab.token },
   };
   await browser.storage.local.set({ [KEY_SETTINGS]: merged });

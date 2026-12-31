@@ -11,6 +11,7 @@ import { statsConfig } from '../../lib/notifications';
 import { hoursByDay, monthWeeks, periodKpis } from '../../lib/stats';
 import { PopupHeader } from './Header';
 import { useOkToggle } from './parts';
+import { SalaryCard } from './SalaryCard';
 import type { PopupCtx } from './types';
 import { tr } from '../../lib/i18n';
 import { trx } from '../../components/trx';
@@ -116,6 +117,8 @@ export default function Overview({ ctx }: { ctx: PopupCtx }): ReactElement {
               {formatSigned(kpi.total - kpi.fullNorm)}</span>
           )}
         </div>
+
+        {s.salary.rate > 0 && monthEntries && <SalaryCard ctx={ctx} entries={monthEntries} />}
 
         {!weeks ? (
           <div className="rounded-2xl bg-card p-4"><SkeletonRows rows={5} /></div>

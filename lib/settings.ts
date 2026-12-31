@@ -1,4 +1,5 @@
 /** Тип налаштувань і дефолти (чисті дані, без browser API). */
+import { DEFAULT_SALARY, type SalarySettings } from './salary';
 import { DEFAULT_LUNCH, type Lunch } from './absences';
 import { DEFAULT_RULES, type LogRules } from './rules';
 import { DEFAULT_SCHEDULE, DEFAULT_VERSION_RULE, ruleFromVersions, type SprintSchedule, type VersionDef, type VersionRule } from './sprints';
@@ -85,6 +86,9 @@ export interface Settings {
   };
 
   gitlab: GitLabSettings;
+
+  /** Розрахунок зарплати; лише локально, в експорт не потрапляє */
+  salary: SalarySettings;
 }
 
 export interface OkMark {
@@ -149,6 +153,7 @@ export const DEFAULT_SETTINGS: Settings = {
     token: '',
     scope: 'created_by_me',
   },
+  salary: DEFAULT_SALARY,
 };
 
 /** Прибирає кінцеві `/` і пробіли. */

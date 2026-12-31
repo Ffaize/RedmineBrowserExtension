@@ -48,6 +48,7 @@ export default function App(): ReactElement {
   const [meta, setMeta] = useState<Meta>({ lastActivityId: null, bestStreak: 0 });
   const [error, setError] = useState<unknown>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [salaryShown, setSalaryShown] = useState(false);
 
   const configured = settings ? isConfigured(settings) : false;
 
@@ -130,6 +131,8 @@ export default function App(): ReactElement {
     monthEntries,
     month,
     setMonth,
+    salaryShown,
+    setSalaryShown,
     sprint,
     meta,
     refreshing,

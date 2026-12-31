@@ -35,6 +35,7 @@ export default defineConfig({
           strict_min_version: '140.0',
           // Розширення нічого не надсилає розробнику: дані йдуть лише на Redmine/GitLab,
           // адресу яких вказує сам користувач.
+          // Курс НБУ (bank.gov.ua) — запит лише з датою, без даних користувача.
           data_collection_permissions: { required: ['none'] },
         },
       },

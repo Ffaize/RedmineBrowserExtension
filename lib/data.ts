@@ -3,9 +3,11 @@ import type { Activity, IdName, Issue, IssueStatus, TimeEntry, TimeEntryCreate, 
 import { RedmineClient } from './redmine';
 import { cacheClear, cacheGet, cacheSet, cacheStorageKey, loadSettings } from './storage';
 import { isConfigured, type Settings } from './settings';
-import { addDays, addMonths, minDate, monthKey, monthStart, todayISO, type ISODate } from './dates';
+import { addDays, addMonths, minDate, monthEnd, monthKey, monthStart, todayISO, type ISODate, type MonthKey } from './dates';
 import { matchIssueBySubject } from './quickTasks';
 import { splitHours } from './rules';
+import type { MonthPay } from './salary';
+import { sumHours } from './stats';
 import { ruleVersions, versionsFromRedmine, type VersionDef } from './sprints';
 import { GitLabClient, isGitLabConfigured, workedIssueIds } from './gitlab';
 import { blockersOf, epicProgress, type EpicProgress } from './issueGraph';
@@ -63,6 +65,34 @@ export async function getRecentEntries(s: Settings, force: Force = false): Promi
 export function recentEntriesStorageKey(today: ISODate): string {
   const { from, to } = recentRange(today);
   return cacheStorageKey(`entries:${from}:${to}`);
+}
+
+/** Години й курс по місяцях для середньоденної (відпускні). У кеші — лише сума годин на місяць, без записів. */
+export async function getPayHistory(s: Settings, months: MonthKey[]): Promise<MonthPay[]> {
+  const from = monthStart(months[0] as MonthKey);
+  const to = monthEnd(months[months.length - 1] as MonthKey);
+  const [hours, rates] = await Promise.all([
+    cached(`payHours:${from}:${to}`, DAY, false, async () => {
+      const entries = await (await getClient(s)).timeEntries(from, to);
+      return months.map((m) => sumHours(entries.filter((e) => monthKey(e.spent_on) === m)));
+    }),
+    Promise.all(months.map((m) => getUsdRate(monthEnd(m)))),
+  ]);
+  return months.map((month, i) => ({ month, hours: hours[i] as number, usd: rates[i] as number }));
+}
+
+/**
+ * Офіційний курс долара НБУ на дату. Запит містить лише дату; дозвіл на сайт не потрібен (CORS відкритий).
+ * Курс на дату вже не змінюється, тож кеш довгий.
+ */
+export async function getUsdRate(date: ISODate): Promise<number> {
+  return cached(`nbu:${date}`, 30 * DAY, false, async () => {
+    const url = `https://bank.gov.ua/NBUStatService/v1/statdirectory/exchange?valcode=USD&date=${date.replaceAll('-', '')}&json`;
+    const res = await fetch(url, { credentials: 'omit' });
+    const [row] = (await res.json()) as { rate: number }[];
+    if (!row) throw new Error(tr('НБУ ще не має курсу на {0}', date));
+    return row.rate;
+  });
 }
 
 export async function invalidateEntries(): Promise<void> {

@@ -16,6 +16,9 @@ export interface PopupCtx {
   monthEntries: TimeEntry[] | null;
   month: MonthKey;
   setMonth: (m: MonthKey) => void;
+  /** Суми зарплати показано (до закриття popup) */
+  salaryShown: boolean;
+  setSalaryShown: (shown: boolean) => void;
   sprint: SprintContext | null;
   meta: Meta;
   refreshing: boolean;

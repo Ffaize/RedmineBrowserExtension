@@ -20,7 +20,7 @@ const parseCustomValues = (t: string): number[] =>
   t.split(/[;\s]+|,\s+|,(?=\D)/).map((x) => Number(x.replace(',', '.'))).filter((n) => Number.isFinite(n) && n > 0).slice(0, 4);
 const parseReasons = (t: string): string[] => t.split(',').map((x) => x.trim()).filter(Boolean);
 
-type Section = 'rules' | 'form' | 'alerts' | 'view' | 'ok' | 'data';
+type Section = 'rules' | 'form' | 'salary' | 'alerts' | 'view' | 'ok' | 'data';
 
 export default function SettingsPage({ settings, openMeetings, openTasks, openWizard }: {
   settings: Settings; openMeetings: () => void; openTasks: () => void; openWizard: () => void;
@@ -70,6 +70,7 @@ export default function SettingsPage({ settings, openMeetings, openTasks, openWi
   const f = draft.form;
   const a = draft.alerts;
   const v = draft.view;
+  const pay = draft.salary;
   const marks = Object.values(okMarks).sort((x, y) => y.date.localeCompare(x.date));
 
   return (
@@ -203,6 +204,21 @@ export default function SettingsPage({ settings, openMeetings, openTasks, openWi
                 normalize={(t) => parseReasons(t).join(', ')}
                 onChange={(t) => set('alerts', { ...a, okReasons: parseReasons(t) })} />
             </Row>
+          </Acc>
+
+          {/* Суми в підсумок не виносимо: екран можуть бачити інші */}
+          <Acc id="salary" open={open} setOpen={setOpen} title={tr('Зарплата')}
+            sum={pay.rate > 0 ? tr('картка в popup увімкнена') : tr('не налаштовано — картки в popup немає')}>
+            <Row label={tr('Ставка на руки за годину')} hint={tr('0 — не показувати. Діє для всіх місяців, які гортаєш')}>
+              <NumberField label={tr('Ставка')} value={pay.rate} onChange={(rate) => set('salary', { ...pay, rate })} max={1000} unit="$" />
+            </Row>
+            <Row label={tr('Оклад до податків')} hint={tr('З розрахункового листа, для авансу. 0 — без авансу')}>
+              <NumberField label={tr('Оклад')} value={pay.base} onChange={(base) => set('salary', { ...pay, base })} width={90} unit={tr('грн')} />
+            </Row>
+            <Row label={tr('Податки з окладу')} hint={tr('ПДФО + військовий збір разом')}>
+              <NumberField label={tr('Податки')} value={pay.tax} onChange={(tax) => set('salary', { ...pay, tax })} max={100} unit="%" />
+            </Row>
+            <div className="px-3 pt-1 text-[12px] text-muted">{tr('Зберігається лише в цьому браузері: в експорт налаштувань не потрапляє. З НБУ береться тільки курс на дату.')}</div>
           </Acc>
 
           <Acc id="view" open={open} setOpen={setOpen} title={tr('Вигляд і бейдж')}
