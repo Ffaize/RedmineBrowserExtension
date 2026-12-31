@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   bestStreak, byIssue, dayNorm, entriesByDay, heatLevel, hoursByDay, inRange, issueHoursOnDay,
-  lastDayWithEntries, monthWeeks, periodKpis, rangeWeeks, recentIssueIds, streak, summarizeDay, sumHours, type StatsConfig,
+  lastDayWithEntries, monthWeeks, periodKpis, recentIssueIds, streak, summarizeDay, sumHours, type StatsConfig,
 } from '../lib/stats';
 import { DEFAULT_RULES } from '../lib/rules';
 import { at, entry, WORKDAYS } from './helpers';
@@ -53,27 +53,28 @@ describe('stats — додаткові сценарії', () => {
   it('тижні й KPI: майбутній день із записами показується й рахується, порожні майбутні — ні', () => {
     const list = [entry('2026-12-02', 8), entry('2026-12-04', 6), entry('2026-12-10', 8), entry('2026-12-12', 1)];
     const w = monthWeeks(list, '2026-12', '2026-12-02', cfg, {}, at('2026-12-02'));
-    expect(w.map((x) => [x.from, x.days.map((d) => d.date), x.total, x.norm])).toEqual([
-      ['2026-12-07', ['2026-12-12', '2026-12-10'], 9, 8],
-      ['2026-12-01', ['2026-12-04', '2026-12-02', '2026-12-01'], 14, 24],
+    expect(w.map((x) => [x.from, x.days.map((d) => d.date), x.total, x.max])).toEqual([
+      ['2026-12-07', ['2026-12-12', '2026-12-10'], 9, 40],
+      ['2026-12-01', ['2026-12-04', '2026-12-02', '2026-12-01'], 14, 32],
     ]);
     // норма: 01, 02, 04 і 10 грудня; субота 12.12 — без норми
     expect(periodKpis(list, '2026-12-01', '2026-12-31', '2026-12-02', cfg, {}))
       .toMatchObject({ total: 23, norm: 32, fullNorm: 32, periodNorm: 184, workdays: 4, daysWithoutLogs: 1 });
   });
 
-  it('тиждень: норма = сума норм днів, шкала = max(норма, найдовший день)', () => {
+  it('тиждень: максимум = усі робочі дні тижня в межах місяця × норма, шкала = max(норма, найдовший день)', () => {
     const w = monthWeeks([entry('2026-12-01', 10), entry('2026-12-02', 2)], '2026-12', '2026-12-02', cfg, {}, at('2026-12-02'))[0];
-    expect(w?.norm).toBe(16);
+    expect(w?.max).toBe(32); // вт 01.12 – пт 04.12
     expect(w?.total).toBe(12);
     expect(w?.scale).toBe(10);
   });
 
-  it('rangeWeeks обрізає за межами періоду і йде з понеділка', () => {
-    const w = rangeWeeks([], '2026-11-24', '2026-12-07', '2026-12-31', cfg, {}, at('2026-12-31'));
-    expect(w.map((x) => [x.from, x.to])).toEqual([
-      ['2026-12-07', '2026-12-07'], ['2026-11-30', '2026-12-06'], ['2026-11-24', '2026-11-29'],
-    ]);
+  it('максимум тижня не зменшують неповні дні, відсутності й «Це норм»', () => {
+    const list = [entry('2026-12-28', 8), entry('2026-12-29', 5), entry('2026-12-30', 8), entry('2026-12-31', 4)];
+    const half = { id: 'a', kind: 'vacation' as const, part: 'afternoon' as const, from: '2026-12-31', to: '2026-12-31', start: '', end: '', note: '' };
+    const ok = { '2026-12-29': { date: '2026-12-29', reason: 'Це норм' } };
+    const w = monthWeeks(list, '2026-12', '2026-12-31', { ...cfg, absences: [half] }, ok, at('2026-12-31'))[0];
+    expect(w).toMatchObject({ from: '2026-12-28', to: '2026-12-31', total: 25, max: 32 });
   });
 
   it('byIssue: «Без задачі» окремо, навіть якщо кілька проєктів', () => {

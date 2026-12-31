@@ -34,21 +34,22 @@ async function open(extra: Record<string, Handler> = {}, opts: { allowed?: Recor
   await screen.findByText('Моя');
   return { srv, f, user: userEvent.setup() };
 }
-const row = (text: string): HTMLElement => screen.getByText(text).closest('[data-depth]') as HTMLElement;
+const row = (text: string): HTMLElement => screen.getByText(text).closest('[data-testid^="task-"]') as HTMLElement;
+const kid = (text: string): HTMLElement => screen.getByText(text).closest('li') as HTMLElement;
 const TAKE = { name: 'Взяти на себе' };
 
-describe('таски — дерево, трекер, related', () => {
-  it('моя задача під чужими батьками, з трекерами; чужі діти розкриваються', async () => {
+describe('таски — батьки, дочірні, related', () => {
+  it('чужі батьки — хлібними крихтами, клік відкриває; чужі діти розкриваються за чипом', async () => {
     const { user } = await open();
-    await screen.findByText('Епік');
-    expect(['Епік', 'Сторі', 'Моя'].map((t) => row(t).dataset.depth)).toEqual(['0', '1', '2']);
-    expect(within(row('Епік')).getByText('Epic')).toBeTruthy();
-    expect(within(row('Сторі')).getByText('User Story')).toBeTruthy();
-    expect(within(row('Сторі')).getByText('PortX')).toBeTruthy(); // інший проєкт, ніж у групи
+    const parent = await screen.findByRole('button', { name: 'Епік' });
+    expect(row('Моя').textContent).toMatch(/^Епік›Сторі/);
+    await user.click(parent);
+    expect(fakeBrowser.tabs.create).toHaveBeenCalledWith({ url: 'https://r.test/issues/100' });
     expect(screen.queryByText('Чужа дочірня')).toBeNull();
     const kids = within(row('Моя')).getByRole('button', { name: 'Дочірні: 2' });
     await user.click(kids);
-    expect(row('Чужа дочірня').dataset.depth).toBe('3');
+    await user.click(screen.getByText('Чужа дочірня'));
+    expect(fakeBrowser.tabs.create).toHaveBeenLastCalledWith({ url: 'https://r.test/issues/103' });
     await user.click(kids);
     expect(screen.queryByText('Чужа дочірня')).toBeNull();
   });
@@ -56,18 +57,29 @@ describe('таски — дерево, трекер, related', () => {
   it('related: чип розкриває список, клік відкриває задачу; невидима — без назви', async () => {
     const { user } = await open();
     await screen.findByText('Епік');
-    await user.click(within(row('Моя')).getByRole('button', { name: 'Пов’язані: 2' }));
+    const chip = within(row('Моя')).getByRole('button', { name: 'Пов’язані: 2' });
+    expect(chip.textContent).toBe('заблокована 200'); // блокер названо одразу
+    await user.click(chip);
     const items = within(row('Моя')).getAllByRole('listitem').map((e) => e.textContent);
     expect(items).toEqual(['заблокованаFeature#200Блокер', 'пов’язана з#999—']);
     await user.click(within(row('Моя')).getByText('#200'));
     expect(fakeBrowser.tabs.create).toHaveBeenCalledWith({ url: 'https://r.test/issues/200' });
   });
 
+  it('чип: блокую — теж названо, звичайні зв’язки — лише кількість', async () => {
+    const blocks = relation(1, 1, 'blocks', 900);
+    const relates = relation(2, 2, 'relates', 901);
+    await withServer(CONFIGURED, tasksServer({ issues: [{ ...myIssue(1, 'Блокую', 3), relations: [blocks] }, { ...myIssue(2, 'Пов’язана', 3), relations: [relates] }] }).routes);
+    renderWithToast(<Tasks ctx={makeCtx({ settings: CONFIGURED })} />);
+    const chips = await screen.findAllByRole('button', { name: 'Пов’язані: 1' });
+    expect(chips.map((c) => c.textContent).sort()).toEqual(['1', 'блокує 900']);
+  });
+
   it('зв’язки не завантажились — плаский список і підказка', async () => {
     const base = tasksServer({ issues: make() }).routes['GET /issues.json'] as Handler;
     await open({ 'GET /issues.json': (c) => (c.url.searchParams.has('include') ? new Response('', { status: 500 }) : base(c)) });
-    expect(await screen.findByText(/Дерево й зв’язки не завантажились/)).toBeTruthy();
-    expect(row('Моя').dataset.depth).toBe('0');
+    expect(await screen.findByText(/зв’язки не завантажились/)).toBeTruthy();
+    expect(screen.queryByText('Епік')).toBeNull();
   });
 
   it('відповідь після закриття екрана нічого не ламає', async () => {
@@ -93,7 +105,7 @@ describe('таски — дерево, трекер, related', () => {
 
   it('«Граф» відкриває вкладку з графом', async () => {
     const { user } = await open();
-    await user.click(screen.getByRole('button', { name: 'Граф' }));
+    await user.click(screen.getByRole('button', { name: 'Граф задач' }));
     expect(fakeBrowser.tabs.create).toHaveBeenCalledWith({ url: 'chrome-extension://test/graph.html' });
   });
 });
@@ -108,7 +120,7 @@ describe('таски — фільтри', () => {
   const start = async () => {
     await withServer(CONFIGURED, tasksServer({ issues: list() }).routes);
     const ui = renderWithToast(<Tasks ctx={makeCtx({ settings: CONFIGURED })} />);
-    await screen.findByRole('button', { name: 'Граф' });
+    await screen.findByRole('button', { name: 'Граф задач' });
     return ui;
   };
   const shown = (): string[] => ['Баг', 'Фіча', 'Без версії'].filter((t) => screen.queryByText(t));
@@ -148,13 +160,13 @@ describe('таски — фільтри', () => {
 });
 
 describe('таски — залежані', () => {
-  it.each([[7, 0, '6'], [8, 1, '7'], [13, 1, '12']])('%i грудня: чипів %i (без змін %s дн.)', async (day, chips, days) => {
+  it.each([[7, 0, '6 днів'], [8, 1, '7 днів'], [13, 1, '12 днів']])('%i грудня: чипів %i (без змін %s)', async (day, chips, days) => {
     freezeNow(new Date(2026, 11, day, 11, 0)); // задачі змінені 1 грудня
     await open();
     await screen.findByText('Епік');
     // Чужі задачі не позначаємо, хоч вони такі ж старі
     expect(screen.queryAllByTitle(/Без змін у Redmine/)).toHaveLength(chips);
-    if (chips) expect(within(row('Моя')).getByText(`${days} дн.`)).toBeTruthy();
+    if (chips) expect(within(row('Моя')).getByText(`${days} тихо`)).toBeTruthy();
   });
 });
 
@@ -163,8 +175,8 @@ describe('таски — «Взяти на себе»', () => {
     const { user } = await open();
     await screen.findByText('Епік');
     await user.click(within(row('Моя')).getByRole('button', { name: 'Дочірні: 2' }));
-    const has = (t: string): boolean => within(row(t)).queryByRole('button', TAKE) !== null;
-    expect(['Епік', 'Сторі', 'Чужа дочірня', 'Моя', 'Закрита дочірня'].map(has)).toEqual([true, true, true, false, false]);
+    const takes = within(row('Моя')).getAllByRole('button', TAKE); // на самій «Моїй» і закритій дочірній — немає
+    expect(takes.map((b) => b.closest('li')?.textContent)).toEqual([expect.stringContaining('Чужа дочірня')]);
   });
 
   it('виконавець — я, статус — To Do; задача стає моєю', async () => {
@@ -177,13 +189,14 @@ describe('таски — «Взяти на себе»', () => {
     expect(screen.queryByRole('button', { name: /На команду/ })).toBeNull();
   });
 
-  it('«Скасувати» повертає статус і виконавця', async () => {
+  it('дочірню взято — вона вже окремим рядком; «Скасувати» повертає статус і виконавця', async () => {
     const { user, srv } = await open();
-    await screen.findByText('Епік');
-    await user.click(within(row('Сторі')).getByRole('button', TAKE));
+    await user.click(await screen.findByRole('button', { name: 'Дочірні: 2' }));
+    await user.click(within(kid('Чужа дочірня')).getByRole('button', TAKE));
+    await waitFor(() => expect(row('Чужа дочірня').dataset.testid).toBe('task-103'));
     await user.click(await screen.findByRole('button', { name: 'Скасувати' }));
-    await waitFor(() => expect(srv.puts[1]).toEqual({ id: 101, body: { issue: { assigned_to_id: 7, status_id: 3 } } }));
-    await waitFor(() => expect(within(row('Сторі')).getByRole('button', TAKE)).toBeTruthy());
+    await waitFor(() => expect(srv.puts[1]).toEqual({ id: 103, body: { issue: { assigned_to_id: 7, status_id: 4 } } }));
+    await waitFor(() => expect(screen.queryByTestId('task-103')).toBeNull());
   });
 
   it('скасування: була нічия — знову нічия; Redmine повернув не все — видно', async () => {
@@ -196,27 +209,27 @@ describe('таски — «Взяти на себе»', () => {
     const user = userEvent.setup();
     await screen.findByText('Епік');
     await user.click(within(row('Моя')).getByRole('button', { name: 'Дочірні: 3' }));
-    await user.click(within(row('Нічия')).getByRole('button', TAKE));
+    await user.click(within(kid('Нічия')).getByRole('button', TAKE));
     await user.click(await screen.findByRole('button', { name: 'Скасувати' }));
     await waitFor(() => expect(srv.puts[1]?.body).toEqual({ issue: { assigned_to_id: '', status_id: 1 } }));
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Скасувати' })).toBeNull());
-    await user.click(within(row('Сторі')).getByRole('button', TAKE));
+    await user.click(within(await waitFor(() => kid('Чужа дочірня'))).getByRole('button', TAKE));
     await user.click(await screen.findByRole('button', { name: 'Скасувати' }));
-    expect(await screen.findByText('#101: Redmine повернув не все — перевір статус і виконавця')).toBeTruthy();
+    expect(await screen.findByText('#103: Redmine повернув не все — перевір статус і виконавця')).toBeTruthy();
   });
 
   it('воркфлоу не пускає в To Do — нічого не записано, видно чому', async () => {
-    const { user, srv } = await open({}, { allowed: { 101: [4] } });
-    await user.click(within(await screen.findByText('Сторі').then(() => row('Сторі'))).getByRole('button', TAKE));
-    expect(await screen.findByText('Redmine не дозволяє перехід «In Progress» → «To Do»')).toBeTruthy();
+    const { user, srv } = await open({}, { allowed: { 103: [5] } });
+    await user.click(await screen.findByRole('button', { name: 'Дочірні: 2' }));
+    await user.click(within(kid('Чужа дочірня')).getByRole('button', TAKE));
+    expect(await screen.findByText('Redmine не дозволяє перехід «Code Review» → «To Do»')).toBeTruthy();
     expect(srv.puts).toEqual([]);
   });
 
   it('закріплена чужа теж має кнопку, після взяття вона зникає', async () => {
     await togglePinned(200);
     const { user } = await open();
-    const pinned = await screen.findByText('Закріплені');
-    const section = pinned.closest('section') as HTMLElement;
+    const section = await screen.findByRole('region', { name: 'Закріплені' });
     await user.click(within(section).getByRole('button', TAKE));
     await waitFor(() => expect(within(section).queryByRole('button', TAKE)).toBeNull());
   });

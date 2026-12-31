@@ -26,9 +26,12 @@ export function resolveLang(setting: LangSetting, uiLanguage: string): Lang {
   return uiLanguage.toLowerCase().startsWith('uk') ? 'uk' : 'en';
 }
 
-/** Перекладений шаблон без підстановок (невідомий ключ — як є). */
+/**
+ * Перекладений шаблон без підстановок (невідомий ключ — як є). Однаковий український текст із різним
+ * перекладом розрізняє уточнення після `§`: «Скасувати» (форма) і «Скасувати§дію» (тост).
+ */
 export function translate(key: string): string {
-  return current === 'en' ? EN[key] ?? key : key;
+  return current === 'en' ? EN[key] ?? key : key.replace(/§.*$/, '');
 }
 
 /** Переклад з підстановкою `{N}` → `args[N]`. */

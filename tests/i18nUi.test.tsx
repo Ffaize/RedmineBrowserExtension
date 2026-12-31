@@ -9,17 +9,17 @@ import { redmineServer } from './fakeRedmine';
 import { CONFIGURED, renderWithToast, withServer } from './dom';
 
 describe('англійська локалізація інтерфейсу', () => {
-  it('налаштування: вибір English після збереження перекладає сторінку', async () => {
+  it('налаштування: вибір English зберігається сам і перекладає сторінку', async () => {
     await withServer(CONFIGURED, redmineServer().routes);
     const user = userEvent.setup();
     renderWithToast(<App />);
-    await screen.findByText('Підключено як Іван Петренко');
+    window.location.hash = '';
+    await screen.findByRole('heading', { name: 'Робочий день' });
     expect(document.documentElement.lang).toBe('uk');
-    await user.click(screen.getByText('Вигляд і бейдж'));
+    await user.click(screen.getByRole('link', { name: 'Вигляд і мова' }));
     await user.selectOptions(screen.getByLabelText('Мова'), 'en');
-    await user.click(screen.getByRole('button', { name: 'Зберегти' }));
-    expect(await screen.findByRole('heading', { name: 'Settings' })).toBeTruthy();
-    expect(screen.getByText('Connected as Іван Петренко')).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Look and language' }, { timeout: 2000 })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Meetings and sprints' })).toBeTruthy();
     expect(document.documentElement.lang).toBe('en');
     expect((await loadSettings()).view.language).toBe('en');
   });

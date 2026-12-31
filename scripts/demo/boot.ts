@@ -36,6 +36,11 @@ if (lang === 'en') {
     const [taskName, comment] = en[t.id] ?? [t.name, t.comment];
     return { ...t, name: taskName, comment };
   });
+  // Стандартні кнопки тасок — теж дані користувача
+  const actions: Record<string, string> = {
+    'Взяти в роботу': 'Start work', 'На код-рев’ю': 'To code review', 'Залогувати час': 'Log time',
+  };
+  settings.tasks.actions = settings.tasks.actions.map((x) => ({ ...x, name: actions[x.name] ?? x.name }));
 }
 
 const pinned =db.issues.filter((i) => /Export invoices|Login form/.test(i.subject)).map((i) => i.id);

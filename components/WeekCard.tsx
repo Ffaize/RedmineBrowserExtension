@@ -1,12 +1,12 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactElement } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactElement } from 'react';
 import { createPortal } from 'react-dom';
 import { StatusBadge } from './StatusBadge';
-import type { TimeEntry } from '../types/redmine';
+import type { Issue, TimeEntry } from '../types/redmine';
 import { formatDM, formatDayShort } from '../lib/dates';
-import { formatHours } from '../lib/format';
+import { formatHours, round2 } from '../lib/format';
 import { KIND_LABELS, absenceText, type Absence } from '../lib/absences';
 import type { DaySummary, WeekSummary } from '../lib/stats';
-import { Check, Copy, Lock, Plus } from './icons';
+import { Check, ChevronDown, Lock, Plus } from './icons';
 import { cx } from './ui';
 import { tr } from '../lib/i18n';
 import { trx } from './trx';
@@ -31,22 +31,24 @@ export const SEGMENT_GAP = 2;
 const TIP_GAP = 8;
 
 export function WeekCard({
-  week, today, issueTitles, issueStatuses, onDayClick, onEntryClick, onDayCopy, onDayOk, style,
+  week, today, title, collapsed = false, issues, onDayClick, onEntryClick, onDayOk,
 }: {
   week: WeekSummary;
   today: string;
-  issueTitles?: Map<number, string>;
-  /** Статуси задач для підказки (необов’язково) */
-  issueStatuses?: Map<number, string>;
+  /** Замість дат, напр. «Цей тиждень» */
+  title?: string;
+  /** Спершу згорнуто в один рядок; клік по заголовку розгортає */
+  collapsed?: boolean;
+  /** Задачі для підказки: назва й статус */
+  issues?: Map<number, Issue>;
+  /** Клік по дню: відкритий — завжди, закритий — лише із записами (подивитись) */
   onDayClick?: (day: DaySummary) => void;
   /** Клік по сегменту запису у відкритому дні — змінити запис */
   onEntryClick?: (entry: TimeEntry) => void;
-  /** Кнопка «AsyncDaily» у дні з записами */
-  onDayCopy?: (day: DaySummary) => void;
-  /** Поставити / зняти «Це норм»: галочка в дні з нестачею або з позначкою (і в закритому); майбутній день ще не «нестача» */
+  /** Поставити / зняти «Це норм»: галочка в минулому дні з нестачею або з позначкою (і в закритому) */
   onDayOk?: (day: DaySummary) => void;
-  style?: CSSProperties;
 }): ReactElement {
+  const [open, setOpen] = useState(!collapsed);
   const [tip, setTip] = useState<Tip | null>(null);
   const timer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(timer.current), []);
@@ -61,41 +63,54 @@ export function WeekCard({
     timer.current = window.setTimeout(() => setTip(t), t ? TIP_SHOW_DELAY : TIP_HIDE_DELAY);
   };
 
+  const range = `${formatDM(week.from)} – ${formatDM(week.to)}`;
+  const missing = round2(week.days.reduce((a, d) => a + (d.date < today ? d.missing : 0), 0));
+  const closed = week.days.every((d) => d.closed);
+  const head = (
+    <>
+      <span className="grow text-left font-semibold" title={range}>{title ?? range}</span>
+      {collapsed && missing > 0 && (
+        <span className="rounded-full bg-chip px-2 py-0.5 text-[12px] font-semibold text-muted">
+          {closed ? tr('−{0} · закрито', formatHours(missing)) : `−${formatHours(missing)}`}
+        </span>
+      )}
+      <span className="text-muted" title={tr('Залоговано / максимум за тиждень: усі робочі дні повністю, навіть якщо була відсутність')}>
+        <b className="text-fg">{formatHours(week.total)}</b>{' '}{trx('/ {0} год', formatHours(week.max))}</span>
+    </>
+  );
+
   return (
-    <div className="anim-rise rounded-2xl bg-card px-4 py-3.5" style={style}>
-      <div className="mb-2.5 flex items-baseline gap-2 text-[13px]">
-        <span className="font-semibold">{formatDM(week.from)} – {formatDM(week.to)}</span>
-        <span className="grow" />
-        <span className="text-muted">
-          <b className="text-fg">{formatHours(week.total)}</b>{' '}{trx('/ {0} год', formatHours(week.norm))}</span>
-      </div>
-      <div className="flex flex-col gap-1">
-        {week.days.map((d) => (
-          <DayRow
-            key={d.date} day={d} scale={week.scale} isToday={d.date === today}
-            onHover={hover} onClick={onDayClick && !d.closed ? () => onDayClick(d) : undefined}
-            onEntry={onEntryClick && !d.closed ? (e) => { window.clearTimeout(timer.current); setTip(null); onEntryClick(e); } : undefined}
-            onCopy={onDayCopy ? () => onDayCopy(d) : undefined}
-            onOk={onDayOk && (d.ok || (d.missing > 0 && d.date <= today)) ? () => onDayOk(d) : undefined}
-          />
-        ))}
-      </div>
+    <div className="anim-rise shrink-0 rounded-2xl bg-card px-2 text-[13px]">
+      {collapsed ? (
+        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex h-11 w-full items-center gap-2 rounded-xl px-2 cursor-pointer">
+          {head}
+          <ChevronDown size={16} className={cx('shrink-0 text-muted transition-transform duration-300', open && 'rotate-180')} />
+        </button>
+      ) : <div className="flex items-baseline gap-2 px-2 pt-3 pb-1.5">{head}</div>}
+      {open && (
+        <div className={cx('flex flex-col gap-0.5 pb-2', collapsed && 'anim-expand')}>
+          {week.days.map((d) => (
+            <DayRow
+              key={d.date} day={d} scale={week.scale} isToday={d.date === today}
+              onHover={hover} onClick={onDayClick && (!d.closed || d.entries.length > 0) ? () => onDayClick(d) : undefined}
+              onEntry={onEntryClick && !d.closed ? (e) => { window.clearTimeout(timer.current); setTip(null); onEntryClick(e); } : undefined}
+              onOk={onDayOk && (d.ok || (d.missing > 0 && d.date < today)) ? () => onDayOk(d) : undefined}
+            />
+          ))}
+        </div>
+      )}
       {tip && (
-        <EntryTooltip
-          tip={tip}
-          title={tip.entry.issue ? issueTitles?.get(tip.entry.issue.id) : undefined}
-          status={tip.entry.issue ? issueStatuses?.get(tip.entry.issue.id) : undefined}
-        />
+        <EntryTooltip tip={tip} issue={tip.entry.issue ? issues?.get(tip.entry.issue.id) : undefined} />
       )}
     </div>
   );
 }
 
 function DayRow({
-  day, scale, isToday, onHover, onClick, onEntry, onCopy, onOk,
+  day, scale, isToday, onHover, onClick, onEntry, onOk,
 }: {
   day: DaySummary; scale: number; isToday: boolean; onHover: (t: Tip | null) => void; onClick?: () => void;
-  onEntry?: (e: TimeEntry) => void; onCopy?: () => void; onOk?: () => void;
+  onEntry?: (e: TimeEntry) => void; onOk?: () => void;
 }): ReactElement {
   const zero = day.workday && day.hours === 0 && !day.ok;
   // Вихідний без логів — не нестача: спокійна лінія з галочкою замість смуги
@@ -107,21 +122,18 @@ function DayRow({
   const normPct = day.norm > 0 ? Math.min(100, (day.norm / scale) * 100) : null;
   return (
     <div
-      className={cx('group flex h-7 items-center gap-2.5 rounded-lg px-1.5 -mx-1.5 transition-colors duration-200', onClick && 'cursor-pointer hover:bg-hover')}
+      className={cx('group flex h-[30px] items-center gap-2.5 rounded-[9px] px-2 transition-colors duration-200', isToday && 'bg-accent-bg', onClick && 'cursor-pointer', onClick && !isToday && 'hover:bg-hover')}
       onClick={onClick}
       title={onClick ? (rest ? tr('{0} · можна залогувати', restText) : day.entries.length > 0 ? tr('Переглянути й змінити записи дня') : tr('Залогувати на цей день')) : rest ? restText : absent || undefined}
     >
-      <span className={cx('w-[54px] shrink-0 text-[12px]', isToday ? 'font-semibold text-fg' : 'text-muted', !day.workday && 'opacity-70')}>
+      <span className={cx('w-[62px] shrink-0 text-[13px]', isToday ? 'font-bold text-fg' : 'text-muted', !day.workday && 'opacity-70')}>
         {isToday ? tr('сьогодні') : formatDayShort(day.date)}
-      </span>
-      <span className={cx('w-8 shrink-0 text-right text-[13px] font-semibold tabular-nums', rest ? 'text-muted opacity-60' : zero && !isToday ? 'text-bad' : 'text-fg')}>
-        {rest ? '—' : formatHours(day.hours)}
       </span>
       {rest ? (
         <div className="relative flex h-2 grow items-center" data-testid="rest-day">
           <span className="h-px w-full bg-line" aria-hidden="true" />
           {away ? (
-            <span className="absolute left-1/2 -translate-x-1/2 rounded-full bg-accent-bg px-2 text-[11px] leading-4 font-semibold text-accent">{tr(KIND_LABELS[away.kind])}</span>
+            <span className="absolute left-1/2 -translate-x-1/2 rounded-full bg-epic-bg px-2 text-[12px] leading-4 font-semibold text-epic">{tr(KIND_LABELS[away.kind])}</span>
           ) : (
             <span className="absolute left-1/2 flex h-4 w-4 -translate-x-1/2 items-center justify-center rounded-full bg-card text-muted ring-1 ring-line" aria-hidden="true">
               <Check size={9} />
@@ -165,19 +177,9 @@ function DayRow({
           )}
         </div>
       )}
-      {onCopy && (
-        <span className="flex w-5 shrink-0 justify-center">
-          {day.entries.length > 0 && (
-            <button
-              type="button" aria-label={tr('AsyncDaily за {0}', formatDayShort(day.date))} title={tr('Скопіювати AsyncDaily')}
-              onClick={(ev) => { ev.stopPropagation(); onCopy(); }}
-              className="press flex h-5 w-5 items-center justify-center rounded-md text-muted opacity-0 transition-opacity duration-200 hover:bg-hover hover:text-accent focus-visible:opacity-100 group-hover:opacity-100 cursor-pointer"
-            >
-              <Copy size={12} />
-            </button>
-          )}
-        </span>
-      )}
+      <span className={cx('w-7 shrink-0 text-right font-semibold tabular-nums', rest ? 'text-muted opacity-60' : zero && !isToday ? 'text-bad' : 'text-fg')}>
+        {rest ? '—' : formatHours(day.hours)}
+      </span>
       <span className="flex w-4 shrink-0 justify-center">
         {onOk ? (
           <OkButton day={day} onClick={onOk} />
@@ -187,8 +189,8 @@ function DayRow({
           <span title={tr('Норму виконано')} className="text-good"><Check size={14} /></span>
         ) : day.closed && day.missing > 0 ? (
           <span title={tr('День закрито · не вистачає {0} год', formatHours(day.missing))} className="text-muted"><Lock size={13} /></span>
-        ) : onClick ? (
-          <span className="text-muted opacity-0 transition-opacity duration-200 group-hover:opacity-100" aria-hidden="true"><Plus size={13} /></span>
+        ) : onClick && !day.closed ? (
+          <span className={isToday ? 'text-accent' : 'text-muted opacity-0 transition-opacity duration-200 group-hover:opacity-100'} aria-hidden="true"><Plus size={13} /></span>
         ) : null}
       </span>
     </div>
@@ -210,7 +212,6 @@ function OkButton({ day, onClick }: { day: DaySummary; onClick: () => void }): R
         !day.ok && !locked && 'ring-1 ring-line ring-inset',
       )}
     >
-      {/* Колір — на вкладеному вузлі: `button { color: inherit }` в app.css сильніший за класи text-* на кнопці */}
       <span className={day.ok ? 'text-good' : 'text-muted group-hover/ok:text-good'}>
         {locked && <Lock size={13} className="group-hover/ok:hidden group-focus-visible/ok:hidden" />}
         <Check size={day.ok ? 14 : 11} className={cx(locked && 'hidden group-hover/ok:block group-focus-visible/ok:block')} />
@@ -219,7 +220,7 @@ function OkButton({ day, onClick }: { day: DaySummary; onClick: () => void }): R
   );
 }
 
-function EntryTooltip({ tip, title, status }: { tip: Tip; title?: string; status?: string }): ReactElement {
+function EntryTooltip({ tip, issue }: { tip: Tip; issue?: Issue }): ReactElement {
   const e = tip.entry;
   const width = 240;
   const left = Math.max(TIP_GAP, Math.min(window.innerWidth - width - TIP_GAP, tip.x - width / 2));
@@ -243,10 +244,10 @@ function EntryTooltip({ tip, title, status }: { tip: Tip; title?: string; status
         <div className="font-semibold">{trx('{0} год', formatHours(e.hours))}{' '}<span className="font-normal text-muted">· {e.activity.name}</span></div>
         {e.comments && <div className="mt-1">{e.comments}</div>}
         <div className="mt-1.5 text-muted">
-          {e.issue ? `#${e.issue.id}${title ? ` ${title}` : ''} · ` : ''}{e.project.name}
+          {e.issue ? `#${e.issue.id}${issue ? ` ${issue.subject}` : ''} · ` : ''}{e.project.name}
         </div>
-        {status && <div className="mt-1.5"><StatusBadge name={status} /></div>}
-        {tip.editable && <div className="mt-1.5 text-[11px] text-muted">{tr('Клік — змінити або видалити')}</div>}
+        {issue && <div className="mt-1.5"><StatusBadge name={issue.status.name} /></div>}
+        {tip.editable && <div className="mt-1.5 text-[12px] text-muted">{tr('Клік — змінити або видалити')}</div>}
       </div>
     </div>,
     document.body,

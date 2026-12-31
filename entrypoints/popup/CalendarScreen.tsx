@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactElement, type ReactNode } from 'react';
-import { ChevronLeft, ChevronRight, ListTodo, Lock, Plus, Trash } from '../../components/icons';
+import { Chart, Check, ChevronLeft, ChevronRight, Lock, Palm, Plus, Trash } from '../../components/icons';
 import { useToast } from '../../components/Toast';
 import { Button, IconButton, TextInput, cx } from '../../components/ui';
 import {
@@ -20,13 +20,15 @@ import { canLog } from '../../lib/rules';
 import { hoursByDay, periodKpis } from '../../lib/stats';
 import { removeAbsence, replaceAbsences, saveAbsence } from '../../lib/storage';
 import type { TimeEntry } from '../../types/redmine';
-import { ScreenHeader } from './parts';
+import { PopupHeader } from './Header';
+import { openDashboard, useOkToggle } from './parts';
+import { SalaryCard } from './SalaryCard';
 import type { PopupCtx } from './types';
 
 const KIND_COLOR: Record<AbsenceKind, string> = {
-  vacation: 'bg-accent-bg text-accent',
+  vacation: 'bg-epic-bg text-epic',
   sick: 'bg-urgent-bg text-urgent',
-  dayoff: 'bg-epic-bg text-epic',
+  dayoff: 'bg-accent-bg text-accent',
   holiday: 'bg-good-bg text-good',
   other: 'bg-chip text-muted',
 };
@@ -37,20 +39,23 @@ export const WHEEL_PAUSE = 250;
 /** Дні від a до b включно, у будь-якому порядку. */
 const between = (a: ISODate, b: ISODate): ISODate[] => (a < b ? eachDay(a, b) : eachDay(b, a));
 
-/** Календар: години по днях, відпустки й відсутності (і наперед). Відсутність зменшує норму дня. */
+/** «Місяць»: години по днях, відпустки й відсутності (і наперед). Відсутність зменшує норму дня.
+ * Нижче — зарплата за цей місяць і вхід у повну статистику.
+ */
 export default function CalendarScreen({ ctx, date }: { ctx: PopupCtx; date?: ISODate }): ReactElement {
   const { settings: s, okMarks, absences } = ctx;
   const toast = useToast();
+  const toggleOk = useOkToggle(ctx);
   const now = new Date();
   const today = todayISO(now);
   const cfg = statsConfig(s, absences);
 
-  const [month, setMonth] = useState<MonthKey>(date ? monthKey(date) : ctx.month);
+  const [month, setMonth] = useState<MonthKey>(monthKey(date ?? today));
   const [direction, setDirection] = useState<'next' | 'prev' | null>(null);
   // Вибрані дні за порядком; гортання місяців вибір не скидає — діапазон може перейти в наступний місяць
-  const [selected, setSelected] = useState<ISODate[]>(date ? [date] : ctx.month === monthKey(today) ? [today] : []);
+  const [selected, setSelected] = useState<ISODate[]>([date ?? today]);
   /** Від якого дня рахує Shift — останній клікнутий */
-  const [anchor, setAnchor] = useState<ISODate | null>(selected[0] ?? null);
+  const [anchor, setAnchor] = useState<ISODate>(date ?? today);
   const [hover, setHover] = useState<ISODate | null>(null);
   const [shift, setShift] = useState(false);
   // Записи й помилки за місяцями: вибір може охоплювати кілька
@@ -107,7 +112,7 @@ export default function CalendarScreen({ ctx, date }: { ctx: PopupCtx; date?: IS
   // Завжди 6 тижнів: висота не стрибає, коли гортаєш
   const first = startOfWeek(monthStart(month));
   const days = eachDay(first, addDays(first, 41));
-  const preview = new Set(shift && hover && anchor ? between(anchor, hover) : []);
+  const preview = new Set(shift && hover ? between(anchor, hover) : []);
 
   const pickOne = (d: ISODate): void => {
     if (monthKey(d) !== month) setDirection(d > monthStart(month) ? 'next' : 'prev');
@@ -120,7 +125,7 @@ export default function CalendarScreen({ ctx, date }: { ctx: PopupCtx; date?: IS
   /** Клік — один день; Shift — усі від останнього клікнутого; Ctrl / ⌘ — додати або прибрати день. */
   const pick = (d: ISODate, e: MouseEvent): void => {
     const many = e.ctrlKey || e.metaKey;
-    if (e.shiftKey && anchor) {
+    if (e.shiftKey) {
       const range = between(anchor, d);
       setSelected(many ? [...new Set([...selected, ...range])].sort() : range);
     } else if (many) {
@@ -171,39 +176,41 @@ export default function CalendarScreen({ ctx, date }: { ctx: PopupCtx; date?: IS
     });
   };
 
-  const openDay = (d: ISODate): void => {
-    // Екран дня бере записи обраного в огляді місяця
-    ctx.setMonth(monthKey(d));
-    if (byDay.has(d)) ctx.go.day(d);
-    else ctx.go.pick(d, true);
-  };
-
   /** Сума норм вибраних днів з цим списком відсутностей */
   const normOf = (list: readonly Absence[]): number => round2(selected.reduce((n, d) => n + normFor(d, { ...cfg, absences: list }), 0));
   const ready = selected.every((d) => loaded[monthKey(d)]);
   const one = selected[0];
   // Майбутній день без записів — лише норма
   const showHours = one !== undefined && (one <= today || byDay.has(one));
+  const open = one !== undefined && canLog(one, now, s.rules, s.workdays);
+  const count = Object.values(loaded).flat().filter((e) => e.spent_on === one).length;
+  // «Це норм» — лише для дня, що вже настав і де є нестача (або позначку треба зняти)
+  const canOk = one !== undefined && one <= today && isActiveDay(one, cfg) && ready && (Boolean(okMarks[one]) || (byDay.get(one) ?? 0) < normFor(one, cfg));
 
   return (
     <>
-      <ScreenHeader
-        title={tr('Календар')}
-        sub={tr('Залоговано {0} год · норма місяця {1} год', entries ? formatHours(kpi.total) : '…', formatHours(kpi.periodNorm))}
-        onBack={ctx.go.overview}
-      />
+      <PopupHeader ctx={ctx} tab="month" />
       <div className="scroll-thin flex grow flex-col gap-3 overflow-x-hidden overflow-y-auto px-4 pb-4">
-        <div ref={card} data-testid="calendar" className="shrink-0 overflow-hidden rounded-2xl bg-card px-3 pt-2 pb-3 select-none">
+        <div ref={card} data-testid="calendar" className="shrink-0 overflow-hidden rounded-2xl bg-card px-3 pt-2 pb-2.5 select-none">
           <div className="mb-1 flex items-center gap-1">
-            <span className="grow pl-1.5 text-[14px] font-semibold">{monthTitle(month)}</span>
+            <IconButton label={tr('Попередній місяць')} onClick={() => page(-1)}><ChevronLeft /></IconButton>
+            <span className="text-[15px] font-bold">{monthTitle(month)}</span>
+            <IconButton label={tr('Наступний місяць')} onClick={() => page(1)}><ChevronRight /></IconButton>
             {month !== monthKey(today) && (
               <Button size="sm" variant="ghost" onClick={() => pickOne(today)}>{tr('Сьогодні')}</Button>
             )}
-            <IconButton label={tr('Попередній місяць')} onClick={() => page(-1)}><ChevronLeft /></IconButton>
-            <IconButton label={tr('Наступний місяць')} onClick={() => page(1)}><ChevronRight /></IconButton>
+            <span className="grow" />
+            <div className="pr-1.5 text-right leading-tight" title={tr('Залоговано / норма за весь місяць')}>
+              <div className="text-[13px] text-muted"><b className="text-[15px] text-fg tabular-nums">{entries ? formatHours(kpi.total) : '…'}</b> {tr('/ {0} год', formatHours(kpi.periodNorm))}</div>
+              {entries && kpi.total < kpi.fullNorm && (
+                <div className="text-[12px] font-semibold text-bad" title={tr('Повна норма до сьогодні й за дні, залоговані наперед, мінус залоговане')}>
+                  {tr('бракує {0}', formatHours(round2(kpi.fullNorm - kpi.total)))}
+                </div>
+              )}
+            </div>
           </div>
           <div className="grid grid-cols-7 gap-1 text-center">
-            {weekdayLabels().map((l) => <span key={l} className="pb-1 text-[11px] font-semibold text-muted">{l}</span>)}
+            {weekdayLabels().map((l) => <span key={l} className="pb-0.5 text-[12px] text-muted">{l}</span>)}
           </div>
           <div key={month} className={cx('grid grid-cols-7 gap-1 text-center', direction && `anim-month-${direction}`)} onMouseLeave={() => setHover(null)}>
             {days.map((d) => (
@@ -211,7 +218,7 @@ export default function CalendarScreen({ ctx, date }: { ctx: PopupCtx; date?: IS
                 // Сусідній місяць: клік переходить туди
                 <button key={d} type="button" aria-label={formatDayHuman(d)} aria-pressed={selected.includes(d)}
                   onClick={(e) => pick(d, e)} onMouseEnter={(e) => { setHover(d); setShift(e.shiftKey); }}
-                  className={cx('flex aspect-square flex-col items-center rounded-xl pt-2 text-[14px] leading-5 text-muted opacity-40 hover:bg-hover cursor-pointer',
+                  className={cx('flex h-10 flex-col items-center justify-center rounded-[11px] text-[13px] leading-tight text-muted opacity-40 hover:bg-hover cursor-pointer',
                     selected.includes(d) ? 'ring-2 ring-accent' : preview.has(d) && 'ring-2 ring-accent-2')}>
                   {Number(d.slice(8, 10))}
                 </button>
@@ -255,7 +262,7 @@ export default function CalendarScreen({ ctx, date }: { ctx: PopupCtx; date?: IS
               </span>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <Button size="sm" variant="primary" onClick={() => setDraft(newAbsence(one))}><Plus size={14} />{tr('Мене не буде')}</Button>
+              <Button size="sm" variant="primary" onClick={() => setDraft(newAbsence(one))}><Palm size={14} />{tr('Мене не буде')}</Button>
               {selected.some((d) => absencesOn(d, absences).length > 0) && (
                 <Button size="sm" variant="danger" onClick={() => void clearSelected()}><Trash size={14} />{tr('Прибрати відсутності')}</Button>
               )}
@@ -278,19 +285,28 @@ export default function CalendarScreen({ ctx, date }: { ctx: PopupCtx; date?: IS
                 <IconButton label={tr('Видалити: {0}', absenceText(a))} onClick={() => void remove(a)}><Trash size={14} /></IconButton>
               </div>
             ))}
-            <div className="flex flex-wrap items-center gap-2">
-              {canLog(one, now, s.rules, s.workdays) ? (
-                <Button size="sm" disabled={!ready} onClick={() => openDay(one)}>
-                  {byDay.has(one) ? <><ListTodo size={14} />{tr('Записи дня')}</> : <><Plus size={14} />{tr('Залогувати')}</>}
+            {!open && <span className="flex items-center gap-1.5 text-[12px] text-muted"><Lock size={13} />{tr('День закрито для логування')}</span>}
+            <div className="flex flex-wrap items-center gap-[7px]">
+              {open && <Button size="sm" variant="primary" disabled={!ready} onClick={() => ctx.go.pick(one, true)}><Plus size={15} />{tr('Залогувати')}</Button>}
+              {count > 0 && <Button size="sm" onClick={() => ctx.go.day(one)}>{tr('Записи · {0}', count)}</Button>}
+              <Button size="sm" onClick={() => setDraft(newAbsence(one))}><Palm size={15} />{one < today ? tr('Мене не було') : tr('Мене не буде')}</Button>
+              {canOk && (
+                <Button size="sm" aria-pressed={Boolean(okMarks[one])} title={okMarks[one] ? tr('Зняти позначку «Це норм»') : tr('Годин досить — не нагадувати')} onClick={() => void toggleOk(one)}
+                  className={cx(okMarks[one] && 'bg-good-bg text-good')}>
+                  <Check size={15} />{tr('Це норм')}
                 </Button>
-              ) : (
-                <span className="flex items-center gap-1.5 text-[12px] text-muted"><Lock size={13} />{tr('День закрито для логування')}</span>
               )}
-              <Button size="sm" variant="primary" onClick={() => setDraft(newAbsence(one))}><Plus size={14} />{tr('Мене не буде')}</Button>
             </div>
           </div>
         )}
-        {!draft && <div className="text-center text-[11px] text-muted">{tr('Shift — дні підряд, Ctrl — по одному, коліщатко — місяці')}</div>}
+        {!draft && <div className="text-center text-[12px] text-muted">{tr('Shift — дні підряд, Ctrl — по одному, коліщатко — місяці')}</div>}
+        {s.salary.rate > 0 && entries && <SalaryCard ctx={ctx} month={month} entries={entries} />}
+        <button type="button" onClick={openDashboard} className="flex h-11 shrink-0 items-center gap-2 rounded-2xl bg-card px-3.5 text-left text-[13px] hover:bg-hover cursor-pointer">
+          <Chart size={17} className="text-muted" />
+          <span className="grow font-semibold">{tr('Повна статистика')}</span>
+          <span className="text-[12px] text-muted">{tr('графіки, проєкти, CSV')}</span>
+          <ChevronRight size={16} className="text-muted" />
+        </button>
       </div>
     </>
   );
@@ -320,6 +336,7 @@ function DayCell({ date, today, selected, preview, hours, norm, active, off, ok,
   else if (hours === null) text = '';
   else if (partial) text = `${formatHours(logged)}/${formatHours(norm)}`;
   else if (logged > 0 || (active && date <= today)) text = formatHours(logged);
+  const back = date === today ? 'bg-accent-bg' : text ? { 'text-good': 'bg-good-bg', 'text-warn': 'bg-warn-bg', 'text-bad': 'bg-bad-bg', 'text-muted': '' }[tone] : 'hover:bg-hover';
   const notes = absences.map((a) => ` · ${absenceText(a)}`).join('');
   return (
     <button
@@ -328,14 +345,13 @@ function DayCell({ date, today, selected, preview, hours, norm, active, off, ok,
       title={absences.map(absenceText).join(', ') || undefined}
       onClick={onClick} onMouseEnter={onHover}
       className={cx(
-        'relative flex aspect-square flex-col items-center justify-start gap-0.5 rounded-xl pt-2 text-[14px] leading-tight cursor-pointer',
-        off && main ? KIND_COLOR[main.kind] : 'hover:bg-hover',
+        'relative flex h-10 flex-col items-center justify-center rounded-[11px] text-[13px] leading-tight cursor-pointer hover:brightness-95 dark:hover:brightness-125',
+        off && main ? KIND_COLOR[main.kind] : back,
         selected ? 'ring-2 ring-accent' : preview && 'ring-2 ring-accent-2',
       )}
     >
       <span className={cx(
-        'flex h-5 min-w-5 items-center justify-center rounded-full px-1',
-        date === today && 'bg-accent font-bold text-white', !active && !off && 'text-muted',
+        date === today && 'font-bold text-accent', !active && !off && 'text-muted',
       )}>{Number(date.slice(8, 10))}</span>
       <span className={cx('text-[12px] font-semibold tabular-nums', !off && tone)}>{text}</span>
       {partial && <span className={cx('absolute top-1 right-1 h-2 w-2 rounded-full ring-1 ring-current', KIND_COLOR[main.kind])} aria-hidden="true" />}
@@ -346,7 +362,7 @@ function DayCell({ date, today, selected, preview, hours, norm, active, off, ok,
 function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; children: ReactNode }): ReactElement {
   return (
     <button type="button" aria-pressed={on} onClick={onClick}
-      className={cx('press h-7 rounded-full px-2.5 text-[12px] font-semibold cursor-pointer', on ? 'bg-accent text-white' : 'bg-chip text-fg hover:bg-accent-bg hover:text-accent')}>
+      className={cx('press h-7 rounded-full px-2.5 text-[12px] font-semibold cursor-pointer', on ? 'bg-accent text-on-accent' : 'bg-chip text-fg hover:bg-accent-bg hover:text-accent')}>
       {children}
     </button>
   );

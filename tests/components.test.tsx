@@ -8,6 +8,7 @@ import { Switch, Segmented } from '../components/ui';
 import { useTheme } from '../components/hooks';
 import { DEFAULT_RULES } from '../lib/rules';
 import { monthWeeks, type WeekSummary } from '../lib/stats';
+import { issue } from './fakeRedmine';
 import { at, entry, WORKDAYS } from './helpers';
 import { renderWithToast } from './dom';
 
@@ -39,9 +40,25 @@ describe('WeekCard', () => {
     expect(screen.getByText((_, el) => el?.textContent === '5 / 8 год' && el.tagName === 'SPAN')).toBeTruthy();
   });
 
+  it('згорнутий тиждень: нестача чипом, клік розгортає і згортає; закритий підписано', async () => {
+    const user = userEvent.setup();
+    const { unmount } = render(<WeekCard week={week} today="2026-12-02" collapsed />);
+    const head = screen.getByRole('button', { name: /30\.11/ });
+    expect(head.textContent).toContain('−3 · закрито');
+    expect(screen.queryByText('пн 30.11')).toBeNull();
+    await user.click(head);
+    expect(screen.getByText('пн 30.11')).toBeTruthy();
+    await user.click(head);
+    expect(screen.queryByText('пн 30.11')).toBeNull();
+    unmount();
+    const open = monthWeeks([], '2026-12', '2026-12-02', cfg, {}, at('2026-12-02'))[0]!;
+    render(<WeekCard week={open} today="2026-12-02" title="Цей тиждень" collapsed />);
+    expect(screen.getByRole('button').textContent).toContain('Цей тиждень−8');
+  });
+
   it('підказка на сегменті: години, активність, коментар, #id і проєкт', () => {
     vi.useFakeTimers();
-    const { container } = render(<WeekCard week={week} today="2026-12-02" issueTitles={new Map([[100, 'Сторінка звітів']])} issueStatuses={new Map([[100, 'Code Review']])} />);
+    const { container } = render(<WeekCard week={week} today="2026-12-02" issues={new Map([[100, { ...issue(100, 'Сторінка звітів'), status: { id: 3, name: 'Code Review' } }]])} />);
     const seg = container.querySelector('.anim-bar > span') as HTMLElement;
     fireEvent.mouseEnter(seg);
     act(() => { vi.advanceTimersByTime(TIP_SHOW_DELAY); });
@@ -132,30 +149,20 @@ describe('WeekCard', () => {
     expect(screen.getByRole('tooltip').textContent).not.toContain('Клік');
   });
 
-  it('AsyncDaily: кнопка лише в днях із записами (і в закритих), не відкриває логування', () => {
-    const onDay = vi.fn();
-    const onCopy = vi.fn();
-    render(<WeekCard week={week} today="2026-12-02" onDayClick={onDay} onDayCopy={onCopy} />);
-    fireEvent.click(screen.getByRole('button', { name: 'AsyncDaily за пн 30.11' }));
-    expect(onCopy).toHaveBeenCalledWith(expect.objectContaining({ date: '2026-11-30' }));
-    expect(onDay).not.toHaveBeenCalled();
-    expect(screen.getAllByRole('button', { name: /AsyncDaily/ })).toHaveLength(1);
-  });
-
   it('«Це норм» кнопкою: відкритий, закритий і позначений день; клік не відкриває день', async () => {
     const onDay = vi.fn();
     const onOk = vi.fn();
     const list = [entry('2026-12-09', 2), entry('2026-12-08', 2)];
-    const w = monthWeeks(list, '2026-12', '2026-12-09', cfg, { '2026-12-08': { date: '2026-12-08', reason: 'Відгул' } }, new Date(2026, 11, 9, 11)).find((x) => x.from === '2026-12-07');
-    const old = monthWeeks(list, '2026-12', '2026-12-09', cfg, {}, new Date(2026, 11, 9, 11)).find((x) => x.from === '2026-12-01');
-    const { unmount } = render(<WeekCard week={w as WeekSummary} today="2026-12-09" onDayClick={onDay} onDayOk={onOk} />);
+    const w = monthWeeks(list, '2026-12', '2026-12-10', cfg, { '2026-12-08': { date: '2026-12-08', reason: 'Відгул' } }, new Date(2026, 11, 10, 11)).find((x) => x.from === '2026-12-07');
+    const old = monthWeeks(list, '2026-12', '2026-12-10', cfg, {}, new Date(2026, 11, 10, 11)).find((x) => x.from === '2026-12-01');
+    const { unmount } = render(<WeekCard week={w as WeekSummary} today="2026-12-10" onDayClick={onDay} onDayOk={onOk} />);
     const user = userEvent.setup();
     await user.click(screen.getByTitle('Не вистачає 6 год · клік — «Це норм»'));
     expect(onOk).toHaveBeenLastCalledWith(expect.objectContaining({ date: '2026-12-09' }));
     await user.click(screen.getByTitle('Зняти позначку «Це норм»'));
     expect(onOk).toHaveBeenLastCalledWith(expect.objectContaining({ date: '2026-12-08' }));
     unmount();
-    render(<WeekCard week={old as WeekSummary} today="2026-12-09" onDayClick={onDay} onDayOk={onOk} />);
+    render(<WeekCard week={old as WeekSummary} today="2026-12-10" onDayClick={onDay} onDayOk={onOk} />);
     await user.click(screen.getAllByTitle('День закрито · не вистачає 8 год · клік — «Це норм»')[0] as HTMLElement);
     expect(onOk).toHaveBeenCalledTimes(3);
     expect(onDay).not.toHaveBeenCalled();

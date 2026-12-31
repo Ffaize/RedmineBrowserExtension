@@ -61,7 +61,7 @@ export function ToastProvider({ children }: { children: ReactNode }): ReactEleme
           >
             <span className="grow">{toast.text}</span>
             {toast.undo && (
-              <button type="button" disabled={busy} onClick={() => void onUndo(toast.undo as () => Promise<void> | void)} className="press -my-1 shrink-0 rounded-lg px-2 py-1 font-semibold text-accent hover:bg-accent-bg cursor-pointer disabled:opacity-60">{tr('Скасувати')}</button>
+              <button type="button" disabled={busy} onClick={() => void onUndo(toast.undo as () => Promise<void> | void)} className="press -my-1 shrink-0 rounded-lg px-2 py-1 font-semibold text-accent hover:bg-accent-bg cursor-pointer disabled:opacity-60">{tr('Скасувати§дію')}</button>
             )}
             <button
               type="button" aria-label={tr('Закрити')} title={tr('Закрити')} onClick={() => setToast(null)}

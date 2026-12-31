@@ -1,136 +1,74 @@
-import { useEffect, useMemo, useState, type ReactElement } from 'react';
-import type { Activity, Issue } from '../../types/redmine';
+import { useState, type ReactElement, type ReactNode } from 'react';
+import type { Issue } from '../../types/redmine';
 import { EmptyState, openOptions } from '../../components/States';
-import { useToast } from '../../components/Toast';
-import { Button, Spinner, TextInput, cx } from '../../components/ui';
-import { Check, Users } from '../../components/icons';
-import { createEntries, deleteEntries, getActivities, resolveQuickIssue } from '../../lib/data';
-import { todayISO } from '../../lib/dates';
-import { formatHours, parseHours } from '../../lib/format';
-import { sendMessage } from '../../lib/messages';
-import { describeTask, isVisible, missingFields, rangeHours, renderSubject, type QuickTask } from '../../lib/quickTasks';
-import { errorMessage } from '../../lib/redmine';
-import { issueHoursOnDay } from '../../lib/stats';
-import { updateMeta } from '../../lib/storage';
-import { ScreenHeader } from './parts';
-import type { PopupCtx } from './types';
-import { tr } from '../../lib/i18n';
+import { Button, IconButton, Spinner, TextInput, cx } from '../../components/ui';
+import { Check, ChevronDown, Plus, Users } from '../../components/icons';
 import { trx } from '../../components/trx';
+import { todayISO, type ISODate } from '../../lib/dates';
+import { formatHours, parseHours } from '../../lib/format';
+import { tr } from '../../lib/i18n';
+import { describeTask, missingFields, rangeHours, type MissingField } from '../../lib/quickTasks';
+import { openDates } from '../../lib/rules';
+import { DaySwitch, ScreenHeader } from './parts';
+import type { PopupCtx } from './types';
+import { useMeetings, type MeetingRow, type MeetingsState } from './useMeetings';
 
-type Resolved = Issue | null | 'loading' | { error: string };
-
-export default function Meetings({ ctx }: { ctx: PopupCtx }): ReactElement {
+/** Мітинги спринту: логування в один клік або з одним уточненням, на сьогодні чи на інший відкритий день. */
+export default function Meetings({ ctx, date }: { ctx: PopupCtx; date?: ISODate }): ReactElement {
   const s = ctx.settings;
-  const toast = useToast();
   const now = new Date();
   const today = todayISO(now);
-  const sp = ctx.sprint;
-  const [resolved, setResolved] = useState<Record<string, Resolved>>({});
+  const [day, setDay] = useState<ISODate>(date ?? today);
   const [expanded, setExpanded] = useState<string | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
-  const [activities, setActivities] = useState<Activity[]>([]);
+  const { rows, sprint, busy, log } = useMeetings(ctx, day);
 
-  const tasks = useMemo(() => {
-    if (!sp) return [];
-    return s.quickTasks
-      .filter((t) => isVisible(t, { date: today, workdayIndex: sp.workdayIndex, workdayTotal: sp.workdayTotal }))
-      .map((t) => ({ task: t, subject: renderSubject(t.subject, { sprint: sp.sprint.number, version: sp.version?.name }) }));
-  }, [s.quickTasks, sp, today]);
-
-  useEffect(() => {
-    getActivities(s).then(setActivities).catch(() => setActivities([]));
-    for (const { task, subject } of tasks) {
-      setResolved((r) => ({ ...r, [task.id]: 'loading' }));
-      resolveQuickIssue(s, subject, task.trackerName, task.projectId)
-        .then((i) => setResolved((r) => ({ ...r, [task.id]: i })))
-        .catch((e) => setResolved((r) => ({ ...r, [task.id]: { error: errorMessage(e) } })));
-    }
-  }, [s, tasks]);
-
-  const logged = useMemo(() => issueHoursOnDay(ctx.recent ?? [], today), [ctx.recent, today]);
-  // Сьогодні завжди відкрите для логування (інваріант lib/rules, див. tests/libEdges)
-
-  const log = async (t: QuickTask, issue: Issue, hours: number, comment: string): Promise<void> => {
-    setBusy(t.id);
-    try {
-      const def = activities.find((a) => a.id === ctx.meta.lastActivityId) ?? activities.find((a) => a.is_default);
-      const activityId = t.activityId ?? def?.id;
-      const created = await createEntries(s, { issue_id: issue.id, spent_on: today, activity_id: activityId, comments: comment }, hours);
-      if (activityId !== undefined && t.activityId === null) await updateMeta({ lastActivityId: activityId });
-      await sendMessage({ type: 'entriesChanged' });
-      await ctx.reload(false);
-      setExpanded(null);
-      toast({
-        text: tr('{0}: {1} год залоговано', t.name, formatHours(hours)),
-        duration: s.form.undoSeconds * 1000,
-        undo: async () => {
-          await deleteEntries(s, created.map((c) => c.id));
-          await sendMessage({ type: 'entriesChanged' });
-          await ctx.reload(false);
-        },
-      });
-    } catch (e) {
-      toast({ text: errorMessage(e), tone: 'error' });
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const available = tasks.filter(({ task }) => {
-    const r = resolved[task.id];
-    return r === undefined || r === 'loading' || (r !== null && 'id' in r);
-  });
-  const missing = tasks.filter(({ task }) => resolved[task.id] === null);
-  const failed = tasks.flatMap(({ task }) => {
-    const r = resolved[task.id];
-    return typeof r === 'object' && r !== null && 'error' in r ? [{ task, error: r.error }] : [];
-  });
+  const available = rows.filter((r) => r.state === 'ready' || r.state === 'loading');
+  const missing = rows.filter((r) => r.state === 'missing');
+  const groups: { title: string; list: MeetingRow[] }[] = [
+    { title: tr('Одним кліком'), list: available.filter((r) => r.logged === undefined && missingFields(r.task).length === 0) },
+    { title: tr('Треба уточнити'), list: available.filter((r) => r.logged === undefined && missingFields(r.task).length > 0) },
+    { title: tr('Уже залоговано'), list: available.filter((r) => r.logged !== undefined) },
+  ];
 
   return (
     <>
       <ScreenHeader
         title={tr('Мітинги')}
-        sub={sp ? tr('Спринт {0} · день {1} з {2} · логується на сьогодні', sp.sprint.number, sp.workdayIndex, sp.workdayTotal) : undefined}
+        sub={tr('Спринт {0} · день {1} з {2}', sprint.sprint.number, sprint.workdayIndex, sprint.workdayTotal)}
         onBack={ctx.go.overview}
+        right={<DaySwitch days={openDates(now, s.rules, s.workdays, day)} day={day} today={today} onPick={(d) => { setDay(d); setExpanded(null); }} />}
       />
       <div className="scroll-thin flex grow flex-col gap-3 overflow-x-hidden overflow-y-auto px-4 pb-4">
-        {tasks.length === 0 && (
+        {rows.length === 0 && (
           <EmptyState
-            icon={<Users size={20} />} title={tr('Немає шаблонів для сьогодні')} text={tr('Додай шаблони мітингів або зміни, у які дні вони показуються.')}
+            icon={<Users size={20} />} title={tr('Немає шаблонів для цього дня')} text={tr('Додай шаблони мітингів або зміни, у які дні вони показуються.')}
             action={<Button size="sm" onClick={() => openOptions('meetings')}>{tr('Налаштувати')}</Button>}
           />
         )}
-        {available.length > 0 && (
-          <div className="overflow-hidden rounded-2xl bg-card">
-            {available.map(({ task, subject }) => {
-              const r = resolved[task.id];
-              const issue = r && r !== 'loading' && 'id' in r ? r : null;
-              return (
-                <TaskRow
-                  key={task.id}
-                  task={task}
-                  subject={subject}
-                  issue={issue}
-                  loading={r === undefined || r === 'loading'}
-                  loggedHours={issue ? logged.get(issue.id) : undefined}
-                  expanded={expanded === task.id}
-                  busy={busy === task.id}
-                  disabled={busy !== null && busy !== task.id}
-                  onExpand={() => setExpanded(expanded === task.id ? null : task.id)}
-                  // кнопка логування вимкнена, поки задачу не знайдено (!issue)
-                  onLog={(h, c) => log(task, issue as Issue, h, c)}
+        {groups.map(({ title, list }) => list.length > 0 && (
+          <section key={title} aria-label={title} className="flex flex-col gap-1.5">
+            <h2 className="px-1 text-[12px] font-semibold text-muted">{title}</h2>
+            <div className="overflow-hidden rounded-2xl bg-card">
+              {list.map((r) => (
+                <Row
+                  key={`${r.task.id}:${day}`} row={r} busy={busy} expanded={expanded === r.task.id}
+                  onExpand={() => setExpanded(expanded === r.task.id ? null : r.task.id)}
+                  onLog={async (h, c) => {
+                    // Кнопка логування вимкнена, поки задачу не знайдено
+                    if (await log(r.task, r.issue as Issue, h, c)) setExpanded(null);
+                  }}
                 />
-              );
-            })}
-          </div>
-        )}
-        {failed.map(({ task, error }) => (
-          <div key={task.id} className="text-[12px] text-bad">
-            {task.name}: {error}
+              ))}
+            </div>
+          </section>
+        ))}
+        {rows.filter((r) => r.state === 'error').map((r) => (
+          <div key={r.task.id} className="text-[12px] text-bad">
+            {r.task.name}: {r.error}
           </div>
         ))}
         {missing.length > 0 && (
-          <div className="text-[12px] leading-relaxed text-muted">{trx('Ще немає задач: {0}.', missing.map(({ task, subject }) => `${task.name} (${subject})`).join(', '))}{' '}<button type="button" className="font-semibold text-accent cursor-pointer" onClick={() => openOptions('meetings')}>{tr('Шаблони')}</button>
+          <div className="text-[12px] leading-relaxed text-muted">{trx('Ще немає задач: {0}.', missing.map((r) => `${r.task.name} (${r.subject})`).join(', '))}{' '}<button type="button" className="font-semibold text-accent cursor-pointer" onClick={() => openOptions('meetings')}>{tr('Шаблони')}</button>
           </div>
         )}
       </div>
@@ -138,73 +76,97 @@ export default function Meetings({ ctx }: { ctx: PopupCtx }): ReactElement {
   );
 }
 
-function TaskRow({
-  task, subject, issue, loading, loggedHours, expanded, busy, disabled, onExpand, onLog,
-}: {
-  task: QuickTask; subject: string; issue: Issue | null; loading: boolean; loggedHours?: number;
-  expanded: boolean; busy: boolean; disabled: boolean;
-  onExpand: () => void; onLog: (hours: number, comment: string) => Promise<void>;
+/** Напис на кнопці: чого бракує, щоб залогувати */
+const ASK: Record<MissingField, string> = { range: 'З якої до якої?', hours: 'Скільки годин?', comment: 'Коментар?' };
+
+function Row({ row, busy, expanded, onExpand, onLog }: {
+  row: MeetingRow; busy: MeetingsState['busy']; expanded: boolean; onExpand: () => void; onLog: (hours: number, comment: string) => Promise<void>;
 }): ReactElement {
+  const { task, issue, logged } = row;
   const missing = missingFields(task);
-  const oneClick = missing.length === 0;
-  const [hoursText, setHoursText] = useState(task.hours ? formatHours(task.hours) : '');
+  const working = busy === task.id;
+  const locked = busy !== null || !issue;
+  let action: ReactNode;
+  if (missing.length === 0) {
+    const hours = task.hours as number; // годин не бракує ⇒ вони є в шаблоні
+    const label = tr('{0}: залогувати {1} год', task.name, formatHours(hours));
+    const icon = working || row.state === 'loading' ? <Spinner size={13} /> : <Plus size={15} />;
+    action = logged === undefined
+      ? <Button size="sm" variant="primary" aria-label={label} disabled={locked} onClick={() => void onLog(hours, task.comment)}>{icon}{tr('{0} год', formatHours(hours))}</Button>
+      : <IconButton label={label} disabled={locked} onClick={() => void onLog(hours, task.comment)}>{icon}</IconButton>;
+  } else if (expanded) {
+    action = <IconButton label={tr('Згорнути')} onClick={onExpand}><ChevronDown className="rotate-180" /></IconButton>;
+  } else if (logged === undefined) {
+    action = (
+      <Button size="sm" disabled={locked} onClick={onExpand}>
+        {row.state === 'loading' && <Spinner size={13} />}{tr(ASK[missing[0] as MissingField])}
+      </Button>
+    );
+  } else {
+    action = <IconButton label={tr('{0}: залогувати ще', task.name)} disabled={locked} onClick={onExpand}><Plus size={15} /></IconButton>;
+  }
+  return (
+    <div className={cx('border-t border-line first:border-t-0', expanded && 'bg-accent-bg')} data-testid={`meeting-${task.id}`}>
+      <div className="flex items-center gap-2 py-2 pr-2.5 pl-3.5">
+        <div className="min-w-0 grow">
+          <div className="truncate text-[14px] font-semibold">{task.name}</div>
+          <div className="truncate text-[12px] text-muted" title={issue ? `#${issue.id} ${issue.subject}` : row.subject}>{describeTask(task)}</div>
+        </div>
+        {logged !== undefined && (
+          <span title={tr('Уже залоговано')} className="flex shrink-0 items-center gap-1 font-bold text-good"><Check size={15} />{formatHours(logged)}</span>
+        )}
+        {action}
+      </div>
+      {expanded && <AskForm row={row} missing={missing} busy={busy !== null} onLog={onLog} />}
+    </div>
+  );
+}
+
+/** Лише те, чого бракує в шаблоні: години, інтервал «з–до» або коментар. */
+function AskForm({ row, missing, busy, onLog }: {
+  row: MeetingRow; missing: MissingField[]; busy: boolean; onLog: (hours: number, comment: string) => Promise<void>;
+}): ReactElement {
+  const { task } = row;
+  const [hoursText, setHoursText] = useState('');
   const [comment, setComment] = useState(task.comment);
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
-
   const hours = missing.includes('range') ? rangeHours(from, to) : missing.includes('hours') ? parseHours(hoursText) : task.hours;
   const ready = hours !== null && hours > 0 && comment.trim() !== '';
-
-  const click = (): void => {
-    if (oneClick && task.hours) void onLog(task.hours, task.comment);
-    else onExpand();
-  };
-
+  const field = 'h-9 bg-card text-[14px]';
   return (
-    <div className="border-t border-line px-3 py-2.5 first:border-t-0">
-      <div className="flex items-center gap-3">
-        <div className="min-w-0 grow">
-          <div className="flex items-center gap-1.5 text-[13px] font-semibold">
-            {task.name}
-            {loggedHours !== undefined && (
-              <span className="inline-flex items-center gap-0.5 text-[12px] font-semibold text-good"><Check size={12} />{formatHours(loggedHours)}</span>
-            )}
-          </div>
-          <div className="truncate text-[12px] text-muted" title={issue ? `#${issue.id} ${issue.subject}` : subject}>
-            {describeTask(task)}
-          </div>
-        </div>
-        <Button size="sm" variant={oneClick ? 'primary' : 'secondary'} disabled={disabled || loading || busy || !issue} onClick={click}>
-          {busy || loading ? <Spinner size={12} /> : null}
-          {oneClick ? tr('Залогувати') : expanded ? tr('Сховати') : tr('Залогувати…')}
-        </Button>
-      </div>
-      {expanded && !oneClick && (
-        <div className="mt-2.5 flex flex-col gap-2">
-          {missing.includes('hours') && (
-            <div className="flex items-center gap-1.5">
-              {[0.25, 0.5, 1, 1.5, 2].map((h) => (
-                <button
-                  key={h} type="button" onClick={() => setHoursText(formatHours(h))}
-                  className={cx('h-7 rounded-lg px-2.5 text-[12px] font-semibold cursor-pointer', parseHours(hoursText) === h ? 'bg-accent-bg text-accent' : 'bg-chip hover:bg-hover')}
-                >
-                  {formatHours(h)}
-                </button>
-              ))}
-              <TextInput className="h-7 w-16 text-[12px]" value={hoursText} onChange={(e) => setHoursText(e.target.value)} placeholder={tr('год')} aria-label={tr('Години')} />
-            </div>
-          )}
-          {missing.includes('range') && (
-            <div className="flex items-center gap-2 text-[12px] text-muted">{tr('з')}{' '}<TextInput type="time" className="h-8 w-[96px]" value={from} onChange={(e) => setFrom(e.target.value)} aria-label={tr('З')} />{tr('до')}{' '}<TextInput type="time" className="h-8 w-[96px]" value={to} onChange={(e) => setTo(e.target.value)} aria-label={tr('До')} />
-              {hours !== null && <b className="text-fg">{trx('= {0} год', formatHours(hours))}</b>}
-            </div>
-          )}
-          {missing.includes('comment') && (
-            <TextInput value={comment} onChange={(e) => setComment(e.target.value)} placeholder={tr('Коментар')} aria-label={tr('Коментар')} autoFocus />
-          )}
-          <Button size="sm" variant="primary" className="self-end" disabled={!ready || busy} onClick={() => hours && void onLog(hours, comment.trim())}>{trx('Залогувати {0}', hours ? tr('{0} год', formatHours(hours)) : '')}</Button>
+    <form
+      className="anim-expand flex flex-col gap-2 pr-2.5 pb-3 pl-3.5"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void onLog(hours as number, comment.trim()); // без годин або під час запису кнопка вимкнена — форма не відправляється
+      }}
+    >
+      {missing.includes('hours') && (
+        <div className="flex items-center gap-1.5">
+          {[0.5, 1, 1.5, 2].map((h) => (
+            <button
+              key={h} type="button" aria-pressed={parseHours(hoursText) === h} onClick={() => setHoursText(formatHours(h))}
+              className={cx('press h-9 flex-1 rounded-[11px] text-[13px] font-semibold cursor-pointer', parseHours(hoursText) === h ? 'bg-accent text-on-accent' : 'bg-card hover:bg-hover')}
+            >
+              {formatHours(h)}
+            </button>
+          ))}
+          <TextInput className={cx(field, 'w-20 px-2 text-center')} inputMode="decimal" value={hoursText} onChange={(e) => setHoursText(e.target.value)} placeholder={tr('год')} aria-label={tr('Години')} />
         </div>
       )}
-    </div>
+      {missing.includes('range') && (
+        <div className="flex items-center gap-2 text-[12px] text-muted">
+          {tr('з')} <TextInput type="time" className={field} value={from} onChange={(e) => setFrom(e.target.value)} aria-label={tr('З')} />
+          {tr('до')} <TextInput type="time" className={field} value={to} onChange={(e) => setTo(e.target.value)} aria-label={tr('До')} />
+        </div>
+      )}
+      {missing.includes('comment') && (
+        <TextInput className={field} value={comment} onChange={(e) => setComment(e.target.value)} placeholder={tr('Коментар')} aria-label={tr('Коментар')} autoFocus />
+      )}
+      <Button type="submit" variant="primary" className="self-end" disabled={!ready || busy}>
+        {hours !== null && hours > 0 ? tr('Залогувати {0} год', formatHours(hours)) : tr('Залогувати')}
+      </Button>
+    </form>
   );
 }

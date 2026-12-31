@@ -53,50 +53,72 @@ const RECENT: TimeEntry[] = [
   entry('2026-11-27', 1, { issue: 200 }),
 ];
 
-const group = (title: string): HTMLElement => (screen.getByText(title).parentElement as HTMLElement);
+const group = (name: string): HTMLElement => screen.getByRole('region', { name });
+/** Задачі групи по порядку */
+const rows = (name: string): string[] => within(group(name)).getAllByRole('button', { name: /^(?!Закріпити|Відкріпити)/ }).map((b) => b.querySelector('.truncate')?.textContent ?? '');
+const save = (h = '1'): HTMLElement => screen.getByRole('button', { name: `Зберегти ${h} год` });
 
 describe('LogPick — списки', () => {
-  it('сьогодні: логував → на мені → оновлені → нещодавні, без дублів; клік — крок 2', async () => {
+  it('«Останні»: логував сьогодні → оновлені → нещодавні; далі — мої; без дублів; клік — крок 2', async () => {
     const base = redmineServer({ issues: ALL }).routes['GET /issues.json'] as Handler;
-    const { user } = await server({ 'GET /issues.json': issuesRoute(base, [CRM], [MINE(CSV)]) });
+    const mine = MINE(issue(103, 'Моя нова', [1, 'Bug']));
+    const { user } = await server({ 'GET /issues.json': issuesRoute(base, [CRM], [MINE(CSV), mine]) });
     const ctx = makeCtx({ recent: [...RECENT, entry('2026-11-30', 1, { issue: 102 })] });
     renderWithToast(<LogPick ctx={ctx} />);
-    await screen.findByText('Нещодавні');
-    const order = ['Вже логував сьогодні', 'На мені', 'Оновлені сьогодні', 'Нещодавні'].map((t) => screen.getByText(t));
-    for (let i = 1; i < order.length; i++) {
-      expect((order[i - 1] as HTMLElement).compareDocumentPosition(order[i] as HTMLElement) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    }
-    expect(within(group('Вже логував сьогодні')).getByText('2 год')).toBeTruthy();
-    expect(within(group('На мені')).getByText('Імпорт CSV')).toBeTruthy();
-    expect(within(group('Оновлені сьогодні')).getByText('CRM інтеграція')).toBeTruthy();
+    await waitFor(() => expect(rows('Останні')).toEqual(['Сторінка звітів', 'CRM інтеграція', 'Стара задача', 'Імпорт CSV']));
+    expect(within(group('Останні')).getByText('сьогодні 2 год')).toBeTruthy();
+    expect(within(group('Останні')).getByText('оновлено сьогодні')).toBeTruthy();
+    // CSV уже в «Останніх»
+    expect(rows('Закріплені й мої')).toEqual(['Моя нова']);
     // статус задачі — бейджем у кожному рядку
-    expect(within(group('Нещодавні')).getByText('New').className).toContain('rounded-full');
-    // CSV уже «на мені», CRM — в «оновлених»: у нещодавніх лише стара задача
-    expect(within(group('Нещодавні')).getAllByRole('button', { name: /^(?!Закріпити)/ })).toHaveLength(1);
-    expect(within(group('Нещодавні')).getByText('Стара задача')).toBeTruthy();
-    await user.click(within(group('На мені')).getByText('Імпорт CSV'));
+    expect(within(group('Закріплені й мої')).getByText('New').className).toContain('rounded-full');
+    await user.click(screen.getByText('Імпорт CSV'));
     expect(ctx.go.details).toHaveBeenLastCalledWith(expect.objectContaining({ id: 101 }), undefined);
   });
 
-  it('вчора: «Логував вчора» з годинами того дня, «Оновлені з …» від того дня; клік — крок 2 з датою', async () => {
+  it('вчора: години й оновлення того дня; клік — крок 2 з датою; день перемикається в шапці', async () => {
     const { user, f } = await server();
     const ctx = makeCtx({ recent: [...RECENT, entry('2026-12-01', 1.5, { issue: 101 })] });
     renderWithToast(<LogPick ctx={ctx} date="2026-12-01" />);
-    const updated = (await screen.findByText(/^Оновлені з /)).parentElement as HTMLElement;
-    expect(within(updated).getByText('CRM інтеграція')).toBeTruthy();
-    expect(screen.queryByText('Вже логував сьогодні')).toBeNull();
-    expect(within(group('Логував вчора')).getByText('1.5 год')).toBeTruthy();
+    expect((await screen.findByText('вчора 1.5 год')).closest('button')?.textContent).toContain('Імпорт CSV');
+    expect((await screen.findByText('оновлено')).closest('button')?.textContent).toContain('CRM інтеграція');
     expect(f.calls.some((c) => c.url.searchParams.get('updated_on') === '>=2026-12-01')).toBe(true);
-    await user.click(within(group('Логував вчора')).getByText('Імпорт CSV'));
+    await user.click(screen.getByText('Імпорт CSV'));
     expect(ctx.go.details).toHaveBeenLastCalledWith(expect.objectContaining({ id: 101 }), '2026-12-01');
+    await user.click(screen.getByRole('radio', { name: 'Сьогодні' }));
+    expect(await screen.findByText('сьогодні 2 год')).toBeTruthy();
+    await user.click(screen.getByText('Сторінка звітів'));
+    expect(ctx.go.details).toHaveBeenLastCalledWith(expect.objectContaining({ id: 100 }), '2026-12-02');
   });
 
-  it('давніший день — «Логував» з датою дня', async () => {
+  it('відкрито без дати, але день перемкнули — дата йде далі', async () => {
+    const { user } = await server();
+    const ctx = makeCtx();
+    renderWithToast(<LogPick ctx={ctx} />);
+    await user.click(screen.getByRole('radio', { name: 'Вчора' }));
+    await user.click(await screen.findByText('CRM інтеграція'));
+    expect(ctx.go.details).toHaveBeenLastCalledWith(expect.objectContaining({ id: 200 }), '2026-12-01');
+  });
+
+  it('мітинги спринту чипами: готовий — одним кліком, з уточненням — на екран мітингів', async () => {
+    const issues = [issue(58451, 'Daily Meetings S103'), issue(58447, 'Internal Planning S103')];
+    const srv = redmineServer({ issues });
+    const { user, f } = await server(srv.routes);
+    const ctx = makeCtx();
+    renderWithToast(<LogPick ctx={ctx} />);
+    const chips = await screen.findByRole('region', { name: 'Мітинги спринту' });
+    await user.click(await within(chips).findByTitle('Залогувати 0.5 год на #58451 Daily Meetings S103'));
+    await waitFor(() => expect(posts(f.calls)).toEqual([expect.objectContaining({ issue_id: 58451, hours: 0.5, spent_on: '2026-12-02' })]));
+    await user.click(await within(chips).findByText('Планування'));
+    await user.click(within(chips).getByRole('button', { name: 'Усі' }));
+    expect(ctx.go.meetings).toHaveBeenCalledTimes(2);
+    expect(ctx.go.meetings).toHaveBeenCalledWith('2026-12-02');
+  });
+
+  it('давніший день — години з датою дня', async () => {
     await server();
     renderWithToast(<LogPick ctx={makeCtx({ recent: [entry('2026-11-30', 2, { issue: 102 })] })} date="2026-11-30" />);
-    const logged = (await screen.findByText(/^Логував пн/)).parentElement as HTMLElement;
-    expect(within(logged).getByText('Стара задача')).toBeTruthy();
-    expect(within(logged).getByText('2 год')).toBeTruthy();
+    expect((await screen.findByText('пн 30.11 2 год')).closest('button')?.textContent).toContain('Стара задача');
   });
 
   it('на команду (з моїх відкритих і оновлених, без дублів) — окремим згорнутим блоком', async () => {
@@ -106,22 +128,22 @@ describe('LogPick — списки', () => {
     const ctx = makeCtx();
     renderWithToast(<LogPick ctx={ctx} />);
     const toggle = await screen.findByRole('button', { name: /На команду/ });
-    expect(within(toggle).getByText('2')).toBeTruthy();
+    await waitFor(() => expect(within(toggle).getByText('2')).toBeTruthy());
     expect(screen.queryByText('Задача команди')).toBeNull();
     await user.click(toggle);
     await user.click(screen.getByText('Задача команди'));
     expect(ctx.go.details).toHaveBeenLastCalledWith(expect.objectContaining({ id: 300 }), undefined);
   });
 
-  it('«На мені»: перші 8, «Показати всі (N)» розкриває решту', async () => {
+  it('«Закріплені й мої»: перші 8, «Показати всі (N)» розкриває решту', async () => {
     const base = redmineServer({ issues: ALL }).routes['GET /issues.json'] as Handler;
     const many = Array.from({ length: 10 }, (_, i) => MINE(issue(400 + i, `Моя задача ${i}`, [1, 'Bug'])));
     const { user } = await server({ 'GET /issues.json': issuesRoute(base, [], many) });
     renderWithToast(<LogPick ctx={makeCtx()} />);
-    await screen.findByText('На мені');
-    expect(within(group('На мені')).getAllByText(/^Моя задача/)).toHaveLength(8);
+    await screen.findByRole('region', { name: 'Закріплені й мої' });
+    expect(within(group('Закріплені й мої')).getAllByText(/^Моя задача/)).toHaveLength(8);
     await user.click(screen.getByRole('button', { name: 'Показати всі (10)' }));
-    expect(within(group('На мені')).getAllByText(/^Моя задача/)).toHaveLength(10);
+    expect(within(group('Закріплені й мої')).getAllByText(/^Моя задача/)).toHaveLength(10);
     expect(screen.queryByRole('button', { name: /Показати всі/ })).toBeNull();
   });
 
@@ -143,8 +165,8 @@ describe('LogPick — списки', () => {
       'GET /issues.json': (c) => (c.url.searchParams.get('status_id') === 'open' ? new Response('', { status: 500 }) : route(c)),
     });
     renderWithToast(<LogPick ctx={makeCtx()} />);
-    expect(await screen.findByText('Оновлені сьогодні')).toBeTruthy();
-    expect(screen.queryByText('На мені')).toBeNull();
+    expect(await screen.findByText('оновлено сьогодні')).toBeTruthy();
+    expect(screen.queryByText('Закріплені й мої')).toBeNull();
   });
 
   it('помилка «оновлених» — просто без цього блоку', async () => {
@@ -178,7 +200,7 @@ describe('LogPick — списки', () => {
     await server({ 'GET /issues.json': () => new Response('', { status: 500 }) });
     renderWithToast(<LogPick ctx={makeCtx({ recent: RECENT })} />);
     expect(await screen.findByText('Знайди задачу за назвою або номером')).toBeTruthy();
-    expect(screen.queryByText('Вже логував сьогодні')).toBeNull();
+    expect(screen.queryByText('Останні')).toBeNull();
   });
 });
 
@@ -188,10 +210,10 @@ describe('LogPick — пошук', () => {
     const ctx = makeCtx({ recent: RECENT });
     renderWithToast(<LogPick ctx={ctx} />);
     await user.type(screen.getByLabelText('Пошук задачі'), 'звіт');
-    const found = (await screen.findByText('Знайдено', {}, { timeout: 2000 })).parentElement as HTMLElement;
+    const found = await screen.findByRole('region', { name: 'Знайдено' }, { timeout: 2000 });
     expect(within(found).getByText('Сторінка звітів')).toBeTruthy();
-    expect(within(found).getByText('2 год')).toBeTruthy();
-    expect(screen.queryByText('Оновлені сьогодні')).toBeNull();
+    expect(within(found).getByText('сьогодні 2 год')).toBeTruthy();
+    expect(screen.queryByText('Останні')).toBeNull();
     await user.click(within(found).getByText('Сторінка звітів'));
     expect(ctx.go.details).toHaveBeenCalledWith(expect.objectContaining({ id: 100 }), undefined);
   });
@@ -200,7 +222,7 @@ describe('LogPick — пошук', () => {
     const { user } = await server();
     renderWithToast(<LogPick ctx={makeCtx()} />);
     await user.type(screen.getByLabelText('Пошук задачі'), '#101');
-    const found = (await screen.findByText('Знайдено', {}, { timeout: 2000 })).parentElement as HTMLElement;
+    const found = await screen.findByRole('region', { name: 'Знайдено' }, { timeout: 2000 });
     expect(within(found).getByText('Імпорт CSV')).toBeTruthy();
   });
 
@@ -211,7 +233,7 @@ describe('LogPick — пошук', () => {
     await user.type(input, 'немає такого');
     expect(await screen.findByText('Нічого не знайдено', {}, { timeout: 2000 })).toBeTruthy();
     await user.clear(input);
-    expect(await screen.findByText('Оновлені сьогодні', {}, { timeout: 2000 })).toBeTruthy();
+    expect(await screen.findByText('Останні', {}, { timeout: 2000 })).toBeTruthy();
     expect(screen.queryByText('Знайдено')).toBeNull();
   });
 
@@ -245,7 +267,7 @@ describe('LogPick — пошук', () => {
     expect(screen.getByLabelText('Пошук задачі').parentElement?.querySelector('.animate-spin')).toBeTruthy();
     await user.clear(input);
     await user.type(input, 'CSV');
-    const found = (await screen.findByText('Знайдено', {}, { timeout: 2000 })).parentElement as HTMLElement;
+    const found = await screen.findByRole('region', { name: 'Знайдено' }, { timeout: 2000 });
     await within(found).findByText('Імпорт CSV', {}, { timeout: 2000 });
     gate.release();
     await new Promise((r) => setTimeout(r, 50));
@@ -273,7 +295,7 @@ describe('LogDetails', () => {
     expect(labels.length).toBeGreaterThan(2);
     await user.click(screen.getByRole('radio', { name: /07\.12/ }));
     expect(screen.getByRole('radio', { name: /07\.12/ }).getAttribute('aria-checked')).toBe('true');
-    expect(screen.getByText((_, el) => el?.tagName === 'SPAN' && (el.textContent ?? '').endsWith('стане 4 / 8'))).toBeTruthy();
+    expect(screen.getByRole('img', { name: 'пн 07.12 стане 4 з 8 год' })).toBeTruthy();
   });
 
   it('свої швидкі значення з налаштувань', async () => {
@@ -283,7 +305,7 @@ describe('LogDetails', () => {
     expect(screen.queryByRole('button', { name: '7' })).toBeNull(); // не більше 4
     await user.click(screen.getByRole('button', { name: '3' }));
     expect((screen.getByLabelText('Години') as HTMLInputElement).value).toBe('3');
-    expect(screen.getByRole('button', { name: '3' }).className).toContain('bg-accent');
+    expect(screen.getByRole('button', { name: '3' }).className).toContain('bg-accent-bg');
   });
 
   it('невалідні години ігноруються, на blur повертається останнє валідне', async () => {
@@ -301,10 +323,31 @@ describe('LogDetails', () => {
   it('понад норму — підсумок дня жовтий', async () => {
     const { user } = await server();
     renderWithToast(<LogDetails ctx={makeCtx({ recent: [entry('2026-12-02', 7.5, { issue: 101 })] })} issue={REPORTS} />);
-    const total = screen.getByText('8.5');
+    const total = screen.getByText('8.5 з 8 год');
     expect(total.className).toContain('text-warn');
     await user.click(screen.getByRole('button', { name: 'Менше' }));
-    expect(screen.getByText('8.25').className).toContain('text-warn');
+    expect(screen.getByText('8.25 з 8 год').className).toContain('text-warn');
+  });
+
+  it('«До норми» ставить рівно стільки, скільки бракує; норма є — кнопки немає', async () => {
+    const { user } = await server();
+    const { unmount } = renderWithToast(<LogDetails ctx={makeCtx({ recent: [entry('2026-12-02', 5.5, { issue: 101 })] })} issue={REPORTS} />);
+    await user.click(screen.getByRole('button', { name: 'До норми · 2.5' }));
+    expect((screen.getByLabelText('Години') as HTMLInputElement).value).toBe('2.5');
+    expect(screen.getByText('8 з 8 год').className).toContain('text-good');
+    unmount();
+    renderWithToast(<LogDetails ctx={makeCtx({ recent: [entry('2026-12-02', 8, { issue: 101 })] })} issue={REPORTS} />);
+    expect(screen.queryByRole('button', { name: /^До норми/ })).toBeNull();
+  });
+
+  it('недавні коментарі до цієї задачі підставляються кліком', async () => {
+    const { user } = await server();
+    const recent = [entry('2026-12-01', 1, { issue: 100, comments: 'верстка' }), entry('2026-12-02', 1, { issue: 100, comments: ' фільтри ' }), entry('2026-12-02', 1, { issue: 101, comments: 'чуже' })];
+    renderWithToast(<LogDetails ctx={makeCtx({ recent })} issue={REPORTS} />);
+    expect(screen.queryByRole('button', { name: 'чуже' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'верстка' }));
+    expect((screen.getByPlaceholderText('Коротко про роботу') as HTMLTextAreaElement).value).toBe('верстка');
+    expect(screen.getByRole('button', { name: 'фільтри' })).toBeTruthy();
   });
 
   it('пам\'ятати активність: береться остання використана', async () => {
@@ -326,7 +369,7 @@ describe('LogDetails', () => {
     const sel = await screen.findByLabelText('Активність') as HTMLSelectElement;
     expect(sel.value).toBe('20');
     await user.selectOptions(sel, '21');
-    await user.click(screen.getByRole('button', { name: 'Зберегти' }));
+    await user.click(save());
     await waitFor(() => expect(posts(f.calls)).toHaveLength(1));
     expect(posts(f.calls)[0]).toMatchObject({ activity_id: 21, issue_id: 100, hours: 1 });
     await waitFor(async () => expect((await loadMeta()).lastActivityId).toBe(21));
@@ -336,7 +379,7 @@ describe('LogDetails', () => {
     const { user, f } = await server({ 'GET /enumerations/time_entry_activities.json': () => json({ time_entry_activities: [] }) });
     const ctx = makeCtx({ recent: null });
     renderWithToast(<LogDetails ctx={ctx} issue={REPORTS} />);
-    await user.click(screen.getByRole('button', { name: 'Зберегти' }));
+    await user.click(save());
     await waitFor(() => expect(ctx.go.overview).toHaveBeenCalled());
     expect(screen.queryByLabelText('Активність')).toBeNull();
     expect(posts(f.calls)[0]).not.toHaveProperty('activity_id');
@@ -350,7 +393,7 @@ describe('LogDetails', () => {
     renderWithToast(<LogDetails ctx={makeCtx()} issue={REPORTS} />);
     await new Promise((r) => setTimeout(r, 50));
     expect(screen.queryByLabelText('Активність')).toBeNull();
-    expect((screen.getByRole('button', { name: 'Зберегти' }) as HTMLButtonElement).disabled).toBe(false);
+    expect((save() as HTMLButtonElement).disabled).toBe(false);
   });
 
   it('Ctrl+Enter і ⌘+Enter у коментарі зберігають, просто Enter — ні', async () => {
@@ -378,14 +421,14 @@ describe('LogDetails', () => {
     const h = screen.getByLabelText('Години');
     await user.clear(h);
     await user.type(h, '0');
-    expect((screen.getByRole('button', { name: 'Зберегти' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((save('0') as HTMLButtonElement).disabled).toBe(true);
     await user.click(screen.getByPlaceholderText('Коротко про роботу'));
     await user.keyboard('{Control>}{Enter}{/Control}');
     await new Promise((r) => setTimeout(r, 30));
     expect(posts(f.calls)).toHaveLength(0);
   });
 
-  it('«Назад» і картка задачі ведуть на крок 1 з тією ж датою', async () => {
+  it('«Назад» і «Змінити» ведуть на крок 1 з тією ж датою', async () => {
     const { user } = await server();
     const ctx = makeCtx();
     renderWithToast(<LogDetails ctx={ctx} issue={REPORTS} date="2026-12-01" />);
@@ -396,7 +439,7 @@ describe('LogDetails', () => {
     expect(ctx.go.pick).toHaveBeenNthCalledWith(2, '2026-12-01');
   });
 
-  it('відкрито з екрана дня: «Назад» і картка задачі — вибір задачі для дня, збереження — назад на день', async () => {
+  it('відкрито з екрана дня: «Назад» і «Змінити» — вибір задачі для дня, збереження — назад на день', async () => {
     const { user, f } = await server();
     const ctx = makeCtx();
     renderWithToast(<LogDetails ctx={ctx} issue={REPORTS} date="2026-12-01" from="day" />);
@@ -405,7 +448,7 @@ describe('LogDetails', () => {
     expect(ctx.go.pick).toHaveBeenCalledTimes(2);
     expect(ctx.go.pick).toHaveBeenNthCalledWith(1, '2026-12-01', true);
     expect(ctx.go.pick).toHaveBeenNthCalledWith(2, '2026-12-01', true);
-    await user.click(screen.getByRole('button', { name: 'Зберегти' }));
+    await user.click(save());
     await screen.findByText('Залоговано 1 год на #100');
     expect(posts(f.calls)[0]).toMatchObject({ spent_on: '2026-12-01' });
     expect(ctx.go.day).toHaveBeenCalledWith('2026-12-01');
@@ -424,7 +467,7 @@ describe('LogDetails', () => {
     renderWithToast(<LogDetails ctx={ctx} issue={REPORTS} from="tasks" />);
     await user.click(screen.getByRole('button', { name: /Назад/ }));
     expect(ctx.go.tasks).toHaveBeenCalledTimes(1);
-    await user.click(screen.getByRole('button', { name: 'Зберегти' }));
+    await user.click(save());
     await screen.findByText('Залоговано 1 год на #100');
     expect(ctx.go.tasks).toHaveBeenCalledTimes(2);
     expect(ctx.go.overview).not.toHaveBeenCalled();
@@ -435,7 +478,7 @@ describe('LogDetails', () => {
     const { user, srv } = await server();
     const ctx = makeCtx();
     renderWithToast(<LogDetails ctx={ctx} issue={REPORTS} />);
-    await user.click(screen.getByRole('button', { name: 'Зберегти' }));
+    await user.click(save());
     expect(await screen.findByText('Залоговано 1 год на #100')).toBeTruthy();
     expect(srv.entries).toHaveLength(1);
     await user.click(screen.getByRole('button', { name: 'Скасувати' }));

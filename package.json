@@ -21,9 +21,7 @@
     "dev:firefox": "wxt -b firefox"
   },
   "dependencies": {
-    "chart.js": "^4.6.2",
     "react": "^19.3.1",
-    "react-chartjs-2": "^6.0.0",
     "react-dom": "^19.3.1"
   },
   "devDependencies": {

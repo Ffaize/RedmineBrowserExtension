@@ -1,25 +1,17 @@
 import { describe, expect, it, vi } from 'vitest';
 import { edgePath, fitView, zoomAt } from '../entrypoints/graph/view';
 import { getBlockerChain, getEpicProgress, getIssueNet } from '../lib/data';
-import { buildTrees, epicProgress, graphEdges, layoutGraph, NODE_H, NODE_W, relatedOf, relationLabel, trackerKind, type TaskNode } from '../lib/issueGraph';
+import { childrenOf, epicProgress, graphEdges, layoutGraph, NODE_H, NODE_W, parentsOf, relatedOf, relationLabel, trackerKind } from '../lib/issueGraph';
 import type { Issue, IssueRelation } from '../types/redmine';
-import { STATUSES, myIssue, tasksServer } from './fakeTasks';
+import { myIssue, tasksServer } from './fakeTasks';
 import { fakeFetch } from './fakeRedmine';
 import { DEFAULT_SETTINGS } from '../lib/settings';
 
 const S = { ...DEFAULT_SETTINGS, url: 'https://r.test', apiKey: 'K' };
-const OTHER = { id: 7, name: 'Vlad Gorshkov' };
 const mk = (id: number, extra: Partial<Issue> = {}, status = 3): Issue => ({ ...myIssue(id, `T${id}`, status), ...extra });
 const child = (id: number, parent: number, extra: Partial<Issue> = {}): Issue => mk(id, { parent: { id: parent }, ...extra });
 const rel = (id: number, from: number, type: string, to: number): IssueRelation => ({ id, issue_id: from, issue_to_id: to, relation_type: type });
 const net = (...list: Issue[]): Map<number, Issue> => new Map(list.map((i) => [i.id, i]));
-/** Дерево рядком: чужі — у дужках, згорнуті — після «+». */
-const show = (n: TaskNode): string => {
-  const kids = n.children.map(show).join(' ');
-  const extra = n.extra.map(show).join(' ');
-  return `${n.own ? n.issue.id : `(${n.issue.id})`}${kids && `[${kids}]`}${extra && `+[${extra}]`}`;
-};
-
 describe('трекер', () => {
   it.each([
     ['Epic', 'epic'], ['Епік', 'epic'], ['User Story', 'story'], ['Bug', 'bug'], ['Defect', 'bug'], ['Помилка', 'bug'],
@@ -42,20 +34,18 @@ describe('related', () => {
   });
 });
 
-describe('дерево', () => {
-  it('мої під чужими батьками; чужі діти — окремо, згорнуті', () => {
-    const list = [child(12, 11), child(13, 10)];
-    const trees = buildTrees(list, net(mk(10, { assigned_to: OTHER }), child(11, 10, { assigned_to: OTHER }), ...list, child(20, 12, { assigned_to: OTHER })), STATUSES);
-    expect(trees.map((g) => [g.project.name, g.count, g.roots.map(show)])).toEqual([['PortX', 2, ['(10)[(11)[12+[(20)]] 13]']]]);
+describe('батьки й діти', () => {
+  it('батьки від кореня; невидимий обриває ланцюжок; цикл не вішає', () => {
+    const all = net(mk(10), child(11, 10), child(12, 11), child(13, 99), child(1, 2), child(2, 1));
+    const ids = (id: number): number[] => parentsOf(all.get(id) as Issue, all).map((i) => i.id);
+    expect([12, 10, 13, 1].map(ids)).toEqual([[10, 11], [], [], [2]]);
+    // задачі ще немає в net — беремо її власного батька
+    expect(parentsOf(child(50, 11), all).map((i) => i.id)).toEqual([10, 11]);
   });
 
-  it('без net — плаский список; невидимий батько не ховає задачу', () => {
-    expect(buildTrees([child(1, 99), mk(2)], net(), STATUSES)[0]?.roots.map(show)).toEqual(['1', '2']);
-  });
-
-  it('цикл батьків не вішає і не губить задачі', () => {
-    const list = [child(1, 2), child(2, 1)];
-    expect(buildTrees(list, net(...list), STATUSES).reduce((n, g) => n + g.count, 0)).toBe(2);
+  it('діти — лише ті, яких немає у списку', () => {
+    const all = net(mk(10), child(13, 10), child(12, 10), child(11, 10));
+    expect(childrenOf(10, all, new Set([11])).map((i) => i.id)).toEqual([12, 13]);
   });
 });
 

@@ -52,7 +52,7 @@ describe('EntryEdit — змінити запис', () => {
     await user.click(screen.getByRole('radio', { name: 'Вчора' }));
     await user.selectOptions(screen.getByLabelText('Активність'), 'Testing');
     // «Вчора стане 2.25»: запис переїжджає з сьогодні
-    expect(screen.getByText('2.25')).toBeTruthy();
+    expect(screen.getByText('2.25 з 8 год')).toBeTruthy();
     await user.click(saveBtn());
     await screen.findByText('Запис змінено');
     expect(puts(f.calls)).toEqual([{ hours: 2.25, spent_on: '2026-12-01', activity_id: 10, comments: 'звіт і тести' }]);
@@ -73,10 +73,10 @@ describe('EntryEdit — змінити запис', () => {
     await user.clear(hours);
     await user.type(hours, '3');
     // 5 + 3 (а не 5 + 2 + 3) — понад норму не підсвічується, 8 / 8
-    expect(screen.getByText('8').className).toContain('text-fg');
+    expect(screen.getByText('8 з 8 год').className).toContain('text-good');
     await user.clear(hours);
     await user.type(hours, '4');
-    expect(screen.getByText('9').className).toContain('text-warn');
+    expect(screen.getByText('9 з 8 год').className).toContain('text-warn');
     await user.clear(hours);
     await user.type(hours, '3');
     await user.click(saveBtn());

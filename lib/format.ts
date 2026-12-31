@@ -10,14 +10,6 @@ export function formatHours(h: number): string {
   return String(round2(h));
 }
 
-/** Знак для різниці: `+2`, `−1.5`, `0`. */
-export function formatSigned(h: number): string {
-  const r = round2(h);
-  if (r > 0) return `+${formatHours(r)}`;
-  if (r < 0) return `−${formatHours(-r)}`;
-  return '0';
-}
-
 /**
  * Бейдж: максимум 4 символи. Точне значення, якщо влазить (`1.25`);
  * інакше один знак після коми (`12.75` → `12.8`), інакше ціле.

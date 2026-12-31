@@ -21,11 +21,13 @@ const KEY_MR_SEEN = 'mrSeen';
 const KEY_PINNED = 'pinned';
 const KEY_DAILY_DRAFT = 'asyncDailyDraft';
 
-export type PopupTab = 'time' | 'tasks';
+/** time — «Сьогодні» */
+export type PopupTab = 'time' | 'tasks' | 'month';
 
 /** Остання вкладка popup — відкриваємось на ній. */
 export async function loadPopupTab(): Promise<PopupTab> {
-  return (await getRaw(KEY_POPUP_TAB)) === 'tasks' ? 'tasks' : 'time';
+  const tab = await getRaw(KEY_POPUP_TAB);
+  return tab === 'tasks' || tab === 'month' ? tab : 'time';
 }
 
 /** Фільтр тасок: popup закривається на кожному переході, тож вибір пам'ятаємо. */

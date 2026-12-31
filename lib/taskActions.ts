@@ -364,6 +364,28 @@ export function groupIssues(issues: Issue[], statuses: IssueStatus[]): ProjectGr
   return out;
 }
 
+/** На кому зараз м’яч: work — роблю я, wait — чекає на інших (рев’ю, тест, блокер), next — ще не почато. */
+export type TaskStage = 'work' | 'wait' | 'next';
+
+/** Етап за назвою статусу — статуси в кожному Redmine свої. */
+export function taskStage(status: string): TaskStage {
+  const n = normName(status);
+  // «Reopened», «Rejected» і подібні знову на мені, тож до «Далі» — лише невідоме й нове
+  if (/review|test|qa|feedback|block|hold|wait|verif|рев|тест|перевір|очіку|чека|заблок/.test(n)) return 'wait';
+  if (/progress|doing|develop|working|reopen|reject|робот|викону|розроб|поверн/.test(n)) return 'work';
+  return 'next';
+}
+
+/** Групи за етапом (порожні пропускаються); усередині — за порядком статусів Redmine, потім новіші зверху. */
+export function groupByStage(issues: Issue[], statuses: IssueStatus[]): { stage: TaskStage; issues: Issue[] }[] {
+  const pos = new Map(statuses.map((s, i) => [s.id, i]));
+  const rank = (i: Issue): number => pos.get(i.status.id) ?? statuses.length;
+  const sorted = [...issues].sort((a, b) => rank(a) - rank(b) || b.updated_on.localeCompare(a.updated_on));
+  return (['work', 'wait', 'next'] as const)
+    .map((stage) => ({ stage, issues: sorted.filter((i) => taskStage(i.status.name) === stage) }))
+    .filter((g) => g.issues.length > 0);
+}
+
 /**
  * Redmine з assigned_to_id=me віддає і задачі на мої групи (команду).
  * mine — призначені саме на мене, team — решта.

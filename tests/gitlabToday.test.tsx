@@ -71,7 +71,7 @@ describe('data: getGitLabTodayIds', () => {
   });
 });
 
-describe('LogPick — «З GitLab сьогодні»', () => {
+describe('LogPick — над чим працював у GitLab', () => {
   const A = issue(58666, 'Офлайн-режим', [1, 'Bug']);
   const B = issue(58700, 'Звіт по комірках', [1, 'Bug']);
   const C = issue(58701, 'Вже залоговано', [1, 'Bug']);
@@ -93,14 +93,14 @@ describe('LogPick — «З GitLab сьогодні»', () => {
       'GET /api/v4/events': () => json([ev({ created_at: new Date(2026, 11, 2, 9).toISOString(), push_data: { ref: 'f/58700-a', commit_title: '#58701 #99999' } })]),
       'GET /api/v4/merge_requests': () => json([{ title: 'Feature #58666', source_branch: 'x' }]),
     });
-    const group = (await screen.findByText('З GitLab сьогодні')).parentElement as HTMLElement;
-    await waitFor(() => expect(within(group).getAllByText(/^#\d+/).map((e) => e.textContent?.split(' ')[0])).toEqual(['#58700', '#58666']));
-    expect(within(group).queryByText('Вже залоговано')).toBeNull();
+    const last = await screen.findByRole('region', { name: 'Останні' });
+    await waitFor(() => expect(within(last).getAllByText('GitLab').map((e) => /#\d+/.exec(e.closest('button')?.textContent ?? '')?.[0])).toEqual(['#58700', '#58666']));
+    expect(within(last).getAllByText('Вже залоговано')).toHaveLength(1);
   });
 
-  it('збій GitLab або GitLab не налаштовано — групи немає', async () => {
+  it('збій GitLab або GitLab не налаштовано — позначок немає', async () => {
     await open({ 'GET /api/v4/events': () => new Response('', { status: 401 }), 'GET /api/v4/merge_requests': () => json([]) });
-    await screen.findByText('Вже логував сьогодні');
-    expect(screen.queryByText('З GitLab сьогодні')).toBeNull();
+    await screen.findByText('сьогодні 1 год');
+    expect(screen.queryByText('GitLab')).toBeNull();
   });
 });

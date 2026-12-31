@@ -15,7 +15,7 @@ export function statusTone(name: string): string {
 /** Бейдж статусу задачі — однаковий у всіх списках. */
 export function StatusBadge({ name, className }: { name: string; className?: string }): ReactElement {
   return (
-    <span className={cx('inline-block max-w-[140px] shrink-0 truncate rounded-full px-2 py-px align-middle text-[11px] font-semibold leading-[18px]', statusTone(name), className)}>
+    <span className={cx('inline-block max-w-[140px] shrink-0 truncate rounded-full px-2 py-px align-middle text-[12px] font-semibold leading-[18px]', statusTone(name), className)}>
       {name}
     </span>
   );

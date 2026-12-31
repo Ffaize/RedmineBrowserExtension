@@ -1,39 +1,32 @@
 // @vitest-environment jsdom
-import { describe, expect, it, vi } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
-import OptionsApp from '../entrypoints/options/App';
-import TasksSettings from '../entrypoints/options/TasksSettings';
+import { describe, expect, it } from 'vitest';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { Settings } from '../lib/settings';
-import { loadSettings } from '../lib/storage';
 import { DEFAULT_ACTIONS, type TaskAction } from '../lib/taskActions';
 import { fakeBrowser } from './fakeBrowser';
 import type { Handler } from './fakeRedmine';
 import { TEAM_ACTIONS, myIssue, tasksServer } from './fakeTasks';
-import { CONFIGURED, renderWithToast, withServer } from './dom';
+import { CONFIGURED } from './dom';
+import { expand, expectSaved, fill, grip, item as actionRow, itemNames as names, openSection } from './optionsDom';
 
+/** Розділ «Кнопки тасок» з відкритим редактором першої кнопки. */
 async function open(settings: Settings = CONFIGURED, extra: Record<string, Handler> = {}) {
-  const f = await withServer(settings, { ...tasksServer({ issues: [myIssue(1, 'A', 2)] }).routes, ...extra });
-  const user = userEvent.setup();
-  const onBack = vi.fn();
-  renderWithToast(<TasksSettings settings={settings} onBack={onBack} />);
-  await screen.findByText('Таски й екшени');
-  return { f, user, onBack };
+  const r = await openSection('tasks', settings, { ...tasksServer({ issues: [myIssue(1, 'A', 2)] }).routes, ...extra });
+  const first = settings.tasks.actions[0];
+  if (first) await expand(r.user, first.name);
+  return r;
 }
 
 const TEAM: Settings = { ...CONFIGURED, tasks: { actions: TEAM_ACTIONS } };
 /** Рядок зміни (поле → значення) разом із кнопками вставки й попередженням */
 const changeRow = (i: number): HTMLElement => (screen.getAllByLabelText('Поле')[i] as HTMLElement).closest('.rounded-xl') as HTMLElement;
 
-const actionRow = (name: string): HTMLElement => screen.getByText(name, { selector: 'div.font-semibold' }).closest('button') as HTMLElement;
-const saved = async (): Promise<Settings> => loadSettings();
-
 describe('опції — екшени', () => {
   it('список стандартних екшенів з описом; редактор першого', async () => {
     await open();
     expect(actionRow('Взяти в роботу').textContent).toContain('з New, To Do · Призначено → я · Статус → In Progress');
     expect(actionRow('На код-рев’ю').textContent).toContain('з In Progress · Статус → Code Review');
-    expect((screen.getByLabelText('Назва екшену') as HTMLInputElement).value).toBe('Взяти в роботу');
+    expect((screen.getByLabelText('Назва кнопки') as HTMLInputElement).value).toBe('Взяти в роботу');
   });
 
   it('екшени команди: опис з полями, людьми й ‹версією›', async () => {
@@ -46,9 +39,7 @@ describe('опції — екшени', () => {
     const inProgress = await screen.findByRole('button', { name: 'In Progress', pressed: false });
     await user.click(inProgress);
     await user.click(screen.getByRole('button', { name: 'New', pressed: true }));
-    await user.click(screen.getByRole('button', { name: 'Зберегти' }));
-    await screen.findByText('Збережено');
-    expect((await saved()).tasks.actions[0]?.fromStatuses).toEqual(['To Do', 'In Progress']);
+    await expectSaved((s) => expect(s.tasks.actions[0]?.fromStatuses).toEqual(['To Do', 'In Progress']));
   });
 
   it('статус з екшену, якого немає в Redmine, підсвічено і можна прибрати', async () => {
@@ -64,9 +55,7 @@ describe('опції — екшени', () => {
   it('проміжний статус вибирається зі списку й зберігається', async () => {
     const { user } = await open();
     await user.selectOptions(await screen.findByLabelText('Проміжний статус'), 'To Do');
-    await user.click(screen.getByRole('button', { name: 'Зберегти' }));
-    await screen.findByText('Збережено');
-    expect((await saved()).tasks.actions[0]?.via).toBe('To Do');
+    await expectSaved((s) => expect(s.tasks.actions[0]?.via).toBe('To Do'));
   });
 
   it('без статусів з Redmine — додаю статус вручну', async () => {
@@ -80,17 +69,13 @@ describe('опції — екшени', () => {
 
   it('назва, іконка, увімкнення, підтвердження', async () => {
     const { user } = await open();
-    const name = screen.getByLabelText('Назва екшену');
+    const name = screen.getByLabelText('Назва кнопки');
     await user.clear(name);
     await user.type(name, 'Старт');
     await user.click(screen.getByRole('radio', { name: 'Пауза' }));
-    await user.click(screen.getByRole('switch', { name: 'Увімкнено' }));
+    await user.click(screen.getByRole('switch', { name: 'Показувати «Старт»' }));
     await user.click(screen.getByRole('switch', { name: 'Підтвердження' }));
-    expect(actionRow('Старт').textContent).toContain('вимкнено');
-    await user.click(screen.getByRole('button', { name: 'Зберегти' }));
-    await screen.findByText('Збережено');
-    const a = (await saved()).tasks.actions[0];
-    expect(a).toMatchObject({ name: 'Старт', icon: 'pause', enabled: false, confirm: true });
+    await expectSaved((s) => expect(s.tasks.actions[0]).toMatchObject({ name: 'Старт', icon: 'pause', enabled: false, confirm: true }));
   });
 
   it('поля: зміна поля, режиму і значення; люди зі списку Redmine; вставка {input}; нове поле; видалення', async () => {
@@ -120,14 +105,12 @@ describe('опції — екшени', () => {
     await user.click(screen.getByRole('button', { name: 'Поле' }));
     expect(screen.getAllByLabelText('Поле')).toHaveLength(5);
     await user.click(within(changeRow(4)).getByRole('button', { name: 'Прибрати поле' }));
-    await user.click(screen.getByRole('button', { name: 'Зберегти' }));
-    await screen.findByText('Збережено');
-    expect((await saved()).tasks.actions[0]?.changes).toEqual([
+    await expectSaved((s) => expect(s.tasks.actions[0]?.changes).toEqual([
       { field: { kind: 'std', field: 'assignee' }, value: { kind: 'clear' } },
       { field: { kind: 'custom', name: 'Reviewer' }, value: { kind: 'user', name: 'Іван Петренко', id: 5 } },
       { field: { kind: 'custom', name: 'Developer' }, value: { kind: 'value', value: 'Збірка {input;type:version}' } },
       { field: { kind: 'std', field: 'doneRatio' }, value: { kind: 'value', value: '50' } },
-    ]);
+    ]));
   });
   it('кастомне поле: зі списку полів Redmine (з id), а також «інше поле…» за назвою; статус — зі списку', async () => {
     const { user } = await open(TEAM);
@@ -155,12 +138,9 @@ describe('опції — екшени', () => {
     await user.selectOptions(first, 'std:notes');
     expect(within(changeRow(0)).queryByLabelText('Назва поля')).toBeNull();
     expect(within(first).queryByRole('option', { name: 'QA engineer' })).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Зберегти' }));
-    await screen.findByText('Збережено');
-    expect((await saved()).tasks.actions[0]?.changes[2]).toEqual({ field: { kind: 'std', field: 'status' }, value: { kind: 'value', value: 'Code Review' } });
+    await expectSaved((s) => expect(s.tasks.actions[0]?.changes[2]).toEqual({ field: { kind: 'std', field: 'status' }, value: { kind: 'value', value: 'Code Review' } }));
     await user.selectOptions(first, 'cf:Server version');
-    await user.click(screen.getByRole('button', { name: 'Зберегти' }));
-    await waitFor(async () => expect((await saved()).tasks.actions[0]?.changes[0]?.field).toEqual({ kind: 'custom', name: 'Server version', id: 14 }));
+    await expectSaved((s) => expect(s.tasks.actions[0]?.changes[0]?.field).toEqual({ kind: 'custom', name: 'Server version', id: 14 }));
   });
   it('чого немає в Redmine — у списку і з попередженням: поле, статус, людина', async () => {
     const a: TaskAction = {
@@ -173,7 +153,7 @@ describe('опції — екшени', () => {
     };
     await open({ ...CONFIGURED, tasks: { actions: [a] } });
     expect((screen.getAllByLabelText('Поле')[0] as HTMLSelectElement).value).toBe('cf:Tester');
-    expect(await within(changeRow(0)).findByText('Такого поля немає в проєктах твоїх тасок — екшен його пропустить')).toBeTruthy();
+    expect(await within(changeRow(0)).findByText('Такого поля немає в проєктах твоїх тасок — кнопка його пропустить')).toBeTruthy();
     expect(within(changeRow(1)).getByText('Такого статусу в Redmine немає')).toBeTruthy();
     expect((within(changeRow(1)).getByLabelText('Значення: Статус') as HTMLSelectElement).value).toBe('Done');
     expect(within(changeRow(2)).getByText('Цього користувача немає в проєктах твоїх тасок')).toBeTruthy();
@@ -190,9 +170,7 @@ describe('опції — екшени', () => {
     expect(within(changeRow(1)).getByLabelText('Значення: поле').tagName).toBe('SELECT');
     await user.type(within(changeRow(1)).getByLabelText('Назва поля'), 'QA');
     await user.selectOptions(within(changeRow(1)).getByLabelText('Поле'), 'cf:QA');
-    await user.click(screen.getByRole('button', { name: 'Зберегти' }));
-    await screen.findByText('Збережено');
-    expect((await saved()).tasks.actions[0]?.changes[1]?.field).toEqual({ kind: 'custom', name: 'QA' });
+    await expectSaved((s) => expect(s.tasks.actions[0]?.changes[1]?.field).toEqual({ kind: 'custom', name: 'QA' }));
   });
 
   it('Redmine не віддав списків — ручне введення без попереджень', async () => {
@@ -210,103 +188,77 @@ describe('опції — екшени', () => {
     await waitFor(() => expect(within(first).getByRole('option', { name: 'Server version' })).toBeTruthy());
     expect((within(changeRow(1)).getByLabelText('Значення: Reviewer') as HTMLInputElement).tagName).toBe('INPUT');
   });
-  it('додати, перемістити, видалити, стандартні; «Скасувати»', async () => {
-    const { user } = await open();
-    await user.click(screen.getByRole('button', { name: 'Екшен' }));
-    expect(actionRow('Новий екшен')).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Вище' }));
-    await user.click(screen.getByRole('button', { name: 'Нижче' }));
-    await user.click(screen.getByRole('button', { name: 'Нижче' }));
-    const names = (): string[] => Array.from(document.querySelectorAll('button div.font-semibold')).map((e) => e.textContent ?? '');
-    expect(names()).toEqual(['Взяти в роботу', 'На код-рев’ю', 'Ready for testing', 'Залогувати час', 'Новий екшен']);
-    await user.click(screen.getByRole('button', { name: 'Видалити' }));
-    expect(names()).not.toContain('Новий екшен');
-    await user.click(actionRow('Взяти в роботу'));
-    await user.click(screen.getByRole('button', { name: 'Вище' }));
-    expect(names()[0]).toBe('Взяти в роботу');
-    await user.click(screen.getByRole('button', { name: 'Видалити' }));
-    expect(screen.getByText('Є незбережені зміни')).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Скасувати' }));
-    expect(screen.getByText('Усі зміни збережено')).toBeTruthy();
-    for (const n of names()) {
-      await user.click(actionRow(n));
-      await user.click(screen.getByRole('button', { name: 'Видалити' }));
-    }
-    expect(screen.getByText('Екшенів немає')).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Стандартні' }));
-    expect(names()).toHaveLength(4);
-    expect((screen.getByLabelText('Назва екшену') as HTMLInputElement).value).toBe('Взяти в роботу');
-  });
-
   it('тип «Залогувати час» ховає поля й підтвердження; назад — повертає', async () => {
     const { user } = await open();
-    await user.click(actionRow('Залогувати час'));
+    await expand(user, 'Залогувати час');
     expect((screen.getByRole('radio', { name: 'Залогувати час' })).getAttribute('aria-checked')).toBe('true');
     expect(screen.queryByText('Що змінити')).toBeNull();
     expect(screen.queryByRole('switch', { name: 'Підтвердження' })).toBeNull();
     expect(screen.getByText(/Відкриває форму логування часу/)).toBeTruthy();
     expect(actionRow('Залогувати час').textContent).toContain('з будь-якого статусу · відкриває форму логування часу');
-    await user.click(actionRow('Взяти в роботу'));
+    await expand(user, 'Взяти в роботу');
     await user.click(screen.getByRole('radio', { name: 'Залогувати час' }));
     await user.click(screen.getByRole('radio', { name: 'Змінює поля' }));
     expect(screen.getByText('Що змінити')).toBeTruthy();
     await user.click(screen.getByRole('radio', { name: 'Залогувати час' }));
-    await user.click(screen.getByRole('button', { name: 'Зберегти' }));
-    await screen.findByText('Збережено');
-    expect((await saved()).tasks.actions[0]?.type).toBe('log');
+    await expectSaved((s) => expect(s.tasks.actions[0]?.type).toBe('log'));
   });
 
   it('новий екшен без назви і змін', async () => {
     const { user } = await open();
-    await user.click(screen.getByRole('button', { name: 'Екшен' }));
-    await user.clear(screen.getByLabelText('Назва екшену'));
+    await user.click(screen.getByRole('button', { name: 'Кнопка' }));
+    await user.clear(screen.getByLabelText('Назва кнопки'));
     await user.click(screen.getByRole('button', { name: 'Прибрати поле' }));
-    expect(screen.getAllByText('Без назви').length).toBe(2);
+    expect(screen.getByText('Без назви')).toBeTruthy();
     expect(screen.getByText(/з будь-якого статусу · нічого не змінює/)).toBeTruthy();
   });
 
-  it('помилка збереження — тост', async () => {
-    const { user } = await open();
-    await user.click(screen.getByRole('radio', { name: 'Пауза' }));
-    fakeBrowser.storage.local.set.mockRejectedValueOnce(new Error('quota'));
-    await user.click(screen.getByRole('button', { name: 'Зберегти' }));
-    expect(await screen.findByText('quota')).toBeTruthy();
-  });
+});
 
-  it('«Назад» і маршрут #tasks з головної сторінки налаштувань', async () => {
-    const { user, onBack } = await open();
-    await user.click(screen.getByRole('button', { name: 'Назад до налаштувань' }));
-    expect(onBack).toHaveBeenCalled();
+describe('опції — порядок і набори', () => {
+  it('нова відкривається одразу; порядок стрілками; видалення; «Повернути стандартні»', async () => {
+    const { user } = await open();
+    await user.click(screen.getByRole('button', { name: 'Кнопка' }));
+    fireEvent.keyDown(grip('Нова кнопка'), { key: 'ArrowUp' });
+    expect(names()).toEqual(['Взяти в роботу', 'На код-рев’ю', 'Ready for testing', 'Нова кнопка', 'Залогувати час']);
+    await user.click(screen.getByRole('button', { name: 'Видалити кнопку' }));
+    expect(names()).not.toContain('Нова кнопка');
+    for (const n of names()) {
+      await expand(user, n);
+      await user.click(screen.getByRole('button', { name: 'Видалити кнопку' }));
+    }
+    expect(screen.getByText('Кнопок немає')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Повернути стандартні' }));
+    expect(names()).toHaveLength(4);
   });
 });
 
 describe('опції — GitLab', () => {
+  const connection = (settings: Settings = CONFIGURED, extra: Record<string, Handler> = {}) => openSection('connection', settings, { ...tasksServer().routes, ...extra });
+
   it('перевірка: дозвіл на origin, «Підключено як …», адреса нормалізується; зберігається', async () => {
-    const { user } = await open();
-    await user.type(screen.getByLabelText('Адреса GitLab'), 'https://gl.test/');
-    await user.type(screen.getByLabelText('Токен GitLab'), ' GLT ');
+    const { user } = await connection();
+    await fill(user, 'Адреса GitLab', 'https://gl.test/');
+    await fill(user, 'Токен GitLab', ' GLT ');
     await user.selectOptions(screen.getByLabelText('Чиї MR шукати'), 'all');
     await user.click(screen.getByRole('button', { name: 'Перевірити підключення' }));
     expect(await screen.findByText('Підключено як Ivan P')).toBeTruthy();
     expect(fakeBrowser.permissions.request).toHaveBeenCalledWith({ origins: ['https://gl.test/*'] });
-    await user.click(screen.getByRole('button', { name: 'Зберегти' }));
-    await screen.findByText('Збережено');
-    expect((await saved()).gitlab).toEqual({ url: 'https://gl.test', token: 'GLT', scope: 'all' });
+    await expectSaved((s) => expect(s.gitlab).toEqual({ url: 'https://gl.test', token: 'GLT', scope: 'all' }));
   });
 
-  it('помилки перевірки: адреса, токен, дозвіл, 401; ім’я користувача як запасне', async () => {
-    const { user } = await open(CONFIGURED, { 'GET /api/v4/user': () => new Response('', { status: 401 }) });
+  it('помилки перевірки: адреса, токен, дозвіл, 401', async () => {
+    const { user } = await connection(CONFIGURED, { 'GET /api/v4/user': () => new Response('', { status: 401 }) });
     const check = (): Promise<void> => user.click(screen.getByRole('button', { name: 'Перевірити підключення' }));
     await check();
     expect(await screen.findByText(/Невірна адреса. Приклад: https:\/\/gitlab.example.com/)).toBeTruthy();
-    await user.type(screen.getByLabelText('Адреса GitLab'), 'ftp://gl.test');
+    await fill(user, 'Адреса GitLab', 'ftp://gl.test');
     await check();
     expect(await screen.findByText(/Невірна адреса/)).toBeTruthy();
-    await user.clear(screen.getByLabelText('Адреса GitLab'));
-    await user.type(screen.getByLabelText('Адреса GitLab'), 'https://gl.test');
+    await fill(user, 'Адреса GitLab', 'https://gl.test');
     await check();
     expect(await screen.findByText('Вкажіть токен GitLab (scope read_api)')).toBeTruthy();
-    await user.type(screen.getByLabelText('Токен GitLab'), 'T');
+    await fill(user, 'Токен GitLab', 'T');
     fakeBrowser.permissions.request.mockResolvedValueOnce(false);
     await check();
     expect(await screen.findByText(/Без дозволу на доступ до сайту/)).toBeTruthy();
@@ -315,41 +267,18 @@ describe('опції — GitLab', () => {
   });
 
   it('ім’я з GitLab порожнє — показую username', async () => {
-    const { user } = await open({ ...CONFIGURED, gitlab: { url: 'https://gl.test', token: 'T', scope: 'created_by_me' } },
+    const { user } = await connection({ ...CONFIGURED, gitlab: { url: 'https://gl.test', token: 'T', scope: 'created_by_me' } },
       { 'GET /api/v4/user': () => new Response(JSON.stringify({ username: 'ivan', name: '' })) });
     await user.click(screen.getByRole('button', { name: 'Перевірити підключення' }));
     expect(await screen.findByText('Підключено як ivan')).toBeTruthy();
   });
 });
 
-describe('опції — навігація', () => {
-  it('з головної «Таски й екшени» → #tasks → назад', async () => {
-    await withServer({ ...CONFIGURED, gitlab: { url: 'https://gl.test', token: 'T', scope: 'created_by_me' } }, tasksServer().routes);
-    window.location.hash = '';
-    const user = userEvent.setup();
-    renderWithToast(<OptionsApp />);
-    const link = await screen.findByText('Таски й екшени');
-    expect(screen.getByText(/4 екшенів · GitLab підключено/)).toBeTruthy();
-    await user.click(link);
-    expect(await screen.findByRole('heading', { name: 'Таски й екшени' })).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Назад до налаштувань' }));
-    expect(await screen.findByText('Налаштування')).toBeTruthy();
-    window.location.hash = '';
-  });
-
-  it('GitLab не підключено — так і пишу', async () => {
-    await withServer(CONFIGURED, tasksServer().routes);
-    window.location.hash = '';
-    renderWithToast(<OptionsApp />);
-    expect(await screen.findByText(/GitLab не підключено/)).toBeTruthy();
-  });
-});
-
 describe('опції — дрібниці редактора полів', () => {
   it('без екшенів — редактор не показується', async () => {
     await open({ ...CONFIGURED, tasks: { actions: [] } });
-    expect(screen.getByText('Екшенів немає')).toBeTruthy();
-    expect(screen.queryByLabelText('Назва екшену')).toBeNull();
+    expect(screen.getByText('Кнопок немає')).toBeTruthy();
+    expect(screen.queryByLabelText('Назва кнопки')).toBeNull();
   });
 
   it('режими: версія має «очистити», кастомне — «користувач»; текст переноситься між режимами', async () => {
@@ -374,8 +303,8 @@ describe('опції — дрібниці редактора полів', () => 
   });
   it('задачі без кастомних полів — у списку лише «інше поле…»', async () => {
     const plain = { ...myIssue(1, 'A', 2), custom_fields: undefined };
-    await withServer(CONFIGURED, tasksServer({ issues: [plain] }).routes);
-    renderWithToast(<TasksSettings settings={CONFIGURED} onBack={vi.fn()} />);
+    const { user } = await openSection('tasks', CONFIGURED, tasksServer({ issues: [plain] }).routes);
+    await expand(user, 'Взяти в роботу');
     await screen.findByRole('button', { name: 'In Progress', pressed: false });
     const sel = screen.getAllByLabelText('Поле')[0] as HTMLSelectElement;
     expect(within(sel).getAllByRole('option').map((o) => o.textContent)).toContain('інше поле…');
@@ -391,8 +320,7 @@ describe('опції — виконавець з поля задачі', () => {
     const value = within(changeRow(0)).getByLabelText('Значення: Призначено') as HTMLSelectElement;
     expect(within(value).getByRole('option', { name: '— вибери поле —' })).toBeTruthy();
     await user.selectOptions(value, 'Server version');
-    await user.click(screen.getByRole('button', { name: 'Зберегти' }));
-    await waitFor(async () => expect((await saved()).tasks.actions[0]?.changes[0]?.value).toEqual({ kind: 'field', name: 'Server version', id: 14 }));
+    await expectSaved((s) => expect(s.tasks.actions[0]?.changes[0]?.value).toEqual({ kind: 'field', name: 'Server version', id: 14 }));
   });
 
   it('збережене поле, якого немає в Redmine, — видно з попередженням', async () => {
@@ -406,10 +334,9 @@ describe('опції — виконавець з поля задачі', () => {
 describe('опції — набір «Команда»', () => {
   it('кнопка замінює список і зберігається без втрат', async () => {
     const { user } = await open();
-    await user.click(screen.getByRole('button', { name: 'Команда' }));
+    await user.click(screen.getByRole('button', { name: 'Набір команди' }));
     expect(actionRow('Ready for testing').textContent).toContain('з поля «QA»');
-    await user.click(screen.getByRole('button', { name: 'Зберегти' }));
-    await waitFor(async () => expect((await saved()).tasks.actions.map((a) => a.id)).toContain('team-hold'));
-    expect((await saved()).tasks.actions[4]?.changes[1]?.value).toEqual({ kind: 'field', name: 'QA' });
+    await expectSaved((s) => expect(s.tasks.actions.map((a) => a.id)).toContain('team-hold'));
+    await expectSaved((s) => expect(s.tasks.actions[4]?.changes[1]?.value).toEqual({ kind: 'field', name: 'QA' }));
   });
 });

@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactElement } from 'react';
 import type { Activity, Issue, TimeEntry, TimeEntryUpdate } from '../../types/redmine';
 import { StatusBadge } from '../../components/StatusBadge';
 import { useToast } from '../../components/Toast';
-import { Button, Spinner, cx } from '../../components/ui';
+import { Button, Spinner } from '../../components/ui';
 import { createEntries, deleteEntries, entryValues, getActivities, getIssuesByIds, updateEntry } from '../../lib/data';
 import { normAfterAbsences } from '../../lib/absences';
 import { todayISO } from '../../lib/dates';
@@ -11,12 +11,11 @@ import { sendMessage } from '../../lib/messages';
 import { statsConfig } from '../../lib/notifications';
 import { errorMessage } from '../../lib/redmine';
 import { openDates } from '../../lib/rules';
-import { hoursByDay } from '../../lib/stats';
-import { CommentField, DayChips, HoursPicker, dayLabel, useQuickHours } from './LogFlow';
-import { Footer, ScreenHeader, entriesNear } from './parts';
+import { sumHours } from '../../lib/stats';
+import { ACTIVITY_SELECT, CommentField, DayChips, DayResult, HoursPicker, useQuickHours } from './LogFlow';
+import { Footer, ScreenHeader, dayLabel, entriesOn } from './parts';
 import type { PopupCtx } from './types';
 import { tr } from '../../lib/i18n';
-import { trx } from '../../components/trx';
 
 /**
  * Змінити або видалити запис часу. Відкривається кліком по сегменту дня
@@ -63,8 +62,7 @@ export default function EntryEdit({ ctx, entry, fromDay }: { ctx: PopupCtx; entr
   const tooMuch = hours > s.rules.maxPerEntry;
   const canSave = changed && hours > 0 && !tooMuch && busy === null;
 
-  const byDay = hoursByDay(entriesNear(ctx, day));
-  const dayTotal = round2((byDay.get(day) ?? 0) - (day === entry.spent_on ? entry.hours : 0) + hours);
+  const others = entriesOn(ctx, day).filter((e) => e.id !== entry.id);
 
   const done = async (): Promise<void> => {
     await sendMessage({ type: 'entriesChanged' });
@@ -120,9 +118,9 @@ export default function EntryEdit({ ctx, entry, fromDay }: { ctx: PopupCtx; entr
   return (
     <>
       <ScreenHeader title={tr('Змінити запис')} sub={tr('{0} год · {1}', formatHours(entry.hours), dayLabel(entry.spent_on, today))} onBack={back} />
-      <div className="scroll-thin flex grow flex-col gap-4 overflow-y-auto px-4 pb-4">
-        <div className="rounded-2xl bg-card px-3.5 py-3">
-          <div className="truncate text-[13px] font-semibold">
+      <div className="scroll-thin flex grow flex-col gap-3.5 overflow-y-auto px-4 pb-4">
+        <div className="shrink-0 rounded-2xl bg-card px-3.5 py-3">
+          <div className="truncate text-[14px] font-semibold">
             {entry.issue ? (issue?.subject ?? `#${entry.issue.id}`) : tr('Без задачі')}
           </div>
           <div className="mt-0.5 flex items-center gap-1.5 text-[12px] text-muted">
@@ -131,7 +129,7 @@ export default function EntryEdit({ ctx, entry, fromDay }: { ctx: PopupCtx; entr
           </div>
         </div>
 
-        <HoursPicker hours={hours} onChange={setHours} step={s.form.step} quick={quick}>
+        <HoursPicker hours={hours} onChange={setHours} step={s.form.step} quick={quick} toNorm={Math.min(s.rules.maxPerEntry, round2(norm - sumHours(others)))}>
           {tooMuch && (
             <div className="anim-expand rounded-xl bg-warn-bg px-3 py-1.5 text-[12px] text-warn">
               {tr('Максимум {0} год за запис — решту залогуй окремим записом', formatHours(s.rules.maxPerEntry))}
@@ -141,13 +139,13 @@ export default function EntryEdit({ ctx, entry, fromDay }: { ctx: PopupCtx; entr
 
         <CommentField value={comment} onChange={setComment} onSubmit={() => void save()} />
 
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-[12px] text-muted">
+        <div className="flex flex-col gap-[7px]">
           <DayChips open={open} day={day} today={today} onPick={setDay} />
           <select
             aria-label={tr('Активність')}
             value={String(activityId)}
             onChange={(e) => setActivityId(Number(e.target.value))}
-            className="h-7 max-w-[150px] rounded-full border-0 bg-transparent px-2 text-[12px] font-semibold text-muted hover:bg-hover cursor-pointer"
+            className={ACTIVITY_SELECT}
           >
             {options.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
           </select>
@@ -156,13 +154,11 @@ export default function EntryEdit({ ctx, entry, fromDay }: { ctx: PopupCtx; entr
         {error && <div role="alert" className="anim-expand rounded-xl bg-bad-bg px-3.5 py-2.5 text-[13px] text-bad">{error}</div>}
       </div>
       <Footer>
-        <Button variant="danger" disabled={busy !== null} onClick={() => void remove()}>
+        <DayResult day={day} today={today} entries={others.map((e) => e.hours)} added={hours} norm={norm} full={s.normHours} />
+        <Button variant="danger" className="px-2.5" disabled={busy !== null} onClick={() => void remove()}>
           {busy === 'delete' ? <Spinner size={14} /> : null}{tr('Видалити')}
         </Button>
-        <span className="grow text-right text-[13px] text-muted">
-          {trx('{0} стане', dayLabel(day, today))}{' '}<b className={cx(dayTotal > norm ? 'text-warn' : 'text-fg')}>{formatHours(dayTotal)}</b> / {formatHours(norm)}
-        </span>
-        <Button variant="primary" disabled={!canSave} onClick={() => void save()}>
+        <Button size="lg" variant="primary" disabled={!canSave} onClick={() => void save()}>
           {busy === 'save' ? <Spinner size={14} /> : null}{tr('Зберегти')}
         </Button>
       </Footer>

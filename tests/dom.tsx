@@ -14,6 +14,7 @@ beforeEach(() => {
   window.matchMedia = globalThis.matchMedia;
   URL.createObjectURL = vi.fn(() => 'blob:test');
   URL.revokeObjectURL = vi.fn();
+  Element.prototype.scrollIntoView = vi.fn(); // у jsdom немає
 });
 
 afterEach(() => {

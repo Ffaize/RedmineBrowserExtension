@@ -281,7 +281,7 @@ function GraphScreen({ s }: { s: Settings }): ReactElement {
               <section key={b.project.id} aria-label={b.project.name} className="absolute rounded-2xl border border-line bg-card/60" style={{ left: b.x, top: b.y, width: b.w, height: b.h }}>
                 <div className="flex items-center gap-2 px-5 pt-3 text-[14px] font-semibold text-muted">
                   <span className="truncate">{b.project.name}</span>
-                  <span className="rounded-full bg-chip px-1.5 text-[11px]">{b.count}</span>
+                  <span className="rounded-full bg-chip px-1.5 text-[12px]">{b.count}</span>
                 </div>
               </section>
             ))}
@@ -368,7 +368,7 @@ function Edges({ edges, nodes, lit, selected, w, h }: {
   );
 }
 
-const CARD_BTN = 'flex h-6 w-6 items-center justify-center rounded-full bg-accent-bg text-accent cursor-pointer hover:bg-accent hover:text-white disabled:opacity-50';
+const CARD_BTN = 'flex h-6 w-6 items-center justify-center rounded-full bg-accent-bg text-accent cursor-pointer hover:bg-accent hover:text-on-accent disabled:opacity-50';
 
 function NodeCard({ node, own, closed, busy, progress, selected, dim, onSelect, onOpen, onTake, onLog }: {
   node: GraphNode; own: boolean; closed: boolean; busy: boolean; progress?: EpicProgress; selected: boolean; dim: boolean; onSelect: () => void; onOpen: () => void;
@@ -386,12 +386,12 @@ function NodeCard({ node, own, closed, busy, progress, selected, dim, onSelect, 
       <button type="button" aria-pressed={selected} title={`${own ? `${tr('На тобі')} · ` : ''}${issue.subject}`} onClick={onSelect} className="block h-full w-full cursor-pointer px-3 py-1.5 text-left">
         <span className="flex items-center gap-1.5 pr-5">
           <TrackerBadge name={issue.tracker.name} className="max-w-[84px]" />
-          <span className="font-mono text-[11px] text-muted">{`#${issue.id}`}</span>
+          <span className="font-mono text-[12px] text-muted">{`#${issue.id}`}</span>
           <StatusBadge name={issue.status.name} className="min-w-0 max-w-[84px] shrink!" />
         </span>
         <span className={cx('mt-1 text-[12px] leading-snug', progress ? 'line-clamp-1' : 'line-clamp-2', own && 'font-semibold', closed && 'line-through')}>{issue.subject}</span>
         {progress && (
-          <span className="mt-1 flex items-center gap-2 text-[11px] text-muted">
+          <span className="mt-1 flex items-center gap-2 text-[12px] text-muted">
             <span className="h-1.5 grow overflow-hidden rounded-full bg-track">
               <span className="block h-full rounded-full bg-good" style={{ width: `${(progress.closed / progress.total) * 100}%` }} />
             </span>

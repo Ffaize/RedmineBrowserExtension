@@ -3,7 +3,7 @@
  */
 import type { TimeEntry } from '../types/redmine';
 import {
-  addDays, eachDay, endOfWeek, isWorkday, minDate, weeksOfMonth,
+  addDays, eachDay, isWorkday, minDate, weeksOfMonth, workdaysBetween,
   type ISODate, type MonthKey,
 } from './dates';
 import { absencesOn, isActiveDay, isDayOff, normFor, type Absence, type NormConfig } from './absences';
@@ -85,7 +85,8 @@ export interface WeekSummary {
   from: ISODate;
   to: ISODate;
   total: number;
-  norm: number;
+  /** Скільки можна залогувати за тиждень: усі його робочі дні повністю, без відсутностей і «Це норм» */
+  max: number;
   days: DaySummary[];
   /** Максимум шкали смуг: max(норма, найдовший день) */
   scale: number;
@@ -104,28 +105,9 @@ function isCounted(date: ISODate, today: ISODate, byDay: ReadonlyMap<ISODate, un
 export function monthWeeks(
   entries: readonly TimeEntry[], key: MonthKey, today: ISODate, cfg: StatsConfig, ok: OkMarks, now: Date,
 ): WeekSummary[] {
-  return buildWeeks(entries, weeksOfMonth(key), today, cfg, ok, now);
-}
-
-/** Те саме для довільного періоду (тижні з понеділка, обрізані межами періоду). */
-export function rangeWeeks(
-  entries: readonly TimeEntry[], from: ISODate, to: ISODate, today: ISODate, cfg: StatsConfig, ok: OkMarks, now: Date,
-): WeekSummary[] {
-  const ranges: { from: ISODate; to: ISODate }[] = [];
-  for (let start = from; start <= to;) {
-    const end = endOfWeek(start);
-    ranges.push({ from: start, to: end < to ? end : to });
-    start = addDays(end, 1);
-  }
-  return buildWeeks(entries, ranges, today, cfg, ok, now);
-}
-
-function buildWeeks(
-  entries: readonly TimeEntry[], ranges: { from: ISODate; to: ISODate }[], today: ISODate, cfg: StatsConfig, ok: OkMarks, now: Date,
-): WeekSummary[] {
   const byDay = entriesByDay(entries);
   const weeks: WeekSummary[] = [];
-  for (const w of ranges) {
+  for (const w of weeksOfMonth(key)) {
     // Новіші дні зверху; вихідні показуються завжди (без логів — спокійним рядком, не як нестача)
     const days = eachDay(w.from, w.to)
       .filter((d) => isCounted(d, today, byDay))
@@ -134,9 +116,9 @@ function buildWeeks(
     // Тиждень лише з вихідними без логів — порожня картка не потрібна
     if (!days.some((d) => d.workday || d.hours > 0 || d.absences.length > 0)) continue;
     const total = round2(days.reduce((s, d) => s + d.hours, 0));
-    const norm = round2(days.reduce((s, d) => s + dayNorm(d.date, d.hours, cfg, ok), 0));
+    const max = round2(workdaysBetween(w.from, w.to, cfg.workdays).length * cfg.normHours);
     const scale = Math.max(cfg.normHours, ...days.map((d) => d.hours), 0.01);
-    weeks.push({ from: w.from, to: w.to, total, norm, days, scale });
+    weeks.push({ from: w.from, to: w.to, total, max, days, scale });
   }
   return weeks.reverse();
 }

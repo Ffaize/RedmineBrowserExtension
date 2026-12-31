@@ -1,20 +1,19 @@
 import { useEffect, useMemo, useState, type ReactElement, type ReactNode } from 'react';
 import type { Activity, Issue, TimeEntry, TimeEntryUpdate } from '../../types/redmine';
-import { Calendar, Chat, Check, ChevronRight, Inbox, Plus, Tag, Trash } from '../../components/icons';
+import { Calendar, Chat, Check, ChevronRight, Copy, Inbox, Lock, Palm, Plus, Tag, Trash } from '../../components/icons';
 import { EmptyState } from '../../components/States';
 import { StatusBadge } from '../../components/StatusBadge';
 import { useToast } from '../../components/Toast';
 import { Button, Spinner, cx } from '../../components/ui';
 import { createEntries, deleteEntries, entryValues, getActivities, getIssuesByIds, updateEntries, updateEntry } from '../../lib/data';
-import { normAfterAbsences } from '../../lib/absences';
-import { todayISO } from '../../lib/dates';
+import { isActiveDay, normAfterAbsences, normFor } from '../../lib/absences';
+import { formatDayShort, todayISO } from '../../lib/dates';
 import { formatHours, round2 } from '../../lib/format';
 import { sendMessage } from '../../lib/messages';
 import { statsConfig } from '../../lib/notifications';
 import { errorMessage } from '../../lib/redmine';
-import { openDates } from '../../lib/rules';
-import { dayLabel } from './LogFlow';
-import { Footer, ScreenHeader } from './parts';
+import { canLog, openDates } from '../../lib/rules';
+import { BlockTitle, Footer, ScreenHeader, dayLabel, entriesOn, useOkToggle } from './parts';
 import type { PopupCtx } from './types';
 import { tr } from '../../lib/i18n';
 import { trx } from '../../components/trx';
@@ -22,9 +21,10 @@ import { trx } from '../../components/trx';
 type Mode = 'date' | 'activity' | 'comment';
 
 /**
- * Екран дня: усі записи з галочками. Вибрані можна перенести на інший відкритий день,
+ * Екран дня: усі записи й що ще можна з ним зробити (AsyncDaily, копія, «Це норм», відсутність).
+ * «Вибрати» вмикає галочки: вибрані можна перенести на інший відкритий день,
  * змінити їм активність чи коментар або видалити — одним кліком, з «Скасувати» в тості.
- * Клік по запису — звичайний екран «Змінити запис», після нього — назад сюди.
+ * Клік по запису — звичайний екран «Змінити запис», після нього — назад сюди. Закритий день — лише перегляд.
  */
 export default function DayEntries({ ctx, date, onBack }: { ctx: PopupCtx; date: string; onBack: () => void }): ReactElement {
   const s = ctx.settings;
@@ -34,10 +34,20 @@ export default function DayEntries({ ctx, date, onBack }: { ctx: PopupCtx; date:
   // Переносити можна лише на інші відкриті дні
   const targets = openDates(now, s.rules, s.workdays).filter((d) => d !== date);
 
-  // Екран відкривається кліком по дню, а тижні показуються лише після завантаження записів місяця
-  const entries = useMemo(() => (ctx.monthEntries as TimeEntry[]).filter((e) => e.spent_on === date), [ctx.monthEntries, date]);
+  const toggleOk = useOkToggle(ctx);
+  const { recent, monthEntries } = ctx;
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- з ctx потрібні лише записи
+  const entries = useMemo(() => entriesOn(ctx, date), [recent, monthEntries, date]);
+  const closed = !canLog(date, now, s.rules, s.workdays);
+  const cfg = statsConfig(s, ctx.absences);
   const total = round2(entries.reduce((a, e) => a + e.hours, 0));
 
+  const isOk = Boolean(ctx.okMarks[date]);
+  // Майбутній день ще не «нестача»
+  const missing = date <= today && isActiveDay(date, cfg) ? round2(Math.max(0, normFor(date, cfg) - total)) : 0;
+
+  /** Режим вибору: галочки й масові дії */
+  const [selecting, setSelecting] = useState(false);
   const [checked, setChecked] = useState<Set<number>>(new Set());
   const [mode, setMode] = useState<Mode | null>(null);
   const [comment, setComment] = useState('');
@@ -67,6 +77,12 @@ export default function DayEntries({ ctx, date, onBack }: { ctx: PopupCtx; date:
   };
   const toggleAll = (): void => setChecked(all ? new Set() : new Set(entries.map((e) => e.id)));
 
+  const stopSelecting = (): void => {
+    setSelecting(false);
+    setChecked(new Set());
+    setMode(null);
+  };
+
   const openMode = (m: Mode): void => {
     setError(null);
     if (m === mode) {
@@ -88,8 +104,7 @@ export default function DayEntries({ ctx, date, onBack }: { ctx: PopupCtx; date:
     setError(null);
     try {
       await action();
-      setChecked(new Set());
-      setMode(null);
+      stopSelecting();
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -141,18 +156,23 @@ export default function DayEntries({ ctx, date, onBack }: { ctx: PopupCtx; date:
   return (
     <>
       <ScreenHeader
-        title={dayLabel(date, today)}
-        sub={trx('{0} / {1} год · записів: {2}', formatHours(total), formatHours(normAfterAbsences(date, statsConfig(s, ctx.absences))), entries.length)}
+        title={dayLabel(date, today) === formatDayShort(date) ? formatDayShort(date) : `${dayLabel(date, today)}, ${formatDayShort(date)}`}
+        sub={trx('{0} / {1} год · записів: {2}', formatHours(total), formatHours(normAfterAbsences(date, cfg)), entries.length)}
         onBack={onBack}
+        right={entries.length > 0 && !closed && (
+          <button type="button" aria-pressed={selecting} onClick={() => (selecting ? stopSelecting() : setSelecting(true))} className="press h-8 shrink-0 rounded-[11px] px-2 text-[13px] font-semibold text-accent hover:bg-accent-bg cursor-pointer">
+            {selecting ? tr('Готово') : tr('Вибрати')}
+          </button>
+        )}
       />
       <div className="scroll-thin flex grow flex-col gap-3 overflow-x-hidden overflow-y-auto px-4 pb-4">
         {entries.length === 0 ? (
           <div className="rounded-2xl bg-card">
-            <EmptyState icon={<Inbox size={20} />} title={tr('За цей день записів немає')} text={tr('Залогуй час кнопкою внизу.')} />
+            <EmptyState icon={<Inbox size={20} />} title={tr('За цей день записів немає')} text={closed ? tr('День закрито для логування') : tr('Залогуй час кнопкою внизу.')} />
           </div>
         ) : (
-          <div className="anim-rise overflow-hidden rounded-2xl bg-card">
-            <div className="flex items-center gap-3 px-3 py-2 text-[12px] text-muted">
+          <div className="anim-rise shrink-0 overflow-hidden rounded-2xl bg-card">
+            {selecting && <div className="flex items-center gap-3 px-3.5 py-2 text-[12px] text-muted">
               <Box on={all} label={tr('Вибрати всі')} onClick={toggleAll} />
               <span className="grow">
                 {selected.length > 0 ? tr('Вибрано {0} з {1} · {2} год', selected.length, entries.length, formatHours(selHours)) : tr('Вибрати всі')}
@@ -160,19 +180,20 @@ export default function DayEntries({ ctx, date, onBack }: { ctx: PopupCtx; date:
               {selected.length > 0 && (
                 <button type="button" onClick={() => setChecked(new Set())} className="font-semibold text-accent hover:underline cursor-pointer">{tr('Зняти вибір')}</button>
               )}
-            </div>
+            </div>}
             {entries.map((e) => {
               const issue = e.issue ? issues.get(e.issue.id) : undefined;
               const on = checked.has(e.id);
               return (
-                <div key={e.id} className={cx('group flex items-center gap-3 border-t border-line pl-3 transition-colors duration-200', on ? 'bg-accent-bg/40' : 'hover:bg-hover')}>
-                  <Box on={on} label={tr('Вибрати запис')} onClick={() => toggle(e.id)} />
+                <div key={e.id} className={cx('group flex items-center gap-3 border-t border-line pl-3.5 transition-colors duration-200 first:border-t-0', on ? 'bg-accent-bg/40' : 'hover:bg-hover')}>
+                  {selecting && <Box on={on} label={tr('Вибрати запис')} onClick={() => toggle(e.id)} />}
                   <button
-                    type="button" onClick={() => ctx.go.edit(e, true)} title={tr('Змінити запис')}
-                    className="flex min-w-0 grow items-center gap-2 py-2.5 pr-2 text-left cursor-pointer"
+                    // У режимі вибору клік по рядку теж ставить галочку; закритий день не змінити
+                    type="button" disabled={closed} onClick={() => (selecting ? toggle(e.id) : ctx.go.edit(e, true))} title={closed ? undefined : selecting ? tr('Вибрати запис') : tr('Змінити запис')}
+                    className="flex min-w-0 grow items-center gap-2 py-2.5 pr-3 text-left cursor-pointer disabled:cursor-default"
                   >
                     <div className="min-w-0 grow">
-                      <div className="truncate text-[13px] font-medium">
+                      <div className="truncate text-[14px] font-semibold">
                         {e.issue ? (issue?.subject ?? `#${e.issue.id}`) : tr('Без задачі')}
                       </div>
                       <div className="mt-0.5 flex items-center gap-1.5 text-[12px] text-muted">
@@ -182,13 +203,36 @@ export default function DayEntries({ ctx, date, onBack }: { ctx: PopupCtx; date:
                         </span>
                       </div>
                     </div>
-                    <span className="shrink-0 text-[13px] font-semibold tabular-nums">{formatHours(e.hours)}</span>
-                    <ChevronRight size={14} className="shrink-0 text-muted opacity-0 transition-opacity duration-200 group-hover:opacity-100" />
+                    <span className="shrink-0 text-[15px] font-bold tabular-nums">{formatHours(e.hours)}</span>
+                    {!closed && !selecting && <ChevronRight size={15} className="shrink-0 text-muted" />}
                   </button>
                 </div>
               );
             })}
           </div>
+        )}
+        {!selecting && (
+          <section className="shrink-0">
+            <BlockTitle>{tr('Що ще з цим днем')}</BlockTitle>
+            <div className="overflow-hidden rounded-2xl bg-card">
+              {entries.length > 0 && (
+                <>
+                  <DayAction icon={<Chat size={16} />} title="AsyncDaily" sub={tr('Зібрати звіт для чату з цих записів')} onClick={() => ctx.go.daily(date, true)} />
+                  <DayAction icon={<Copy size={16} />} title={tr('Скопіювати в інший день')} sub={tr('Ті самі задачі, години можна змінити')} onClick={() => ctx.go.copy(date)} />
+                </>
+              )}
+              {(isOk || missing > 0) && (
+                <DayAction
+                  icon={<Check size={16} className={cx(isOk && 'text-good')} />} title={isOk ? tr('Зняти позначку «Це норм»') : tr('Годин досить — «Це норм»')}
+                  sub={isOk ? tr('Знову нагадувати про нестачу') : tr('Не нагадувати про нестачу {0} год', formatHours(missing))} onClick={() => void toggleOk(date)}
+                />
+              )}
+              <DayAction
+                icon={<Palm size={16} />} title={date < today ? tr('Мене не було') : tr('Мене не буде')} sub={tr('Відпустка, лікарняний або кілька годин')}
+                onClick={() => ctx.go.calendar(date)}
+              />
+            </div>
+          </section>
         )}
       </div>
 
@@ -252,14 +296,28 @@ export default function DayEntries({ ctx, date, onBack }: { ctx: PopupCtx; date:
               <Trash size={14} />
             </Act>
           </>
+        ) : selecting ? (
+          <span className="flex h-9 grow items-center text-[12px] text-muted">{tr('Познач записи, щоб змінити кілька одразу')}</span>
+        ) : closed ? (
+          <span className="flex h-9 grow items-center justify-center gap-1.5 text-[12px] text-muted"><Lock size={13} />{tr('День закрито для логування')}</span>
         ) : (
-          <>
-            <span className="grow text-[12px] text-muted">{entries.length > 0 ? tr('Познач записи, щоб змінити кілька одразу') : ''}</span>
-            <Button variant="primary" onClick={() => ctx.go.pick(date, true)}><Plus size={15} />{tr('Залогувати')}</Button>
-          </>
+          <Button size="lg" variant="primary" className="grow" onClick={() => ctx.go.pick(date, true)}><Plus size={18} />{tr('Залогувати на цей день')}</Button>
         )}
       </Footer>
     </>
+  );
+}
+
+/** Рядок «Що ще з цим днем». */
+function DayAction({ icon, title, sub, onClick }: { icon: ReactNode; title: string; sub: string; onClick: () => void }): ReactElement {
+  return (
+    <button type="button" onClick={onClick} className="flex w-full items-center gap-2.5 border-t border-line px-3.5 py-2 text-left first:border-t-0 hover:bg-hover cursor-pointer">
+      <span className="min-w-0 grow">
+        <span className="block truncate text-[14px] font-semibold">{title}</span>
+        <span className="block truncate text-[12px] text-muted">{sub}</span>
+      </span>
+      <span className="shrink-0 text-muted">{icon}</span>
+    </button>
   );
 }
 
@@ -268,7 +326,7 @@ function Box({ on, label, onClick }: { on: boolean; label: string; onClick: () =
   return (
     <button
       type="button" role="checkbox" aria-checked={on} aria-label={label} onClick={onClick}
-      className={cx('press flex h-5 w-5 shrink-0 items-center justify-center rounded-md transition-colors duration-200 cursor-pointer', on ? 'bg-accent text-white' : 'bg-chip hover:bg-line')}
+      className={cx('press flex h-5 w-5 shrink-0 items-center justify-center rounded-md transition-colors duration-200 cursor-pointer', on ? 'bg-accent text-on-accent' : 'bg-chip hover:bg-line')}
     >
       {on && <Check size={13} />}
     </button>

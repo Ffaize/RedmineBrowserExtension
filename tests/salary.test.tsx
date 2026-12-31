@@ -3,8 +3,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import Overview from '../entrypoints/popup/Overview';
-import SettingsPage from '../entrypoints/options/SettingsPage';
+import CalendarScreen from '../entrypoints/popup/CalendarScreen';
+import { SalaryCard } from '../entrypoints/popup/SalaryCard';
 import type { Absence } from '../lib/absences';
 import { getUsdRate } from '../lib/data';
 import { setLang } from '../lib/i18n';
@@ -108,13 +108,23 @@ describe('курс НБУ', () => {
   });
 });
 
-describe('картка в огляді', () => {
-  const show = (over: Parameters<typeof makeCtx>[0]) => render(<Overview ctx={makeCtx({ settings: PAY, salaryShown: true, ...over })} />);
+describe('картка на вкладці «Місяць»', () => {
+  const show = (over: Parameters<typeof makeCtx>[0]) => {
+    const ctx = makeCtx({ settings: PAY, salaryShown: true, ...over });
+    return render(<SalaryCard ctx={ctx} month={ctx.month} entries={ctx.monthEntries ?? []} />);
+  };
 
-  it('ставки немає — картки немає', async () => {
-    await withServer(CONFIGURED, {});
-    render(<Overview ctx={makeCtx()} />);
+  it('ставки немає — картки немає; є ставка — картка за показаний місяць', async () => {
+    freezeNow(new Date(2026, 11, 3, 12));
+    await withServer(PAY, { ...redmineServer({ entries: [entry('2026-11-02', 8)] }).routes, [NBU]: () => json([{ rate: 50 }]) });
+    const { unmount } = renderWithToast(<CalendarScreen ctx={makeCtx()} />);
+    expect(await screen.findByText('Повна статистика')).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText('…')).toBeNull());
     expect(screen.queryByText('Зарплата')).toBeNull();
+    unmount();
+    renderWithToast(<CalendarScreen ctx={makeCtx({ settings: PAY, salaryShown: true })} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Попередній місяць' }));
+    expect(await screen.findByText('На руки за місяць · 8 год')).toBeTruthy();
   });
 
   it('суми сховані й курс не запитується, поки не натиснуто «око»', async () => {
@@ -188,19 +198,6 @@ describe('картка в огляді', () => {
 });
 
 describe('налаштування', () => {
-  it('ставка, оклад і податки зберігаються', async () => {
-    await withServer(CONFIGURED, {});
-    renderWithToast(<SettingsPage settings={CONFIGURED} openMeetings={vi.fn()} openTasks={vi.fn()} openWizard={vi.fn()} />);
-    await userEvent.click(screen.getByRole('button', { name: /^Зарплата/ }));
-    for (const [label, value] of [['Ставка', '10'], ['Оклад', '22000'], ['Податки', '20']] as const) {
-      await userEvent.clear(screen.getByLabelText(label));
-      await userEvent.type(screen.getByLabelText(label), value);
-    }
-    expect(screen.getByText('картка в popup увімкнена')).toBeTruthy();
-    await userEvent.click(screen.getByRole('button', { name: 'Зберегти' }));
-    await waitFor(async () => expect((await loadSettings()).salary).toEqual(PAY.salary));
-  });
-
   it('в експорт не потрапляє навіть із ключами, імпорт свого не затирає', async () => {
     await saveSettings(PAY);
     expect((await exportAll(true)).settings.salary).toEqual(DEFAULT_SETTINGS.salary);

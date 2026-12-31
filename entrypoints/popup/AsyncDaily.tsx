@@ -33,7 +33,7 @@ interface RowData {
  * «Задачі» (із записів дня + додані) зі статусом і блокерами, «План на сьогодні» (мої In Progress + додані) з описом.
  * Задачу можна знайти в Redmine і додати в будь-який блок або скопіювати з одного блоку в інший.
  */
-export default function AsyncDaily({ ctx, date }: { ctx: PopupCtx; date: string }): ReactElement {
+export default function AsyncDaily({ ctx, date, onBack }: { ctx: PopupCtx; date: string; onBack: () => void }): ReactElement {
   const s = ctx.settings;
   const toast = useToast();
   const [items, setItems] = useState<DailyItem[] | null>(null);
@@ -123,7 +123,7 @@ export default function AsyncDaily({ ctx, date }: { ctx: PopupCtx; date: string 
 
   return (
     <>
-      <ScreenHeader title="AsyncDaily" sub={tr('за {0}', formatDayShort(date))} onBack={ctx.go.overview} />
+      <ScreenHeader title="AsyncDaily" sub={tr('за {0}', formatDayShort(date))} onBack={onBack} />
       <div className="scroll-thin flex grow flex-col gap-3 overflow-y-auto px-4 pb-4">
         {error !== null ? (
           <div role="alert" className="rounded-xl bg-bad-bg px-3.5 py-2.5 text-[13px] text-bad">{errorMessage(error)}</div>
@@ -219,7 +219,7 @@ function Row({ row, onToggle, onCopy, copyLabel, copyText, onRemove, children }:
           type="button" role="checkbox" aria-checked={checked} aria-label={`#${issue.id}`} onClick={onToggle}
           className="flex min-w-0 grow cursor-pointer items-start gap-3 py-2.5 pl-3.5 text-left"
         >
-          <span className={cx('mt-0.5 flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-md transition-colors', checked ? 'bg-accent text-white' : 'ring-1 ring-line')}>
+          <span className={cx('mt-0.5 flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-md transition-colors', checked ? 'bg-accent text-on-accent' : 'ring-1 ring-line')}>
             {checked && <Check size={12} />}
           </span>
           <span className="min-w-0 grow">
@@ -229,7 +229,7 @@ function Row({ row, onToggle, onCopy, copyLabel, copyText, onRemove, children }:
         </button>
         <button
           type="button" aria-label={copyLabel} title={copyLabel} onClick={onCopy}
-          className="press mt-2 shrink-0 cursor-pointer rounded-lg px-1.5 py-0.5 text-[11px] font-semibold text-accent hover:bg-chip"
+          className="press mt-2 shrink-0 cursor-pointer rounded-lg px-1.5 py-0.5 text-[12px] font-semibold text-accent hover:bg-chip"
         >
           {copyText}
         </button>

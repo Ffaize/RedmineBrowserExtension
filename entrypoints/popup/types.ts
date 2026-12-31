@@ -2,7 +2,7 @@ import type { Issue, TimeEntry } from '../../types/redmine';
 import type { Absence } from '../../lib/absences';
 import type { MonthKey } from '../../lib/dates';
 import type { OkMarks, Settings } from '../../lib/settings';
-import type { SprintContext } from '../../lib/sprints';
+import type { SprintContext, VersionDef } from '../../lib/sprints';
 import type { Meta } from '../../lib/storage';
 
 export interface PopupCtx {
@@ -20,6 +20,8 @@ export interface PopupCtx {
   salaryShown: boolean;
   setSalaryShown: (shown: boolean) => void;
   sprint: SprintContext | null;
+  /** Версії (з Redmine або за правилом) — щоб порахувати спринт іншого дня */
+  versions: VersionDef[];
   meta: Meta;
   refreshing: boolean;
   error: unknown;
@@ -37,11 +39,12 @@ export interface PopupCtx {
     /** Екран дня: усі записи з галочками і масовими діями */
     day: (date: string) => void;
     /** Скопіювати логи дня у форматі AsyncDaily */
-    daily: (date: string) => void;
-    /** Календар; date — одразу вибрати цей день */
+    daily: (date: string, fromDay?: boolean) => void;
+    /** Вкладка «Місяць»; date — одразу вибрати цей день */
     calendar: (date?: string) => void;
-    meetings: () => void;
-    copy: () => void;
+    meetings: (date?: string) => void;
+    /** Скопіювати записи дня (за замовчуванням — останнього дня із записами) */
+    copy: (from?: string) => void;
     tasks: () => void;
   };
 }

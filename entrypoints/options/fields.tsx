@@ -1,22 +1,45 @@
 import { useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
-import { weekdayLabels } from '../../lib/dates';
+import { parseTime, weekdayLabels } from '../../lib/dates';
 import { formatHours, parseHours } from '../../lib/format';
 import { cx } from '../../components/ui';
 import { tr, type LangSetting } from '../../lib/i18n';
 
-export function Row({ label, hint, children }: { label: ReactNode; hint?: ReactNode; children: ReactNode }): ReactElement {
+/** Картка з кількома рядками налаштувань і заголовком над нею. */
+export function Group({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }): ReactElement {
   return (
-    <div className="flex items-center gap-3 rounded-xl bg-bg/60 px-3 py-2">
-      <div className="min-w-0 grow">
-        <div className="text-[13px]">{label}</div>
-        {hint && <div className="text-[12px] text-muted">{hint}</div>}
+    <section aria-label={title} className="flex flex-col gap-2">
+      <div className="flex min-h-8 flex-wrap items-center gap-2 px-1">
+        <h2 className="grow text-[14px] font-semibold text-muted">{title}</h2>
+        {action}
       </div>
-      {children}
+      <div className="overflow-hidden rounded-2xl bg-card">{children}</div>
+    </section>
+  );
+}
+
+/** Рядок: назва й пояснення ліворуч, поле праворуч. */
+export function Row({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }): ReactElement {
+  return (
+    <div data-setting={label} className="flex flex-wrap items-center gap-x-4.5 gap-y-2.5 border-t border-line px-5 py-3.5 first:border-t-0">
+      <div className="min-w-0 flex-[1_1_230px]">
+        <div className="font-semibold">{label}</div>
+        {hint && <div className="text-[13px] text-muted">{hint}</div>}
+      </div>
+      <div className="flex flex-wrap items-center gap-2">{children}</div>
     </div>
   );
 }
 
-const inputCls = 'h-[30px] rounded-lg border-0 bg-input px-2 text-[13px] outline-none';
+/** Наслідок налаштувань людською мовою — щоб не рахувати в голові. */
+export function Result({ icon, children }: { icon: ReactNode; children: ReactNode }): ReactElement {
+  return (
+    <div className="flex items-center gap-2.5 bg-accent-bg px-5 py-3 text-[14px]">
+      <span className="shrink-0 text-accent">{icon}</span><span>{children}</span>
+    </div>
+  );
+}
+
+export const inputCls = 'h-[38px] rounded-[11px] border-0 bg-chip px-2.5 text-[15px] font-semibold outline-none';
 
 /** Числове поле, яке приймає `1,5`; застосовує значення при валідному вводі. */
 export function NumberField({
@@ -34,7 +57,7 @@ export function NumberField({
     setText((t) => (parseHours(t) === value ? t : formatHours(value)));
   }, [value]);
   return (
-    <span className="flex items-center gap-1.5">
+    <span className="inline-flex items-center gap-1.5">
       <input
         aria-label={label}
         inputMode="decimal"
@@ -48,15 +71,15 @@ export function NumberField({
           onChange(v);
         }}
         onBlur={() => setText(formatHours(value))}
-        className={cx(inputCls, 'text-right')}
+        className={cx(inputCls, 'text-center')}
         style={{ width }}
       />
-      {unit && <span className="w-8 text-[12px] text-muted">{unit}</span>}
+      {unit && <span className="text-[14px] text-muted">{unit}</span>}
     </span>
   );
 }
 
-export function TextField({ value, onChange, width = 160, label, placeholder }: {
+export function TextField({ value, onChange, width = 180, label, placeholder }: {
   value: string; onChange: (v: string) => void; width?: number | string; label: string; placeholder?: string;
 }): ReactElement {
   return (
@@ -96,12 +119,28 @@ export function ListField({ value, onChange, normalize, width = 160, label }: {
   );
 }
 
+/** «9», «930», «9:30» → `HH:MM`; не час — null. */
+export function readTime(text: string): string | null {
+  const m = /^(\d{1,2})[:.]?(\d{2})?$/.exec(text.trim());
+  if (!m) return null;
+  const out = `${(m[1] as string /* група обов'язкова */).padStart(2, '0')}:${m[2] ?? '00'}`;
+  return Number.isNaN(parseTime(out)) ? null : out;
+}
+
+/** Час завжди у 24-годинному форматі: рідне поле браузера показує AM/PM за його мовою. */
 export function TimeField({ value, onChange, label, disabled }: { value: string; onChange: (v: string) => void; label: string; disabled?: boolean }): ReactElement {
+  const [text, setText] = useState(value);
+  useEffect(() => { setText((t) => (readTime(t) === value ? t : value)); }, [value]);
   return (
     <input
-      type="time" aria-label={label} value={value} disabled={disabled}
-      onChange={(e) => e.target.value && onChange(e.target.value)}
-      className={cx(inputCls, 'disabled:opacity-40')}
+      aria-label={label} value={text} disabled={disabled} inputMode="numeric" placeholder="09:00"
+      onChange={(e) => {
+        setText(e.target.value);
+        const t = readTime(e.target.value);
+        if (t) onChange(t);
+      }}
+      onBlur={() => setText(value)}
+      className={cx(inputCls, 'w-[74px] text-center disabled:opacity-40')}
     />
   );
 }
@@ -110,7 +149,7 @@ export function SelectField<T extends string>({ value, options, onChange, label 
   value: T; options: { value: T; label: string }[]; onChange: (v: T) => void; label: string;
 }): ReactElement {
   return (
-    <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value as T)} className={cx(inputCls, 'cursor-pointer')}>
+    <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value as T)} className={cx(inputCls, 'max-w-full cursor-pointer')}>
       {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
     </select>
   );
@@ -124,17 +163,16 @@ export function LanguageField({ value, onChange }: { value: LangSetting; onChang
   );
 }
 
-export function WeekdayPicker({ value, onChange, size = 'md' }: { value: boolean[]; onChange: (v: boolean[]) => void; size?: 'md' | 'lg' }): ReactElement {
+export function WeekdayPicker({ value, onChange, wide = false }: { value: boolean[]; onChange: (v: boolean[]) => void; wide?: boolean }): ReactElement {
   return (
-    <div role="group" aria-label={tr('Робочі дні')} className={cx('flex gap-1', size === 'lg' && 'w-full gap-1.5')}>
+    <div role="group" aria-label={tr('Робочі дні')} className={cx('flex flex-wrap gap-1.5', wide && 'w-full')}>
       {weekdayLabels().map((l, i) => (
         <button
           key={l} type="button" aria-pressed={value[i] === true}
           onClick={() => onChange(value.map((v, j) => (j === i ? !v : v)))}
           className={cx(
-            'rounded-lg font-semibold cursor-pointer',
-            size === 'lg' ? 'h-10 flex-1' : 'h-[34px] w-9 text-[13px]',
-            value[i] ? 'bg-accent-bg text-accent' : 'bg-chip text-muted hover:text-fg',
+            'press h-[38px] rounded-[11px] text-[14px] font-semibold cursor-pointer', wide ? 'flex-1' : 'w-10',
+            value[i] ? 'bg-accent text-on-accent' : 'bg-chip text-muted hover:text-fg',
           )}
         >
           {l}

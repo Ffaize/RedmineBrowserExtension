@@ -43,15 +43,16 @@
 /* Вікно (форма, повідомлення) — у стилі popup: значення ті самі, що в assets/app.css (:root / .dark).
    Два id у селекторах — щоб тема Redmine не перебила стилі полів і кнопок. */
 #rts-actions #rts-panel {
-  --rts-card: light-dark(#ffffff, #1f2026);
-  --rts-input: light-dark(#f0f2f6, #24262d);
-  --rts-accent: light-dark(#5873e8, #7d93f2);
-  --rts-text: light-dark(#252833, #e2e4ea);
-  --rts-muted: light-dark(#6b7080, #9a9eab);
-  --rts-line: light-dark(#ebedf2, #2a2c33);
-  --rts-hover: light-dark(#f3f4f8, #262830);
-  --rts-amber: light-dark(#a77612, #e2bd6e);
-  --rts-amber-bg: light-dark(#fdf4e1, #2f2919);
+  --rts-card: light-dark(#ffffff, #1f2128);
+  --rts-input: light-dark(#e9ebf1, #2b2e38);
+  --rts-accent: light-dark(#4358d6, #93a3fa);
+  --rts-on-accent: light-dark(#ffffff, #12152a);
+  --rts-text: light-dark(#1c1f2a, #eceef4);
+  --rts-muted: light-dark(#5b6172, #a3a8b8);
+  --rts-line: light-dark(#e6e8ef, #2c2f39);
+  --rts-hover: light-dark(#f0f2f8, #282b35);
+  --rts-amber: light-dark(#8a5a00, #ecc270);
+  --rts-amber-bg: light-dark(#fcefd3, #362c17);
   color-scheme: light dark;
   position: absolute;
   z-index: 100;
@@ -179,7 +180,7 @@
 
 #rts-actions #rts-panel button[type='submit'] {
   background: var(--rts-accent);
-  color: #fff;
+  color: var(--rts-on-accent);
 }
 
 #rts-actions #rts-panel button[type='submit']:hover {

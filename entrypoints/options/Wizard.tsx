@@ -58,13 +58,13 @@ export default function Wizard({ settings, onDone }: { settings: Settings; onDon
 
   return (
     <div className="flex min-h-screen items-center justify-center p-6">
-      <div className="flex min-h-[560px] w-full max-w-[480px] flex-col gap-5 rounded-2xl bg-card p-10 shadow-sm">
+      <div className="flex min-h-[540px] w-full max-w-[480px] flex-col gap-5 rounded-2xl bg-card p-10 shadow-sm">
         <div className="flex gap-1.5" aria-hidden="true">
           {STEPS.map((_, i) => <span key={i} className={cx('h-1 flex-1 rounded-full', i <= step ? 'bg-accent' : 'bg-track')} />)}
         </div>
         <div>
           <div className="flex items-center justify-between gap-3">
-            <div className="text-[12px] text-muted">{trx('Крок {0} з 3', step + 1)}</div>
+            <div className="text-[13px] text-muted">{trx('Крок {0} з 3', step + 1)}</div>
             <LanguageField value={draft.view.language} onChange={(l) => {
               setLang(resolveLang(l, navigator.language));
               set({ view: { ...draft.view, language: l } });
@@ -80,19 +80,19 @@ export default function Wizard({ settings, onDone }: { settings: Settings; onDon
               <span className="text-[13px] text-muted">{tr('Адреса Redmine')}</span>
               <input
                 value={draft.url} onChange={(e) => set({ url: e.target.value })} placeholder="https://redmine.example.com" autoFocus
-                className="h-[42px] rounded-xl border-0 bg-input px-3 outline-none"
+                className="h-[42px] rounded-xl border-0 bg-chip px-3 outline-none"
               />
             </label>
             <label className="flex flex-col gap-1.5">
               <span className="text-[13px] text-muted">{tr('API-ключ')}</span>
               <input
                 type="password" value={draft.apiKey} onChange={(e) => set({ apiKey: e.target.value })} autoComplete="off"
-                className="h-[42px] rounded-xl border-0 bg-input px-3 outline-none"
+                className="h-[42px] rounded-xl border-0 bg-chip px-3 outline-none"
               />
             </label>
             {/* без submit-кнопки форма з двома полями не сабмітиться по Enter */}
             <button type="submit" tabIndex={-1} aria-hidden="true" className="sr-only" />
-            <div className="text-[12px] text-muted">{tr('Де взяти: Redmine → Мій обліковий запис → Ключ доступу до API (Показати)')}</div>
+            <div className="text-[13px] text-muted">{tr('Де взяти: Redmine → Мій обліковий запис → Ключ доступу до API (Показати)')}</div>
             {connectedAs && !error && (
               <div className="flex items-center gap-2 font-semibold text-good"><Check size={16} />{trx('Підключено як {0}', connectedAs)}</div>
             )}
@@ -107,7 +107,7 @@ export default function Wizard({ settings, onDone }: { settings: Settings; onDon
             </div>
             <div className="flex flex-col gap-2">
               <span>{tr('Робочі дні')}</span>
-              <WeekdayPicker value={draft.workdays} onChange={(v) => set({ workdays: v })} size="lg" />
+              <WeekdayPicker value={draft.workdays} onChange={(v) => set({ workdays: v })} wide />
             </div>
           </div>
         )}
@@ -116,21 +116,21 @@ export default function Wizard({ settings, onDone }: { settings: Settings; onDon
           <div className="flex flex-col gap-2.5">
             {([
               ['morning', tr('Вранці, якщо вчора не добрав'), tr('лише робочі дні')],
-              ['evening', tr('Ввечері, якщо сьогодні менше норми'), tr('лише робочі дні')],
+              ['evening', tr('Увечері, якщо сьогодні менше норми'), tr('лише робочі дні')],
             ] as const).map(([key, title, sub]) => {
               const r = draft.reminders[key];
               return (
-                <div key={key} className="flex items-center gap-3 rounded-xl bg-bg/60 p-3.5">
+                <div key={key} className="flex items-center gap-3 rounded-xl bg-bg p-3.5">
                   <div className="grow">
                     <div>{title}</div>
-                    <div className="mt-0.5 text-[12px] text-muted">{sub}</div>
+                    <div className="mt-0.5 text-[13px] text-muted">{sub}</div>
                   </div>
                   <TimeField label={tr('Час')} value={r.time} disabled={!r.enabled} onChange={(time) => set({ reminders: { ...draft.reminders, [key]: { ...r, time } } })} />
                   <Switch label={title} checked={r.enabled} onChange={(enabled) => set({ reminders: { ...draft.reminders, [key]: { ...r, enabled } } })} />
                 </div>
               );
             })}
-            <div className="text-[12px] leading-relaxed text-muted">{tr('Правила логування, шаблони мітингів і решту можна змінити пізніше в «Розширених».')}</div>
+            <div className="text-[13px] leading-relaxed text-muted">{tr('Правила логування, шаблони мітингів і решту можна змінити будь-коли в налаштуваннях.')}</div>
           </div>
         )}
 

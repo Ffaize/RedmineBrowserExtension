@@ -6,6 +6,7 @@ import App from '../entrypoints/popup/App';
 import CopyDay from '../entrypoints/popup/CopyDay';
 import Meetings from '../entrypoints/popup/Meetings';
 import Overview from '../entrypoints/popup/Overview';
+import type { Absence } from '../lib/absences';
 import type { MonthKey } from '../lib/dates';
 import { DEFAULT_QUICK_TASKS, type QuickTask } from '../lib/quickTasks';
 import type { Settings } from '../lib/settings';
@@ -30,6 +31,13 @@ const WED = new Date(2026, 11, 2, 11, 0);
 const sprintNow = (versions = DEFAULT_VERSIONS) => sprintContext('2026-12-02', DEFAULT_SCHEDULE, versions, WORKDAYS);
 
 describe('Overview', () => {
+  it('записи місяця вже є, а нещодавні ще вантажаться — тиждень видно', async () => {
+    await server(WED);
+    renderWithToast(<Overview ctx={makeCtx({ recent: null, monthEntries: [entry('2026-12-01', 2, { issue: 100 })] })} />);
+    expect(screen.getByText('Цей тиждень')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^30\.11/ })).toBeNull();
+  });
+
   it('спринт без версії — чип «S103» без релізу в підказці', async () => {
     await server(WED);
     renderWithToast(<Overview ctx={makeCtx({ sprint: sprintNow([]) })} />);
@@ -38,20 +46,53 @@ describe('Overview', () => {
     expect(chip.getAttribute('title')).toBe('Спринт 103 · день 7 з 10');
   });
 
-  it('вихідний — норма сьогодні 0 і без смужки прогресу', async () => {
+  it('вихідний — так і написано, норма 0', async () => {
     await server(new Date(2026, 11, 5, 11, 0));
-    const { container } = renderWithToast(<Overview ctx={makeCtx()} />);
-    expect(screen.getByText('/ 0 год сьогодні')).toBeTruthy();
-    expect(container.querySelector('.bg-track[aria-hidden]')).toBeNull();
+    renderWithToast(<Overview ctx={makeCtx()} />);
+    expect(screen.getByText('Вихідний')).toBeTruthy();
+    expect(screen.getByRole('img', { name: 'Сьогодні залоговано 0 з 0 год' })).toBeTruthy();
   });
 
-  it('норма 0 — смужка без ділення на нуль', async () => {
+  it('норма 0 — кільце й смужки без ділення на нуль', async () => {
     const s = { ...CONFIGURED, normHours: 0 };
     await server(WED, {}, s);
     const { container } = renderWithToast(<Overview ctx={makeCtx({ settings: s })} />);
-    const bar = container.querySelector('.bg-track[aria-hidden] > div') as HTMLElement;
-    expect(bar.style.width).toBe('0%');
-    expect(screen.getByText('Норму на сьогодні виконано ✓')).toBeTruthy();
+    expect(screen.getByRole('img', { name: 'Сьогодні залоговано 0 з 0 год' })).toBeTruthy();
+    expect([...container.querySelectorAll<HTMLElement>('.bg-track[aria-hidden] > div')].map((e) => e.style.width)).toEqual(['0%', '0%']);
+    expect(container.innerHTML).not.toContain('NaN');
+  });
+
+  it('відпустка сьогодні — назва замість «Ще N год», клік веде в календар; частина дня — норма менша', async () => {
+    const { user } = await server(WED);
+    const vacation: Absence = { id: 'a', kind: 'vacation', part: 'day', from: '2026-12-02', to: '2026-12-02', start: '', end: '', note: '' };
+    const ctx = makeCtx({ absences: [vacation] });
+    const { unmount } = renderWithToast(<Overview ctx={ctx} />);
+    expect(screen.getAllByText('Відпустка').length).toBeGreaterThan(0);
+    await user.click(screen.getByRole('button', { name: 'Відпустка · цілий день' }));
+    expect(ctx.go.calendar).toHaveBeenCalledWith('2026-12-02');
+    unmount();
+    renderWithToast(<Overview ctx={makeCtx({ absences: [{ ...vacation, part: 'morning' }] })} />);
+    expect(screen.getByText('Ще 4 год')).toBeTruthy();
+  });
+
+  it('стрік — скільки днів поспіль з нормою', async () => {
+    await server(WED);
+    renderWithToast(<Overview ctx={makeCtx({ recent: [entry('2026-11-30', 8), entry('2026-12-01', 8)] })} />);
+    expect(screen.getByTitle('Стрік: 2 робочих днів з нормою').textContent).toBe('2 дні');
+  });
+
+  it('поки в контексті інший місяць або записи вантажаться — скелет замість тижнів', async () => {
+    await server(WED);
+    const { container } = renderWithToast(<Overview ctx={makeCtx({ month: '2026-11' as MonthKey })} />);
+    expect(screen.queryByText('Цей тиждень')).toBeNull();
+    expect(container.querySelector('.animate-pulse, .skeleton')).toBeTruthy();
+  });
+
+  it('перші дні місяця — видно й останній тиждень попереднього, згорнутий', async () => {
+    const { user } = await server(WED);
+    renderWithToast(<Overview ctx={makeCtx({ recent: [entry('2026-11-30', 5, { issue: 100 })] })} />);
+    await user.click(screen.getByRole('button', { name: /^30\.11 – 30\.11/ }));
+    expect(screen.getByText('пн 30.11')).toBeTruthy();
   });
 
   it('алерти — у дзвіночку: значок з кількістю, на екрані огляду їх немає', async () => {
@@ -86,6 +127,17 @@ describe('Overview', () => {
     expect(container.querySelector('.anim-ring')).not.toBeNull();
   });
 
+  it('критичне — банером угорі: «Дозалогувати» на перший день, «Це норм» позначає всі', async () => {
+    const { user } = await server(new Date(2026, 11, 1, 9, 0));
+    const ctx = makeCtx({ recent: [entry('2026-11-27', 8), entry('2026-11-30', 2)] });
+    renderWithToast(<Overview ctx={ctx} />);
+    const banner = within(screen.getByRole('alert'));
+    await user.click(banner.getByRole('button', { name: 'Дозалогувати' }));
+    expect(ctx.go.pick).toHaveBeenCalledWith(expect.stringMatching(/^2026-11-/));
+    await user.click(banner.getByRole('button', { name: 'Це норм' }));
+    await waitFor(async () => expect(await loadOkMarks()).toHaveProperty('2026-11-30'));
+  });
+
   it('клік по алерту розгортає дії, повторний — згортає; позначки не ставляться', async () => {
     const { user } = await server(WED);
     renderWithToast(<Overview ctx={makeCtx({ recent: [entry('2026-12-01', 6)] })} />);
@@ -109,21 +161,6 @@ describe('Overview', () => {
     await user.click(screen.getByRole('button', { name: 'Дозалогувати' }));
     expect(ctx.go.pick).toHaveBeenCalledWith('2026-12-01');
     expect(screen.queryByRole('dialog')).toBeNull();
-  });
-
-  it('минулий місяць: «Наступний» активний; порожній місяць — підпис', async () => {
-    const { user } = await server(WED);
-    const ctx = makeCtx({ month: '2026-11' as MonthKey, monthEntries: [] });
-    renderWithToast(<Overview ctx={ctx} />);
-    expect(screen.getByText('За цей місяць записів немає')).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Наступний місяць' }));
-    expect(ctx.setMonth).toHaveBeenCalledWith('2026-12');
-  });
-
-  it('субота 1-го — «Цей місяць ще не почався»', async () => {
-    await server(new Date(2026, 7, 1, 11, 0));
-    renderWithToast(<Overview ctx={makeCtx({ month: '2026-08' as MonthKey, monthEntries: [] })} />);
-    expect(screen.getByText('Цей місяць ще не почався')).toBeTruthy();
   });
 
   it('клік по дню з записами — екран дня; підказка рядка про це', async () => {
@@ -179,6 +216,13 @@ describe('CopyDay', () => {
     expect(screen.getByText('Немає записів за останні дні')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Скопіювати/ })).toBeNull();
     expect(screen.queryByText(/^з /)).toBeNull();
+  });
+
+  it('копіюємо з сьогодні, а інших відкритих днів немає — нікуди', async () => {
+    const s = { ...CONFIGURED, rules: { ...CONFIGURED.rules, backDays: 0 } };
+    await server(WED, {}, s);
+    renderWithToast(<CopyDay ctx={makeCtx({ settings: s, recent: [entry('2026-12-02', 2, { issue: 100 })] })} from="2026-12-02" />);
+    expect((screen.getByRole('button', { name: 'Скопіювати 1' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('рядки: назва задачі / #id, якщо назви немає / проєкт для запису без задачі', async () => {
@@ -265,10 +309,18 @@ describe('Meetings', () => {
   const issues = [issue(58451, 'Daily Meetings S103'), issue(58447, 'Internal Planning S103'), issue(58470, 'Introduction to Sprint 104')];
   const withTasks = (tasks: QuickTask[]): Settings => ({ ...CONFIGURED, quickTasks: tasks });
 
-  it('без спринту — «Немає шаблонів», «Налаштувати» відкриває шаблони', async () => {
+  it('відкрито лише сьогодні — перемикача дня немає', async () => {
+    const s = { ...withTasks([daily]), rules: { ...CONFIGURED.rules, backDays: 0 } };
+    await server(WED, {}, s, issues);
+    renderWithToast(<Meetings ctx={makeCtx({ settings: s })} />);
+    expect(await screen.findByText('Дейлі')).toBeTruthy();
+    expect(screen.queryByRole('radio')).toBeNull();
+  });
+
+  it('шаблонів немає — «Налаштувати» відкриває шаблони', async () => {
     const { user } = await server(WED);
-    renderWithToast(<Meetings ctx={makeCtx({ recent: null })} />);
-    expect(screen.queryByText(/^Спринт/)).toBeNull();
+    renderWithToast(<Meetings ctx={makeCtx({ settings: withTasks([]), recent: null })} />);
+    expect(screen.getByText('Немає шаблонів для цього дня')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Налаштувати' }));
     expect(fakeBrowser.tabs.create).toHaveBeenCalledWith({ url: expect.stringContaining('/options.html#meetings') });
   });
@@ -286,20 +338,22 @@ describe('Meetings', () => {
     expect(fakeBrowser.tabs.create).toHaveBeenCalledWith({ url: expect.stringContaining('#meetings') });
   });
 
-  it('розгорнути / «Сховати»; ручні години і коментар', async () => {
+  it('розгорнути / «Згорнути»; ручні години і коментар', async () => {
     const s = withTasks([planning, intro]);
     const { user, f } = await server(WED, {}, s, issues);
     renderWithToast(<Meetings ctx={makeCtx({ settings: s, sprint: sprintNow() })} />);
-    const buttons = await screen.findAllByRole('button', { name: 'Залогувати…' });
-    await waitFor(() => expect((buttons[0] as HTMLButtonElement).disabled).toBe(false));
-    await user.click(buttons[0] as HTMLElement);
-    await user.click(screen.getByRole('button', { name: 'Сховати' }));
+    const ask = await screen.findByRole('button', { name: 'Скільки годин?' });
+    await waitFor(() => expect((ask as HTMLButtonElement).disabled).toBe(false));
+    await user.click(ask);
+    await user.type(screen.getByLabelText('Години'), '0{Enter}'); // 0 год — не логується
+    expect(posts(f.calls)).toHaveLength(0);
+    await user.click(screen.getByRole('button', { name: 'Згорнути' }));
     expect(screen.queryByLabelText('Години')).toBeNull();
-    await user.click(screen.getAllByRole('button', { name: 'Залогувати…' })[0] as HTMLElement);
+    await user.click(screen.getByRole('button', { name: 'Скільки годин?' }));
     await user.type(screen.getByLabelText('Години'), '1,25');
     await user.click(screen.getByRole('button', { name: 'Залогувати 1.25 год' }));
     await waitFor(() => expect(posts(f.calls)).toHaveLength(1));
-    await user.click(screen.getAllByRole('button', { name: 'Залогувати…' })[1] as HTMLElement); // «Інтро»
+    await user.click(screen.getByRole('button', { name: 'Коментар?' })); // «Інтро»
     const comment = screen.getByLabelText('Коментар');
     await user.type(comment, 'Інтро');
     await user.click(screen.getByRole('button', { name: 'Залогувати 0.5 год' }));
@@ -312,7 +366,7 @@ describe('Meetings', () => {
     const s = withTasks([t]);
     const { user, f } = await server(WED, { 'GET /enumerations/time_entry_activities.json': () => new Response('', { status: 500 }) }, s, issues);
     renderWithToast(<Meetings ctx={makeCtx({ settings: s, sprint: sprintNow() })} />);
-    const btn = await screen.findByRole('button', { name: 'Залогувати' });
+    const btn = await screen.findByRole('button', { name: 'Дейлі: залогувати 0.5 год' });
     await waitFor(() => expect((btn as HTMLButtonElement).disabled).toBe(false));
     await user.click(btn);
     await waitFor(() => expect(posts(f.calls)[0]?.activity_id).toBe(10));
@@ -323,7 +377,7 @@ describe('Meetings', () => {
     const s = withTasks([daily]);
     const { user, f } = await server(WED, { 'GET /enumerations/time_entry_activities.json': () => json({ time_entry_activities: [] }) }, s, issues);
     renderWithToast(<Meetings ctx={makeCtx({ settings: s, sprint: sprintNow() })} />);
-    const btn = await screen.findByRole('button', { name: 'Залогувати' });
+    const btn = await screen.findByRole('button', { name: 'Дейлі: залогувати 0.5 год' });
     await waitFor(() => expect((btn as HTMLButtonElement).disabled).toBe(false));
     await user.click(btn);
     await waitFor(() => expect(posts(f.calls)).toHaveLength(1));
@@ -335,11 +389,23 @@ describe('Meetings', () => {
     const s = withTasks([daily]);
     const { user } = await server(WED, { 'POST /time_entries.json': () => json({ errors: ['Задача закрита'] }, 422) }, s, issues);
     renderWithToast(<Meetings ctx={makeCtx({ settings: s, sprint: sprintNow() })} />);
-    const btn = await screen.findByRole('button', { name: 'Залогувати' });
+    const btn = await screen.findByRole('button', { name: 'Дейлі: залогувати 0.5 год' });
     await waitFor(() => expect((btn as HTMLButtonElement).disabled).toBe(false));
     await user.click(btn);
     expect(await screen.findByText(/Задача закрита/)).toBeTruthy();
-    await waitFor(() => expect((screen.getByRole('button', { name: 'Залогувати' }) as HTMLButtonElement).disabled).toBe(false));
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Дейлі: залогувати 0.5 год' }) as HTMLButtonElement).disabled).toBe(false));
+  });
+
+  it('уже залоговане — внизу з годинами, але можна залогувати ще', async () => {
+    const s = withTasks([daily, planning]);
+    const { user, f } = await server(WED, {}, s, issues);
+    renderWithToast(<Meetings ctx={makeCtx({ settings: s, recent: [entry('2026-12-02', 0.5, { issue: 58451 }), entry('2026-12-02', 1, { issue: 58447 })] })} />);
+    const done = within(await screen.findByRole('region', { name: 'Уже залоговано' }));
+    await waitFor(() => expect(done.getAllByTitle('Уже залоговано').map((e) => e.textContent)).toEqual(['0.5', '1']));
+    await user.click(done.getByRole('button', { name: 'Дейлі: залогувати 0.5 год' }));
+    await waitFor(() => expect(posts(f.calls)).toHaveLength(1));
+    await user.click(done.getByRole('button', { name: 'Планування: залогувати ще' }));
+    expect(screen.getByLabelText('Години')).toBeTruthy();
   });
 
   it('після логування «Скасувати» видаляє запис і перезавантажує', async () => {
@@ -347,7 +413,7 @@ describe('Meetings', () => {
     const { user, srv } = await server(WED, {}, s, issues);
     const ctx = makeCtx({ settings: s, sprint: sprintNow() });
     renderWithToast(<Meetings ctx={ctx} />);
-    const btn = await screen.findByRole('button', { name: 'Залогувати' });
+    const btn = await screen.findByRole('button', { name: 'Дейлі: залогувати 0.5 год' });
     await waitFor(() => expect((btn as HTMLButtonElement).disabled).toBe(false));
     await user.click(btn);
     const toast = await screen.findByText('Дейлі: 0.5 год залоговано');
@@ -371,6 +437,6 @@ describe('popup App', () => {
     const retry = await screen.findByRole('button', { name: 'Повторити' });
     fail = false;
     await user.click(retry);
-    expect(await screen.findByText('Грудень 2026')).toBeTruthy();
+    expect(await screen.findByText('Цей тиждень')).toBeTruthy();
   });
 });

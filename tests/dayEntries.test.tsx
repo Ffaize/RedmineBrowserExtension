@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import DayEntries from '../entrypoints/popup/DayEntries';
-import type { Settings } from '../lib/settings';
+import type { OkMarks, Settings } from '../lib/settings';
+import { loadOkMarks } from '../lib/storage';
 import type { TimeEntry } from '../types/redmine';
 import { makeCtx } from './popupCtx';
 import { fakeBrowser } from './fakeBrowser';
@@ -26,17 +27,19 @@ function dayEntries(): TimeEntry[] {
   ];
 }
 
-/** ср 02.12.2026: відкриті 01.12 і 02.12; екран дня — вт 01.12. */
-async function open(opts: { extra?: Record<string, Handler>; entries?: TimeEntry[]; date?: string; settings?: Settings } = {}) {
+/** ср 02.12.2026: відкриті 01.12 і 02.12; екран дня — вт 01.12. Режим вибору вмикається одразу, `select: false` — ні. */
+async function open(opts: { extra?: Record<string, Handler>; entries?: TimeEntry[]; date?: string; settings?: Settings; select?: boolean; okMarks?: OkMarks } = {}) {
   freezeNow(new Date(2026, 11, 2, 11, 0));
   const list = opts.entries ?? dayEntries();
   const other = entry('2026-12-02', 3, { issue: 100 });
   const srv = redmineServer({ entries: [...list, other], issues: [REPORTS, CSV] });
   const settings = opts.settings ?? CONFIGURED;
   const f = await withServer(settings, { ...srv.routes, ...opts.extra });
-  const ctx = makeCtx({ settings, recent: [...list, other], monthEntries: [...list, other] });
-  renderWithToast(<DayEntries ctx={ctx} date={opts.date ?? '2026-12-01'} onBack={ctx.go.overview} />);
-  return { srv, f, ctx, list, user: userEvent.setup() };
+  const ctx = makeCtx({ settings, okMarks: opts.okMarks ?? {}, recent: [...list, other], monthEntries: [...list, other] });
+  const { unmount } = renderWithToast(<DayEntries ctx={ctx} date={opts.date ?? '2026-12-01'} onBack={ctx.go.overview} />);
+  const user = userEvent.setup();
+  if (opts.select !== false) await user.click(screen.getByRole('button', { name: 'Вибрати' }));
+  return { srv, f, ctx, list, user, unmount };
 }
 
 const box = (name: string): HTMLElement => screen.getByRole('checkbox', { name });
@@ -45,7 +48,7 @@ const rowBoxes = (): HTMLElement[] => screen.getAllByRole('checkbox', { name: '�
 describe('DayEntries — екран дня', () => {
   it('записи лише цього дня: задача зі статусом, активність, коментар, години; підсумок у шапці', async () => {
     await open();
-    expect(screen.getByText('Вчора')).toBeTruthy();
+    expect(screen.getByText('Вчора, вт 01.12')).toBeTruthy();
     expect(screen.getByText('4.5 / 8 год · записів: 3')).toBeTruthy();
     expect(await screen.findByText('Сторінка звітів')).toBeTruthy();
     expect(screen.getByText('In Progress')).toBeTruthy();
@@ -57,10 +60,10 @@ describe('DayEntries — екран дня', () => {
   });
 
   it('клік по запису — «Змінити запис» з поверненням сюди; «Залогувати» — вибір задачі на цей день; «Назад» — огляд', async () => {
-    const { ctx, list, user } = await open();
+    const { ctx, list, user } = await open({ select: false });
     await user.click(await screen.findByText('Сторінка звітів'));
     expect(ctx.go.edit).toHaveBeenCalledWith(list[0], true);
-    await user.click(screen.getByRole('button', { name: 'Залогувати' }));
+    await user.click(screen.getByRole('button', { name: 'Залогувати на цей день' }));
     expect(ctx.go.pick).toHaveBeenCalledWith('2026-12-01', true);
     await user.click(screen.getByRole('button', { name: 'Назад' }));
     expect(ctx.go.overview).toHaveBeenCalled();
@@ -80,10 +83,14 @@ describe('DayEntries — екран дня', () => {
     await user.click(box('Вибрати всі'));
     await user.click(box('Вибрати всі'));
     expect(screen.queryByText(/^Вибрано/)).toBeNull();
-    await user.click(rowBoxes()[2] as HTMLElement);
+    // клік по рядку в режимі вибору — теж галочка
+    await user.click(await screen.findByText('Без задачі'));
+    expect(screen.getByText('Вибрано 1 з 3 · 1 год')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Зняти вибір' }));
     expect(screen.queryByText(/^Вибрано/)).toBeNull();
-    expect(screen.getByRole('button', { name: 'Залогувати' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Готово' }));
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Залогувати на цей день' })).toBeTruthy();
   });
 
   it('перенести на інший відкритий день: PUT лише дати, тост; «Скасувати» повертає старі значення', async () => {
@@ -113,7 +120,7 @@ describe('DayEntries — екран дня', () => {
     const s = { ...CONFIGURED, rules: { ...CONFIGURED.rules, backDays: 0 } };
     const today = [entry('2026-12-02', 1, { issue: 100 })];
     const { user } = await open({ settings: s, entries: today, date: '2026-12-02' });
-    expect(screen.getByText('Сьогодні')).toBeTruthy();
+    expect(screen.getByText('Сьогодні, ср 02.12')).toBeTruthy();
     await user.click(box('Вибрати всі'));
     expect((screen.getByRole('button', { name: /Дата/ }) as HTMLButtonElement).disabled).toBe(true);
   });
@@ -236,7 +243,9 @@ describe('DayEntries — екран дня', () => {
   });
 
   it('порожній день — підказка, без галочок', async () => {
-    await open({ entries: [] });
+    await open({ entries: [], select: false });
+    expect(screen.queryByRole('button', { name: 'Вибрати' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^AsyncDaily/ })).toBeNull();
     expect(screen.getByText('За цей день записів немає')).toBeTruthy();
     expect(screen.queryByText('Познач записи, щоб змінити кілька одразу')).toBeNull();
     expect(screen.queryByRole('checkbox')).toBeNull();
@@ -248,5 +257,42 @@ describe('DayEntries — екран дня', () => {
     expect(screen.getByText('#100')).toBeTruthy();
     expect(screen.queryByText('In Progress')).toBeNull();
   });
-});
 
+  it('«Що ще з цим днем»: звіт, копія, відсутність, «Це норм»', async () => {
+    const { ctx, user } = await open({ select: false });
+    await user.click(screen.getByRole('button', { name: /^AsyncDaily/ }));
+    expect(ctx.go.daily).toHaveBeenCalledWith('2026-12-01', true);
+    await user.click(screen.getByRole('button', { name: /^Скопіювати в інший день/ }));
+    expect(ctx.go.copy).toHaveBeenCalledWith('2026-12-01');
+    await user.click(screen.getByRole('button', { name: /^Мене не було/ }));
+    expect(ctx.go.calendar).toHaveBeenCalledWith('2026-12-01');
+    expect(screen.getByText('Не нагадувати про нестачу 3.5 год')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: /^Годин досить/ }));
+    await waitFor(async () => expect(Object.keys(await loadOkMarks())).toEqual(['2026-12-01']));
+  });
+
+  it('позначений день — «Зняти позначку»; порожній закритий — «День закрито»', async () => {
+    const okMarks = { '2026-12-01': { date: '2026-12-01', reason: 'Відгул' } };
+    const { unmount } = await open({ select: false, okMarks });
+    expect(screen.getByRole('button', { name: /^Зняти позначку «Це норм»/ })).toBeTruthy();
+    expect(screen.getByText('Знову нагадувати про нестачу')).toBeTruthy();
+    unmount();
+    await open({ entries: [], date: '2026-11-20', select: false });
+    expect(screen.getAllByText('День закрито для логування')).toHaveLength(2);
+  });
+
+  it('повний день — без «Це норм»; закритий — лише перегляд; майбутній — «Мене не буде», не нестача', async () => {
+    const full = await open({ entries: [entry('2026-12-01', 8, { issue: 100 })], select: false });
+    expect(screen.queryByText(/Це норм/)).toBeNull();
+    full.unmount();
+    const closed = await open({ entries: [entry('2026-11-20', 3, { issue: 100 })], date: '2026-11-20', select: false });
+    expect(screen.getByText('пт 20.11')).toBeTruthy();
+    expect(screen.getByText('День закрито для логування')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Вибрати' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Залогувати на цей день' })).toBeNull();
+    closed.unmount();
+    await open({ entries: [entry('2026-12-03', 2, { issue: 100 })], date: '2026-12-03', select: false });
+    expect(screen.getByRole('button', { name: /^Мене не буде/ })).toBeTruthy();
+    expect(screen.queryByText(/Це норм/)).toBeNull();
+  });
+});

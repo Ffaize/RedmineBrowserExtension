@@ -51,7 +51,7 @@ describe('номер задачі — копіювання', () => {
     expect(await screen.findByText(/Не вдалося скопіювати: /)).toBeTruthy();
   });
 
-  it('крок 2 логування: номер копіюється, вибір задачі не відкривається; назва — відкриває', async () => {
+  it('крок 2 логування: номер копіюється, вибір задачі не відкривається; «Змінити» — відкриває', async () => {
     const { user, writeText } = setup();
     await withServer(CONFIGURED, redmineServer({}).routes);
     const ctx = makeCtx();
@@ -59,7 +59,7 @@ describe('номер задачі — копіювання', () => {
     await user.click(screen.getByRole('button', { name: 'Скопіювати номер #100' }));
     expect(writeText).toHaveBeenCalledExactlyOnceWith('100');
     expect(ctx.go.pick).not.toHaveBeenCalled();
-    await user.click(screen.getByRole('button', { name: 'Сторінка звітів' }));
+    await user.click(screen.getByRole('button', { name: 'Змінити' }));
     expect(ctx.go.pick).toHaveBeenCalledTimes(1);
   });
 });

@@ -46,7 +46,7 @@ async function open(opts: { routes?: Record<string, Handler>; entries?: TimeEntr
   vi.stubGlobal('ClipboardItem', FakeClipboardItem);
   Object.defineProperty(navigator, 'clipboard', { value: { write }, configurable: true });
   const ctx = makeCtx();
-  renderWithToast(<AsyncDaily ctx={ctx} date="2026-12-01" />);
+  renderWithToast(<AsyncDaily ctx={ctx} date="2026-12-01" onBack={ctx.go.overview} />);
   return { write, ctx, user };
 }
 
@@ -105,13 +105,13 @@ describe('AsyncDaily — екран', () => {
     }));
 
     cleanup();
-    renderWithToast(<AsyncDaily ctx={makeCtx()} date="2026-12-01" />);
+    renderWithToast(<AsyncDaily ctx={makeCtx()} date="2026-12-01" onBack={vi.fn()} />);
     expect(((await screen.findByLabelText('Статус #100')) as HTMLTextAreaElement).value).toBe('Я вичитав умову');
     expect((screen.getByLabelText('Блокери #100') as HTMLInputElement).value).toBe('немає доступу');
     expect(((await screen.findByLabelText('План #300')) as HTMLInputElement).value).toBe('доробити');
 
     cleanup();
-    renderWithToast(<AsyncDaily ctx={makeCtx()} date="2026-11-30" />);
+    renderWithToast(<AsyncDaily ctx={makeCtx()} date="2026-11-30" onBack={vi.fn()} />);
     expect(await screen.findByText('За цей день немає записів на задачі')).toBeTruthy();
     expect(((await screen.findByLabelText('План #300')) as HTMLInputElement).value).toBe('');
   });

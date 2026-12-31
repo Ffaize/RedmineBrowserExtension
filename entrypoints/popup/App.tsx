@@ -26,10 +26,10 @@ type Screen =
   | { name: 'details'; issue: Issue; date?: string; from?: 'tasks' | 'day' }
   | { name: 'edit'; entry: TimeEntry; fromDay?: boolean }
   | { name: 'day'; date: string }
-  | { name: 'daily'; date: string }
+  | { name: 'daily'; date: string; fromDay?: boolean }
   | { name: 'calendar'; date?: string }
-  | { name: 'meetings' }
-  | { name: 'copy' }
+  | { name: 'meetings'; date?: string }
+  | { name: 'copy'; from?: string }
   | { name: 'tasks' };
 
 export default function App(): ReactElement {
@@ -52,12 +52,16 @@ export default function App(): ReactElement {
 
   const configured = settings ? isConfigured(settings) : false;
 
-  // Відкрито гарячою клавішею / зі сторінки задачі — на потрібному екрані; інакше на останній вкладці (Час / Таски)
+  // Відкрито гарячою клавішею / зі сторінки задачі — на потрібному екрані; інакше на останній вкладці (Сьогодні / Таски / Місяць)
   const [intent, setIntent] = useState<PopupIntent | null>(null);
   useEffect(() => {
     void takeIntent().then(async (i) => {
       if (i) setIntent(i);
-      else if (await loadPopupTab() === 'tasks') setScreen({ name: 'tasks' });
+      else {
+        const tab = await loadPopupTab();
+        if (tab === 'month') setViaCalendar(true);
+        if (tab !== 'time') setScreen(tab === 'month' ? { name: 'calendar' } : { name: 'tasks' });
+      }
     });
   }, []);
   useEffect(() => {
@@ -112,9 +116,10 @@ export default function App(): ReactElement {
     });
   }, [load, settings, freshOnce]);
 
+  const allVersions = useMemo(() => versions ?? (settings ? ruleVersions(settings.sprints.versionRule) : []), [settings, versions]);
   const sprint: SprintContext | null = useMemo(
-    () => (settings ? sprintContext(todayISO(), settings.sprints.schedule, versions ?? ruleVersions(settings.sprints.versionRule), settings.workdays) : null),
-    [settings, versions],
+    () => (settings ? sprintContext(todayISO(), settings.sprints.schedule, allVersions, settings.workdays) : null),
+    [settings, allVersions],
   );
 
   if (!settings) {
@@ -134,6 +139,7 @@ export default function App(): ReactElement {
     salaryShown,
     setSalaryShown,
     sprint,
+    versions: allVersions,
     meta,
     refreshing,
     error,
@@ -142,18 +148,20 @@ export default function App(): ReactElement {
     go: {
       overview: () => {
         setViaCalendar(false);
+        setMonth(monthKey(todayISO())); // «Сьогодні» — завжди поточний місяць
         setScreen({ name: 'overview' });
         void savePopupTab('time');
       },
       pick: (date?: string, fromDay?: boolean) => setScreen({ name: 'pick', date, fromDay }),
       details: (issue: Issue, date?: string, from?: 'tasks' | 'day') => setScreen({ name: 'details', issue, date, from }),
       edit: (entry: TimeEntry, fromDay?: boolean) => setScreen({ name: 'edit', entry, fromDay }),
-      day: (date: string) => setScreen({ name: 'day', date }),
-      daily: (date: string) => setScreen({ name: 'daily', date }),
-      calendar: (date?: string) => { setViaCalendar(true); setScreen({ name: 'calendar', date }); },
-      meetings: () => setScreen({ name: 'meetings' }),
-      copy: () => setScreen({ name: 'copy' }),
-      tasks: () => { setScreen({ name: 'tasks' }); void savePopupTab('tasks'); },
+      // Записи дня беруться з його місяця
+      day: (date: string) => { setMonth(monthKey(date)); setScreen({ name: 'day', date }); },
+      daily: (date: string, fromDay?: boolean) => setScreen({ name: 'daily', date, fromDay }),
+      calendar: (date?: string) => { setViaCalendar(true); setScreen({ name: 'calendar', date }); void savePopupTab('month'); },
+      meetings: (date?: string) => setScreen({ name: 'meetings', date }),
+      copy: (from?: string) => setScreen({ name: 'copy', from }),
+      tasks: () => { setViaCalendar(false); setScreen({ name: 'tasks' }); void savePopupTab('tasks'); },
     },
   };
 
@@ -166,9 +174,9 @@ export default function App(): ReactElement {
         {screen.name === 'edit' && <EntryEdit ctx={ctx} entry={screen.entry} fromDay={screen.fromDay} />}
         {screen.name === 'day' && <DayEntries ctx={ctx} date={screen.date} onBack={viaCalendar ? () => ctx.go.calendar(screen.date) : ctx.go.overview} />}
         {screen.name === 'calendar' && <CalendarScreen ctx={ctx} date={screen.date} />}
-        {screen.name === 'daily' && <AsyncDaily ctx={ctx} date={screen.date} />}
-        {screen.name === 'meetings' && <Meetings ctx={ctx} />}
-        {screen.name === 'copy' && <CopyDay ctx={ctx} />}
+        {screen.name === 'daily' && <AsyncDaily ctx={ctx} date={screen.date} onBack={screen.fromDay ? () => ctx.go.day(screen.date) : ctx.go.overview} />}
+        {screen.name === 'meetings' && <Meetings ctx={ctx} date={screen.date} />}
+        {screen.name === 'copy' && <CopyDay ctx={ctx} from={screen.from} />}
         {screen.name === 'tasks' && <Tasks ctx={ctx} />}
       </div>
     </Shell>

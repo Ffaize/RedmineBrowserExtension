@@ -90,7 +90,7 @@ export function tasksServer(opts: {
       const open = issues.filter((i) => (any || !STATUSES.find((s) => s.id === i.status.id)?.is_closed)
         && (!ids || ids.includes(i.id)) && (!parents || (i.parent !== undefined && parents.includes(i.parent.id)))
         // Чужі (id 7) у «моїх» Redmine не віддає
-        && (url.searchParams.get('assigned_to_id') !== 'me' || i.assigned_to?.id !== 7));
+        && (url.searchParams.get('assigned_to_id') !== 'me' || (i.assigned_to !== undefined && i.assigned_to.id !== 7)));
       return json({ issues: open.slice(offset, offset + limit), total_count: open.length, offset, limit });
     },
     'GET /issues/*': ({ url }) => {

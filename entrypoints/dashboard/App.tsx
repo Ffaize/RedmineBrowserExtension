@@ -1,48 +1,32 @@
 import { useCallback, useEffect, useMemo, useState, type ReactElement, type ReactNode } from 'react';
-import {
-  ArcElement, BarController, BarElement, CategoryScale, Chart as ChartJS, DoughnutController, Legend, LinearScale,
-  LineController, LineElement, PointElement, Tooltip, type ChartData, type ChartOptions,
-} from 'chart.js';
-import { Chart, Doughnut } from 'react-chartjs-2';
 import type { TimeEntry } from '../../types/redmine';
+import { DayRing } from '../../components/DayRing';
 import { useAbsences, useOkMarks, useSettings, useTheme } from '../../components/hooks';
-import { Calendar, ChevronLeft, ChevronRight, Download, External, Refresh } from '../../components/icons';
+import { Calendar, ChevronDown, ChevronLeft, ChevronRight, Download, Refresh } from '../../components/icons';
 import { EmptyState, ErrorState, NotConfigured, SkeletonRows } from '../../components/States';
-import { WeekCard } from '../../components/WeekCard';
 import { Button, IconButton, Segmented, Spinner, cx } from '../../components/ui';
 import { entriesToCsv } from '../../lib/csv';
 import { getEntries, getIssuesByIds, getRecentEntries, getVersions } from '../../lib/data';
-import { eachDay, formatDM, formatDMY, minDate, todayISO, weekdayIndex, weekdayLabels, weekdayShort, type ISODate } from '../../lib/dates';
-import { formatHours, formatSigned } from '../../lib/format';
-import { absenceText, absencesOn, isActiveDay, normFor, type Absence } from '../../lib/absences';
+import { eachDay, formatDM, formatDMY, minDate, todayISO, weekdayShort, type ISODate } from '../../lib/dates';
+import { daysWord, formatHours, plural } from '../../lib/format';
+import { absenceText, absencesOn, normFor, type Absence } from '../../lib/absences';
 import { statsConfig } from '../../lib/notifications';
 import { isConfigured } from '../../lib/settings';
-import { ruleVersions, sprintContext, type VersionDef } from '../../lib/sprints';
+import { ruleVersions, type VersionDef } from '../../lib/sprints';
 import {
-  byActivity, byIssue, byProject, heatLevel, hoursByDay, periodKpis, rangeWeeks, NO_ISSUE_KEY, type GroupRow, type HeatLevel,
+  byActivity, byIssue, byProject, entriesByDay, heatLevel, hoursByDay, periodKpis, sumHours, summarizeDay, NO_ISSUE_KEY,
+  type DaySummary, type GroupRow, type HeatLevel, type PeriodKpis,
 } from '../../lib/stats';
 import { loadMeta } from '../../lib/storage';
 import { periodFor, shiftAnchor, type PeriodKind } from './period';
 import { tr } from '../../lib/i18n';
 import { trx } from '../../components/trx';
 
-ChartJS.register(
-  BarController, BarElement, LineController, LineElement, PointElement, CategoryScale, LinearScale,
-  DoughnutController, ArcElement, Tooltip, Legend,
-);
-
-// М'які підказки та плавна поява графіків
-ChartJS.defaults.font.family = 'Inter, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif';
-ChartJS.defaults.animation = { duration: 700, easing: 'easeOutQuart' };
-Object.assign(ChartJS.defaults.plugins.tooltip, {
-  backgroundColor: 'rgba(37, 40, 51, 0.92)', padding: 10, cornerRadius: 10, boxPadding: 4, caretSize: 5, displayColors: false,
-});
-
-// Пастельна палітра: кольори розрізняються, але не «кричать»
-const PALETTE = ['#7d93f2', '#f0b66e', '#5fc4b4', '#a3a8b6', '#e889a8', '#b195f0', '#72bde8', '#cfd06e', '#ec9a7f', '#8acb7c'];
-const HEAT: Record<HeatLevel, string> = {
-  none: 'var(--c-track)', future: 'transparent', zero: '#e08a83', low: '#ebc277', full: '#6cc79a', ok: '#7fcfc3', off: '#b195f0',
+const BAR: Record<HeatLevel, string> = {
+  none: 'var(--c-muted)', future: 'var(--c-accent)', zero: 'var(--c-accent-2)', low: 'var(--c-accent-2)', full: 'var(--c-accent)', ok: 'var(--c-accent)', off: 'var(--c-away)',
 };
+/** Стільки днів з нестачею називаємо поіменно, решту — числом */
+const MISSING_SHOWN = 3;
 
 export default function App(): ReactElement {
   const { settings: s } = useSettings();
@@ -62,6 +46,8 @@ export default function App(): ReactElement {
   const [projects, setProjects] = useState<Set<string>>(new Set());
   const [titles, setTitles] = useState<Map<number, string>>(new Map());
   const [best, setBest] = useState(0);
+  const [projectsOpen, setProjectsOpen] = useState(false);
+  const [tableOpen, setTableOpen] = useState(false);
 
   useEffect(() => {
     // getVersions не відхиляється: при помилці сам повертає ручні версії
@@ -113,9 +99,13 @@ export default function App(): ReactElement {
   const cfg = statsConfig(s, absences);
   const allProjects = byProject(entries ?? []);
   const filtered = (entries ?? []).filter((e) => projects.size === 0 || projects.has(String(e.project.id)));
-  const all = [...recent, ...filtered.filter((e) => !recent.some((r) => r.id === e.id))];
-  const kpi = periodKpis(filtered, period.from, period.to, today, cfg, okMarks, all);
-  const ctx = sprintContext(today, s.sprints.schedule, versions.length ? versions : ruleVersions(s.sprints.versionRule), s.workdays);
+  // Норма й стрік — про весь час, фільтр проєктів їх не чіпає
+  const list = entries ?? [];
+  const kpi = periodKpis(list, period.from, period.to, today, cfg, okMarks, [...recent, ...list.filter((e) => !recent.some((r) => r.id === e.id))]);
+  const byDay = entriesByDay(list);
+  const missing = period.from <= today
+    ? eachDay(period.from, minDate(period.to, today)).map((d) => summarizeDay(d, byDay, cfg, okMarks, new Date())).filter((d) => d.missing > 0).reverse()
+    : [];
 
   const downloadCsv = (): void => {
     const blob = new Blob([entriesToCsv(filtered, s.url)], { type: 'text/csv;charset=utf-8' });
@@ -127,52 +117,50 @@ export default function App(): ReactElement {
   };
 
   return (
-    <div className="mx-auto flex max-w-[1280px] flex-col gap-5 px-8 py-7">
+    <div className="mx-auto flex max-w-[1160px] flex-col gap-4 p-7 text-[15px]">
       {/* Шапка */}
-      <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-[22px] font-semibold tracking-[-0.01em]">{tr('Дашборд')}</h1>
-        <span className="rounded-full bg-chip px-2.5 py-1 text-[12px] font-semibold text-muted">
-          {ctx.version ? `${ctx.version.name} · ` : ''}S{ctx.sprint.number} · {ctx.workdayIndex}/{ctx.workdayTotal}
-        </span>
+      <div className="flex flex-wrap items-center gap-2.5">
+        <h1 className="text-[26px] font-bold tracking-[-0.02em]">{tr('Статистика')}</h1>
         <span className="grow" />
-        {loading && <Spinner size={14} />}
-        <Button size="sm" onClick={() => void load(true)}><Refresh size={14} />{tr('Оновити')}</Button>
-        <Button size="sm" disabled={!filtered.length} onClick={downloadCsv}><Download size={14} />CSV</Button>
+        {(allProjects.length > 1 || projects.size > 0) && (
+          <Button aria-expanded={projectsOpen} className="h-10 bg-card!" onClick={() => setProjectsOpen(!projectsOpen)}>
+            {projects.size === 0 ? tr('Усі проєкти') : tr('Проєкти: {0}', projects.size)}<ChevronDown size={15} className={cx('transition-transform', projectsOpen && 'rotate-180')} />
+          </Button>
+        )}
+        <IconButton label={tr('Оновити')} className="h-10 w-10 bg-card" onClick={() => void load(true)}>{loading ? <Spinner size={16} /> : <Refresh size={17} />}</IconButton>
+        <Button className="h-10 bg-card!" disabled={!filtered.length} onClick={downloadCsv}><Download size={16} />CSV</Button>
       </div>
 
       {/* Період */}
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-center gap-2">
         <Segmented value={kind} onChange={(k) => { setKind(k); setAnchor(today); }} options={[
           { value: 'week', label: tr('Тиждень') }, { value: 'sprint', label: tr('Спринт') }, { value: 'version', label: tr('Версія') },
-          { value: 'month', label: tr('Місяць') }, { value: 'range', label: tr('Діапазон') },
+          { value: 'month', label: tr('Місяць') }, { value: 'range', label: tr('Свій період') },
         ]} />
         {kind !== 'range' ? (
-          <div className="flex items-center gap-1">
-            <IconButton label={tr('Назад')} onClick={() => setAnchor(shiftAnchor(kind, anchor, -1, period))}><ChevronLeft /></IconButton>
-            <span className="min-w-[220px] text-center font-semibold">{period.title}</span>
-            <IconButton label={tr('Вперед')} disabled={period.to >= today} className="disabled:opacity-30" onClick={() => setAnchor(shiftAnchor(kind, anchor, 1, period))}><ChevronRight /></IconButton>
-          </div>
+          <>
+            <IconButton label={tr('Назад')} className="h-10 w-10" onClick={() => setAnchor(shiftAnchor(kind, anchor, -1, period))}><ChevronLeft /></IconButton>
+            <b className="text-[16px]">{period.title}</b>
+            <IconButton label={tr('Вперед')} disabled={period.to >= today} className="h-10 w-10 disabled:opacity-30" onClick={() => setAnchor(shiftAnchor(kind, anchor, 1, period))}><ChevronRight /></IconButton>
+          </>
         ) : (
-          <div className="flex items-center gap-2 text-[13px]">
+          <div className="flex items-center gap-2">
             <input type="date" aria-label={tr('Від')} value={custom.from} max={custom.to} onChange={(e) => e.target.value && setCustom({ ...custom, from: e.target.value })}
-              className="h-8 rounded-lg border-0 bg-input px-2" />
+              className="h-10 rounded-xl border-0 bg-card px-3" />
             –
             <input type="date" aria-label={tr('До')} value={custom.to} min={custom.from} onChange={(e) => e.target.value && setCustom({ ...custom, to: e.target.value })}
-              className="h-8 rounded-lg border-0 bg-input px-2" />
+              className="h-10 rounded-xl border-0 bg-card px-3" />
           </div>
         )}
       </div>
 
-      {/* Фільтр проєктів */}
-      {allProjects.length > 1 && (
-        <div className="flex flex-wrap items-center gap-1.5 text-[13px]">
-          <span className="mr-1 text-muted">{tr('Проєкти:')}</span>
+      {projectsOpen && (
+        <div role="group" aria-label={tr('Проєкти')} className="anim-expand flex flex-wrap items-center gap-1.5">
           <Chip on={projects.size === 0} onClick={() => setProjects(new Set())}>{tr('Усі')}</Chip>
           {allProjects.map((p) => (
             <Chip key={p.key} on={projects.has(p.key)} onClick={() => {
               const next = new Set(projects);
-              if (next.has(p.key)) next.delete(p.key);
-              else next.add(p.key);
+              if (!next.delete(p.key)) next.add(p.key);
               setProjects(next);
             }}>{p.label}</Chip>
           ))}
@@ -185,45 +173,34 @@ export default function App(): ReactElement {
         <DashboardSkeleton />
       ) : (
         <>
-          {/* KPI */}
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-            <Kpi label={tr('Всього')} value={tr('{0} год', formatHours(kpi.total))} />
-            <Kpi label={tr('Норма до сьогодні')} value={tr('{0} год', formatHours(kpi.norm))} />
-            <Kpi label={tr('Різниця')} value={tr('{0} год', formatSigned(kpi.diff))} tone={kpi.diff < 0 ? 'bad' : 'good'} />
-            <Kpi label={tr('Середнє за роб. день')} value={tr('{0} год', formatHours(kpi.avgPerWorkday))} />
-            <Kpi label={tr('Днів без логів')} value={String(kpi.daysWithoutLogs)} tone={kpi.daysWithoutLogs > 0 ? 'bad' : undefined} />
-            <Kpi label={tr('Стрік')} value={`🔥 ${kpi.streak}`} sub={tr('рекорд {0} · у періоді {1}', Math.max(best, kpi.streak), kpi.bestStreak)} />
+          <div className="flex flex-wrap gap-4">
+            <Hero kpi={kpi} missing={missing} today={today} selected={projects.size > 0 ? sumHours(filtered) : null} />
+            <div className="anim-rise flex flex-[1.3_1_420px] flex-wrap items-center gap-5 rounded-2xl bg-card px-6 py-5">
+              <Kpi value={formatHours(kpi.avgPerWorkday)} label={tr('год на день')} sub={tr('у середньому')} />
+              <Kpi value={String(kpi.daysWithoutLogs)} label={tr('днів без логів')} sub={tr('з {0} робочих', kpi.workdays)} bad={kpi.daysWithoutLogs > 0} />
+              <Kpi value={String(kpi.streak)} label={tr('{0} поспіль', daysWord(kpi.streak))} sub={tr('рекорд {0} · у періоді {1}', Math.max(best, kpi.streak, kpi.bestStreak), kpi.bestStreak)} />
+            </div>
           </div>
 
           {filtered.length === 0 ? (
             <div className="flex justify-center rounded-2xl bg-card py-6"><EmptyState icon={<Calendar size={20} />} title={tr('За цей період записів немає')} text={tr('Обери інший період або зніми фільтр проєктів.')} /></div>
           ) : (
             <>
-              <div className="grid gap-4 lg:grid-cols-[1.6fr_1fr]">
-                <Panel title={tr('Години по днях')}>
-                  <DaysChart entries={filtered} from={period.from} to={minDate(period.to, today)} cfg={cfg} />
-                </Panel>
-                <Panel title={tr('Календар')}>
-                  <Heatmap entries={filtered} from={period.from} to={period.to} today={today} cfg={cfg} ok={okMarks} />
+              <Panel title={tr('Години по днях')}><DaysChart entries={filtered} from={period.from} to={period.to} today={today} cfg={cfg} ok={okMarks} /></Panel>
+              <div className="flex flex-wrap items-start gap-4">
+                <Panel title={tr('Проєкти')} className="flex-[1_1_320px]"><Bars rows={byProject(filtered)} /></Panel>
+                <Panel title={tr('Що робив')} className="flex-[1_1_320px]"><Bars rows={byActivity(filtered)} /></Panel>
+                <Panel title={tr('Топ задач')} className="flex-[1_1_320px]">
+                  <Bars rows={byIssue(filtered).map((r) => (r.key === NO_ISSUE_KEY ? r : { ...r, label: `#${r.key} ${titles.get(Number(r.key)) ?? ''}`.trim(), href: `${s.url}/issues/${r.key}` }))} />
                 </Panel>
               </div>
-
-              <div className="grid gap-4 lg:grid-cols-2">
-                <Panel title={tr('Проєкти')}><Donut rows={byProject(filtered)} /></Panel>
-                <Panel title={tr('Активності')}><Donut rows={byActivity(filtered)} /></Panel>
-              </div>
-
-              <div className="grid gap-4 lg:grid-cols-[1fr_1.3fr]">
-                <div className="flex flex-col gap-3">
-                  <div className="text-[13px] font-semibold text-muted">{tr('Тижні')}</div>
-                  {rangeWeeks(filtered, period.from, period.to, today, cfg, okMarks, new Date()).map((w) => (
-                    <WeekCard key={w.from} week={w} today={today} issueTitles={titles} />
-                  ))}
-                </div>
-                <div className="flex flex-col gap-4">
-                  <Panel title={tr('Топ задач')}><TopIssues rows={byIssue(filtered)} titles={titles} baseUrl={s.url} /></Panel>
-                  <Panel title={tr('Записи ({0})', filtered.length)}><EntriesTable entries={filtered} titles={titles} baseUrl={s.url} /></Panel>
-                </div>
+              <div className="overflow-hidden rounded-2xl bg-card">
+                <button type="button" aria-expanded={tableOpen} onClick={() => setTableOpen(!tableOpen)} className="flex h-14 w-full items-center gap-2.5 px-5.5 hover:bg-hover cursor-pointer">
+                  <b>{tr('Усі записи')}</b><span className="grow" />
+                  <span className="text-muted">{filtered.length} {plural(filtered.length, 'запис', 'записи', 'записів')}</span>
+                  <ChevronDown size={17} className={cx('text-muted transition-transform', tableOpen && 'rotate-180')} />
+                </button>
+                {tableOpen && <div className="anim-expand border-t border-line px-5.5 pb-4"><EntriesTable entries={filtered} titles={titles} baseUrl={s.url} /></div>}
               </div>
             </>
           )}
@@ -242,157 +219,129 @@ function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; chi
   );
 }
 
-function Kpi({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: 'good' | 'bad' }): ReactElement {
+/** Кільце періоду: скільки залоговано з максимуму й за які дні бракує; з фільтром — частка вибраних проєктів. */
+function Hero({ kpi, missing, today, selected }: { kpi: PeriodKpis; missing: DaySummary[]; today: ISODate; selected: number | null }): ReactElement {
+  const hours = selected ?? kpi.total;
+  const full = selected === null ? kpi.periodNorm : kpi.total;
+  const diff = kpi.diff;
   return (
-    <div className="anim-rise rounded-2xl bg-card px-4 py-3.5">
-      <div className="text-[12px] text-muted">{label}</div>
-      <div className={cx('mt-1 text-[22px] font-semibold tracking-[-0.01em] tabular-nums', tone === 'bad' && 'text-bad', tone === 'good' && 'text-good')}>{value}</div>
-      {sub && <div className="mt-0.5 text-[11px] text-muted">{sub}</div>}
+    <div className="anim-rise flex flex-[1_1_400px] flex-wrap items-center gap-6 rounded-2xl bg-card px-6 py-5.5">
+      <DayRing full={full} parts={[hours]} done={selected === null && hours >= full} size={176} width={17} label={tr('Залоговано {0} з {1} год', formatHours(hours), formatHours(full))}>
+        <b className="text-[42px] leading-none tracking-[-0.03em]">{formatHours(hours)}</b>
+        <span className="text-[14px] text-muted">{tr('з {0} год', formatHours(full))}</span>
+      </DayRing>
+      <div className="min-w-0">
+        <div className="text-[22px] font-bold tracking-[-0.015em]">
+          {selected !== null ? tr('{0}% усього часу', kpi.total ? Math.round((selected / kpi.total) * 100) : 0) : diff < 0 ? tr('Бракує {0} год', formatHours(-diff)) : tr('Норму виконано')}
+        </div>
+        <div className="mt-1.5 text-muted">
+          {selected !== null ? tr('за вибраними проєктами') : (
+            <>
+              {diff > 0 && <div>{tr('+{0} год понад норму', formatHours(diff))}</div>}
+              {missing.slice(0, MISSING_SHOWN).map((d) => (
+                <div key={d.date}>
+                  {d.date === today ? tr('{0} год за сьогодні', formatHours(d.missing)) : tr('{0} год за {1}', formatHours(d.missing), formatDM(d.date))}{d.closed && tr(', день закрито')}
+                </div>
+              ))}
+              {missing.length > MISSING_SHOWN && <div>{tr('і ще {0} {1}', missing.length - MISSING_SHOWN, daysWord(missing.length - MISSING_SHOWN))}</div>}
+            </>
+          )}
+        </div>
+      </div>
     </div>
   );
 }
 
-function Panel({ title, children }: { title: string; children: ReactNode }): ReactElement {
+function Kpi({ label, value, sub, bad = false }: { label: string; value: string; sub: string; bad?: boolean }): ReactElement {
   return (
-    <div className="anim-rise rounded-2xl bg-card p-4">
-      <div className="mb-3 text-[13px] font-semibold text-muted">{title}</div>
-      {children}
+    <div className="flex-[1_1_120px]">
+      <div className={cx('text-[30px] leading-tight font-bold tracking-[-0.02em] tabular-nums', bad && 'text-bad')}>{value}</div>
+      <div className="font-semibold">{label}</div>
+      <div className="text-[13px] text-muted">{sub}</div>
     </div>
+  );
+}
+
+function Panel({ title, className, children }: { title: string; className?: string; children: ReactNode }): ReactElement {
+  return (
+    <section aria-label={title} className={cx('anim-rise min-w-0 rounded-2xl bg-card px-5.5 py-5', className)}>
+      <h2 className="mb-3.5 text-[16px] font-bold">{title}</h2>
+      {children}
+    </section>
   );
 }
 
 function DashboardSkeleton(): ReactElement {
   return (
     <div className="flex flex-col gap-4" aria-busy="true">
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-        {Array.from({ length: 6 }, (_, i) => <div key={i} className="skeleton h-[78px] rounded-xl" />)}
+      <div className="flex flex-wrap gap-4">
+        <div className="skeleton h-[220px] flex-[1_1_400px] rounded-2xl" />
+        <div className="skeleton h-[220px] flex-[1.3_1_420px] rounded-2xl" />
       </div>
-      <div className="skeleton h-[260px] rounded-xl" />
-      <div className="rounded-2xl bg-card p-4"><SkeletonRows rows={6} /></div>
+      <div className="skeleton h-[240px] rounded-2xl" />
+      <div className="rounded-2xl bg-card p-5"><SkeletonRows rows={6} /></div>
     </div>
   );
 }
 
-const MUTED = '#9a9eab';
-const GRID = 'rgba(138,143,156,0.12)';
+const CHART_H = 150;
 
-function DaysChart({ entries, from, to, cfg }: {
-  entries: TimeEntry[]; from: ISODate; to: ISODate; cfg: ReturnType<typeof statsConfig>;
-}): ReactElement {
-  // графік рендериться лише з записами, а записи є лише коли from <= to (див. load)
-  const days = eachDay(from, to);
-  const by = hoursByDay(entries);
-  const data: ChartData<'bar' | 'line', number[], string> = {
-    labels: days.map((d) => `${weekdayShort(d)} ${formatDM(d)}`),
-    datasets: [
-      {
-        type: 'line', label: tr('Норма'), data: days.map((d) => normFor(d, cfg)),
-        borderColor: '#f0b66e', borderDash: [5, 5], borderWidth: 1.5, pointRadius: 0, stepped: 'middle',
-      },
-      {
-        type: 'bar', label: tr('Години'), data: days.map((d) => by.get(d) ?? 0), borderRadius: 8, borderSkipped: false, maxBarThickness: 28,
-        backgroundColor: days.map((d) => (isActiveDay(d, cfg) ? '#7d93f2' : 'rgba(138,143,156,0.35)')),
-      },
-    ],
-  };
-  const options: ChartOptions<'bar' | 'line'> = {
-    responsive: true,
-    maintainAspectRatio: false,
-    plugins: {
-      legend: { display: false },
-      tooltip: { callbacks: { label: (c) => tr('{0}: {1} год', c.dataset.label ?? '', formatHours(Number(c.raw))) } },
-    },
-    scales: {
-      x: { grid: { display: false }, ticks: { color: MUTED, maxRotation: 0, autoSkip: true } },
-      y: { beginAtZero: true, grid: { color: GRID }, ticks: { color: MUTED } },
-    },
-  };
-  return <div className="h-[260px]"><Chart type="bar" data={data} options={options} /></div>;
-}
-
-function Heatmap({ entries, from, to, today, cfg, ok }: {
+/** Стовпчики по днях і пунктир норми; неповний день блідіший, відсутність — своїм кольором. */
+function DaysChart({ entries, from, to, today, cfg, ok }: {
   entries: TimeEntry[]; from: ISODate; to: ISODate; today: ISODate; cfg: ReturnType<typeof statsConfig>; ok: ReturnType<typeof useOkMarks>;
 }): ReactElement {
-  const by = hoursByDay(entries);
   const days = eachDay(from, to);
-  const lead = weekdayIndex(days[0] as ISODate); // календар показується лише для непорожнього періоду з записами
-  const cells: (ISODate | null)[] = [...Array.from({ length: lead }, () => null), ...days];
+  const by = hoursByDay(entries);
+  const scale = Math.max(cfg.normHours, ...by.values(), 0.01);
+  const short = days.length <= 14;
+  const dense = days.length > 45;
   return (
-    <div className="flex flex-col gap-3">
-      <div className="grid grid-cols-7 gap-1.5 text-center text-[11px] text-muted">
-        {weekdayLabels().map((l) => <span key={l}>{l}</span>)}
-        {cells.map((d, i) => {
-          if (!d) return <span key={`e${i}`} />;
+    <div className="scroll-thin overflow-x-auto">
+      <ul className={cx('relative flex', dense ? 'gap-0.5' : 'gap-[5px]')}>
+        {days.map((d) => {
           const h = by.get(d) ?? 0;
           const notes = [ok[d]?.reason, ...absencesOn(d, cfg.absences as Absence[] /* statsConfig завжди їх передає */).map(absenceText)].filter(Boolean);
-          const lvl = heatLevel(d, h, today, cfg, ok);
+          const level = heatLevel(d, h, today, cfg, ok);
+          const day = Number(d.slice(8, 10));
           return (
-            <span key={d} title={tr('{0}: {1} год{2}', formatDMY(d), formatHours(h), notes.map((n) => ` · ${n}`).join(''))}
-              className={cx('flex aspect-square items-center justify-center rounded-md text-[11px] font-semibold', lvl === 'future' && 'ring-1 ring-line', ['zero', 'low', 'full', 'ok', 'off'].includes(lvl) ? 'text-black/65' : 'text-muted')}
-              style={{ background: HEAT[lvl] }}>
-              {Number(d.slice(8, 10))}
-            </span>
+            <li key={d} title={tr('{0}: {1} год{2}', formatDMY(d), formatHours(h), notes.map((n) => ` · ${n}`).join(''))} data-level={level} className="flex min-w-[7px] flex-1 flex-col items-center gap-1.5">
+              <span className="flex w-full items-end" style={{ height: CHART_H }}>
+                {h > 0
+                  ? <span className="w-full rounded-md" style={{ height: `${(h / scale) * 100}%`, background: BAR[level] }} />
+                  : <span className="h-[3px] w-full rounded-full" style={{ background: level === 'zero' ? 'var(--c-red)' : level === 'off' ? 'var(--c-away)' : 'var(--c-track)' }} />}
+              </span>
+              <span className="h-4 text-[12px] whitespace-nowrap text-muted">{short ? `${weekdayShort(d)} ${day}` : day === 1 ? formatDM(d) : day % 5 === 0 && day < 30 ? day : ''}</span>
+            </li>
           );
         })}
-      </div>
-      <div className="flex flex-wrap gap-3 text-[11px] text-muted">
-        {([['zero', tr('0 год')], ['low', tr('менше норми')], ['full', tr('норма')], ['ok', tr('«Це норм»')], ['off', tr('відсутність')]] as const).map(([k, l]) => (
-          <span key={k} className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm" style={{ background: HEAT[k] }} />{l}</span>
-        ))}
-      </div>
+        {normFor(days.find((d) => normFor(d, cfg) > 0) ?? from, cfg) > 0 && (
+          <li aria-hidden="true" className="pointer-events-none absolute inset-x-0 border-t-2 border-dashed border-muted/50" style={{ top: CHART_H * (1 - cfg.normHours / scale) }} />
+        )}
+      </ul>
     </div>
   );
 }
 
-function Donut({ rows }: { rows: GroupRow[] }): ReactElement {
-  const total = rows.reduce((a, r) => a + r.hours, 0);
-  const data: ChartData<'doughnut', number[], string> = {
-    labels: rows.map((r) => r.label),
-    datasets: [{ data: rows.map((r) => r.hours), backgroundColor: rows.map((_, i) => PALETTE[i % PALETTE.length] as string), borderWidth: 0, spacing: 2, borderRadius: 6, hoverOffset: 6 }],
-  };
+/** Рядки «назва — години — частка» зі смужкою. */
+function Bars({ rows }: { rows: (GroupRow & { href?: string })[] }): ReactElement {
+  const total = rows.reduce((a, r) => a + r.hours, 0) || 1; // записи на 0 год — без ділення на нуль
+  const max = Math.max(...rows.map((r) => r.hours)) || 1;
+  const [all, setAll] = useState(false);
   return (
-    <div className="flex items-center gap-5">
-      <div className="h-[170px] w-[170px] shrink-0">
-        <Doughnut data={data} options={{ cutout: '72%', plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => tr('{0}: {1} год', c.label, formatHours(Number(c.raw))) } } } }} />
-      </div>
-      <div className="flex min-w-0 grow flex-col gap-1.5 text-[13px]">
-        {rows.slice(0, 8).map((r, i) => (
-          <div key={r.key} className="flex items-center gap-2">
-            <span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: PALETTE[i % PALETTE.length] }} />
-            <span className="min-w-0 grow truncate">{r.label}</span>
+    <div className="flex flex-col gap-3">
+      {(all ? rows : rows.slice(0, 5)).map((r) => (
+        <div key={r.key} className="flex flex-col gap-1.5">
+          <div className="flex items-center gap-2">
+            {r.href
+              ? <a href={r.href} target="_blank" rel="noreferrer" title={r.label} className="min-w-0 grow truncate hover:text-accent">{r.label}</a>
+              : <span title={r.label} className="min-w-0 grow truncate">{r.label}</span>}
             <b className="tabular-nums">{formatHours(r.hours)}</b>
-            <span className="w-10 text-right text-[12px] text-muted">{total ? Math.round((r.hours / total) * 100) : 0}%</span>
+            <span className="w-[38px] text-right text-[13px] text-muted">{Math.round((r.hours / total) * 100)}%</span>
           </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function TopIssues({ rows, titles, baseUrl }: { rows: GroupRow[]; titles: Map<number, string>; baseUrl: string }): ReactElement {
-  // rows не порожній (панель лише за наявності записів); 0 год — без ділення на нуль
-  const max = (rows[0] as GroupRow).hours || 1;
-  const issues = rows.filter((r) => r.key !== NO_ISSUE_KEY).slice(0, 10);
-  const none = rows.find((r) => r.key === NO_ISSUE_KEY);
-  return (
-    <div className="flex flex-col gap-2">
-      {issues.map((r) => (
-        <div key={r.key} className="flex items-center gap-3 text-[13px]">
-          <a href={`${baseUrl}/issues/${r.key}`} target="_blank" rel="noreferrer" className="flex min-w-0 grow items-center gap-1.5 hover:text-accent">
-            <span className="shrink-0 text-muted">#{r.key}</span>
-            <span className="truncate">{titles.get(Number(r.key)) ?? ''}</span>
-            <External size={12} className="shrink-0 text-muted" />
-          </a>
-          <div className="h-1.5 w-24 shrink-0 rounded-full bg-track"><div className="h-full rounded-full bg-accent" style={{ width: `${(r.hours / max) * 100}%` }} /></div>
-          <b className="w-12 shrink-0 text-right tabular-nums">{formatHours(r.hours)}</b>
+          <div className="h-[7px] rounded-full bg-track"><div className="h-full rounded-full bg-accent" style={{ width: `${(r.hours / max) * 100}%` }} /></div>
         </div>
       ))}
-      {none && (
-        <div className="flex items-center gap-3 border-t border-line pt-2 text-[13px] text-muted">
-          <span className="grow">{trx('Без задачі ({0} зап.)', none.count)}</span>
-          <b className="w-12 text-right tabular-nums text-fg">{formatHours(none.hours)}</b>
-        </div>
-      )}
+      {rows.length > 5 && !all && <Button size="sm" variant="ghost" className="self-start text-accent!" onClick={() => setAll(true)}>{tr('Показати всі ({0})', rows.length)}</Button>}
     </div>
   );
 }

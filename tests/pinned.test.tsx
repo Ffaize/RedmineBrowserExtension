@@ -17,7 +17,9 @@ const REPORTS = issue(100, 'Сторінка звітів', [1, 'Bug']);
 const CSV = issue(101, 'Імпорт CSV', [1, 'Bug']);
 const OTHER = issue(500, 'Чужа задача', [1, 'Bug']);
 
-const group = (title: string): HTMLElement => (screen.getByText(title).parentElement as HTMLElement);
+const LAST = 'Останні';
+const MY = 'Закріплені й мої';
+const group = (name: string): Promise<HTMLElement> => screen.findByRole('region', { name }, { timeout: 2000 });
 
 describe('storage: закріплені задачі', () => {
   it('порожньо за замовчуванням; toggle додає в кінець і прибирає; сміття відкидається', async () => {
@@ -51,38 +53,36 @@ async function pick(pinned: number[], extra: Record<string, Handler> = {}) {
 describe('LogPick — закріплені', () => {
   it('без закріплених блоку немає', async () => {
     await pick([]);
-    await screen.findByText('Нещодавні');
-    expect(screen.queryByText('Закріплені')).toBeNull();
+    await group(LAST);
+    expect(screen.queryByText(MY)).toBeNull();
   });
 
-  it('закріплені — першим блоком у порядку закріплення, з годинами за сьогодні, без дублів нижче', async () => {
+  it('закріплені — у порядку закріплення; вже показане в «Останніх» не дублюється', async () => {
     const { ctx, user } = await pick([500, 100]);
-    const pinned = group(await screen.findByText('Закріплені').then((e) => e.textContent as string));
-    await waitFor(() => expect(within(pinned).getAllByRole('button', { name: /^Відкріпити/ }).map((b) => b.getAttribute('aria-label'))).toEqual(['Відкріпити #500', 'Відкріпити #100']));
-    expect(within(pinned).getByText('2 год')).toBeTruthy();
-    // #100 логував сьогодні, але він уже в закріплених
-    expect(screen.queryByText('Вже логував сьогодні')).toBeNull();
-    await user.click(within(pinned).getByText('Чужа задача'));
+    const mine = await group(MY);
+    await waitFor(() => expect(within(mine).getAllByRole('button', { name: /^Відкріпити/ }).map((b) => b.getAttribute('aria-label'))).toEqual(['Відкріпити #500']));
+    // #100 логував сьогодні — він угорі, з годинами й шпилькою
+    const last = within(await group(LAST));
+    expect(last.getByText('сьогодні 2 год')).toBeTruthy();
+    expect(last.getByRole('button', { name: 'Відкріпити #100' })).toBeTruthy();
+    await user.click(within(mine).getByText('Чужа задача'));
     expect(ctx.go.details).toHaveBeenCalledWith(expect.objectContaining({ id: 500 }), undefined);
     expect(ctx.go.details).toHaveBeenCalledTimes(1);
   });
 
-  it('шпилька на рядку: закріпити → блок з’являється; відкріпити — зникає одразу', async () => {
+  it('шпилька на рядку закріплює й відкріплює', async () => {
     const { user } = await pick([]);
-    await screen.findByText('Нещодавні');
-    await user.click(within(group('Нещодавні')).getByRole('button', { name: 'Закріпити #101' }));
+    await user.click(await within(await group(LAST)).findByRole('button', { name: 'Закріпити #101' }));
     expect(await loadPinned()).toEqual([101]);
-    const pinned = group(await screen.findByText('Закріплені').then((e) => e.textContent as string));
-    expect(within(pinned).getByText('Імпорт CSV')).toBeTruthy();
-    await user.click(within(pinned).getByRole('button', { name: 'Відкріпити #101' }));
-    await waitFor(() => expect(screen.queryByText('Закріплені')).toBeNull());
+    await user.click(await screen.findByRole('button', { name: 'Відкріпити #101' }));
+    expect(await screen.findByRole('button', { name: 'Закріпити #101' })).toBeTruthy();
     expect(await loadPinned()).toEqual([]);
   });
 
   it('у пошуку теж можна закріпити', async () => {
     const { user } = await pick([]);
     await user.type(await screen.findByLabelText('Пошук задачі'), 'Чужа');
-    const found = group(await screen.findByText('Знайдено', {}, { timeout: 2000 }).then((e) => e.textContent as string));
+    const found = await group('Знайдено');
     await user.click(await within(found).findByRole('button', { name: 'Закріпити #500' }));
     expect(await loadPinned()).toEqual([500]);
   });
@@ -93,8 +93,8 @@ describe('LogPick — закріплені', () => {
     await pick([100], {
       'GET /issues.json': (c) => (c.url.searchParams.get('issue_id') === '100' ? new Response('', { status: 500 }) : base(c)),
     });
-    await screen.findByText('Вже логував сьогодні');
-    expect(screen.queryByText('Закріплені')).toBeNull();
+    await screen.findByText('Імпорт CSV');
+    expect(screen.queryByText(MY)).toBeNull();
   });
 });
 
@@ -136,17 +136,19 @@ describe('Таски — закріплені', () => {
     return userEvent.setup();
   }
 
-  const section = (title: string): HTMLElement => screen.getByText(title).closest('section') as HTMLElement;
+  const section = (name: string): HTMLElement => screen.getByRole('region', { name });
+  const PINNED = /^Закріплені · /;
 
-  it('блок «Закріплені» вгорі з екшенами, закріплені прибираються з груп проєктів; чужі теж показуються', async () => {
+  it('блок «Закріплені» вгорі з екшенами, закріплені прибираються з решти груп; чужі теж показуються', async () => {
     await open([9, 2]);
-    await screen.findByText('Закріплені');
+    await screen.findByText(PINNED);
     const ids = within(section('Закріплені')).getAllByText(/^#\d+$/).map((e) => e.textContent);
     expect(ids).toEqual(['#9', '#2']);
     expect(document.querySelectorAll('section')[0]).toBe(section('Закріплені'));
-    expect(within(section('PortX')).queryByText('#2')).toBeNull();
-    expect(within(section('PortX')).getByText('#1')).toBeTruthy();
-    expect(within(section('Закріплені')).getAllByRole('button', { name: 'Взяти в роботу' })).toHaveLength(2);
+    expect(within(section('Далі')).queryByText('#2')).toBeNull();
+    expect(within(section('Далі')).getByText('#1')).toBeTruthy();
+    expect(within(screen.getByTestId('task-2')).getByRole('button', { name: 'Взяти в роботу' })).toBeTruthy();
+    expect(within(screen.getByTestId('task-9')).getByRole('button', { name: 'Взяти на себе' })).toBeTruthy();
     // лічильник вкладки — лише мої
     expect(screen.getByRole('tab', { name: /Таски/ }).textContent).toContain('3');
   });
@@ -154,15 +156,19 @@ describe('Таски — закріплені', () => {
   it('без закріплених блоку немає; шпилька на рядку закріплює', async () => {
     const user = await open([]);
     await screen.findByText('#1');
-    expect(screen.queryByText('Закріплені')).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Закріпити #3' }));
-    await screen.findByText('Закріплені');
+    expect(screen.queryByText(PINNED)).toBeNull();
+    await user.click(within(screen.getByTestId('task-3')).getByRole('button', { name: 'Інші дії' }));
+    await user.click(screen.getByRole('button', { name: 'Закріпити' }));
+    await screen.findByText(PINNED);
     expect(await loadPinned()).toEqual([3]);
+    await user.click(within(screen.getByTestId('task-3')).getByRole('button', { name: 'Інші дії' }));
+    await user.click(screen.getByRole('button', { name: 'Відкріпити' }));
+    await waitFor(() => expect(screen.queryByText(PINNED)).toBeNull());
   });
 
   it('усі мої закріплені — без «Нічого не знайдено»', async () => {
     await open([1, 2, 3]);
-    await screen.findByText('Закріплені');
+    await screen.findByText(PINNED);
     await waitFor(() => expect(within(section('Закріплені')).getAllByText(/^#\d+$/)).toHaveLength(3));
     expect(screen.queryByText('Нічого не знайдено')).toBeNull();
   });

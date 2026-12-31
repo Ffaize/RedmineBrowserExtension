@@ -1,5 +1,5 @@
-/** Зв'язки між задачами: вид трекера, дерево «батько → діти», related і розкладка графа (чисті функції). */
-import type { IdName, Issue, IssueStatus } from '../types/redmine';
+/** Зв'язки між задачами: вид трекера, батьки й діти, related і розкладка графа (чисті функції). */
+import type { IdName, Issue } from '../types/redmine';
 import { groupIssues, normName } from './taskActions';
 import { tr } from './i18n';
 
@@ -63,72 +63,27 @@ export function blockersOf(issue: Issue): number[] {
   });
 }
 
-// ── Дерево ──────────────────────────────────────────────────
+// ── Батьки й діти ───────────────────────────────────────────
 
-export interface TaskNode {
-  issue: Issue;
-  /** Задача зі списку; false — чужа, показана заради контексту */
-  own: boolean;
-  /** Гілки, де є задачі зі списку — видно завжди */
-  children: TaskNode[];
-  /** Решта дочірніх — згорнуті */
-  extra: TaskNode[];
-}
-
-export interface TreeGroup {
-  project: IdName;
-  roots: TaskNode[];
-  /** Скільки задач зі списку в групі */
-  count: number;
-}
-
-/**
- * Дерева зі списку задач + їхні батьки та діти з net. Групи — за проєктом кореня,
- * порядок усюди як у groupIssues (статус, потім новіші).
- */
-export function buildTrees(list: Issue[], net: Map<number, Issue>, statuses: IssueStatus[]): TreeGroup[] {
-  const own = new Set(list.map((i) => i.id));
-  const all = new Map(net);
-  // Зі списку — свіжіші за net, але parent беремо звідки є
-  for (const i of list) all.set(i.id, { ...net.get(i.id), ...i });
-
-  const kids = new Map<number, Issue[]>();
-  for (const i of all.values()) {
-    if (i.parent) kids.set(i.parent.id, [...(kids.get(i.parent.id) ?? []), i]);
+/** Батьки задачі від кореня до найближчого — «Епік › Сторі». Невидимий батько обриває ланцюжок. */
+export function parentsOf(issue: Issue, net: ReadonlyMap<number, Issue>): Issue[] {
+  const out: Issue[] = [];
+  const seen = new Set([issue.id]);
+  let id = (net.get(issue.id) ?? issue).parent?.id;
+  while (id !== undefined && !seen.has(id)) {
+    seen.add(id);
+    const up = net.get(id);
+    if (!up) break;
+    out.unshift(up);
+    id = up.parent?.id;
   }
-
-  const roots = new Map<number, Issue>();
-  for (const i of list) {
-    const seen = new Set<number>();
-    let top = all.get(i.id) as Issue; // щойно доданий
-    for (let up: Issue | undefined = top; up && !seen.has(up.id); up = up.parent && all.get(up.parent.id)) {
-      seen.add(up.id);
-      top = up;
-    }
-    roots.set(top.id, top);
-  }
-
-  const placed = new Set<number>();
-  const sorted = (issues: Issue[]): Issue[] => groupIssues(issues, statuses).flatMap((g) => g.issues);
-  const build = (issue: Issue): TaskNode => {
-    placed.add(issue.id);
-    const nodes = sorted((kids.get(issue.id) ?? []).filter((k) => !placed.has(k.id))).map(build);
-    return {
-      issue, own: own.has(issue.id),
-      children: nodes.filter(hasOwn),
-      // Сусіди по чужому батьку в net не потрапляють; тут — діти моїх задач
-      extra: nodes.filter((n) => !hasOwn(n)),
-    };
-  };
-  return groupIssues([...roots.values()], statuses).map((g) => {
-    // Цикл батьків дає кілька «коренів» одного дерева — беремо перший
-    const nodes = g.issues.flatMap((i) => (placed.has(i.id) ? [] : [build(i)]));
-    return { project: g.project, roots: nodes, count: nodes.reduce((n, r) => n + countOwn(r), 0) };
-  });
+  return out;
 }
 
-const hasOwn = (n: TaskNode): boolean => n.own || n.children.length > 0;
-const countOwn = (n: TaskNode): number => (n.own ? 1 : 0) + n.children.reduce((sum, c) => sum + countOwn(c), 0);
+/** Дочірні задачі, яких немає у списку (`listed`), — за номером. */
+export function childrenOf(id: number, net: ReadonlyMap<number, Issue>, listed: ReadonlySet<number>): Issue[] {
+  return [...net.values()].filter((i) => i.parent?.id === id && !listed.has(i.id)).sort((a, b) => a.id - b.id);
+}
 
 // ── Прогрес епіка ───────────────────────────────────────────
 

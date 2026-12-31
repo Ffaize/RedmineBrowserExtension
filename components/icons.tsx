@@ -113,4 +113,14 @@ export const LinkIcon = (p: P): ReactElement => (
 export const Graph = (p: P): ReactElement => (
   <Svg {...p}><circle cx="6" cy="12" r="3" /><circle cx="18" cy="5" r="3" /><circle cx="18" cy="19" r="3" /><path d="m8.6 10.5 6.8-4M8.6 13.5l6.8 4" /></Svg>
 );
+/** Стрік: вогник */
+export const Flame = (p: P): ReactElement => <Svg {...p}><path d="M12 3c1 4 6 6 6 11a6 6 0 0 1-12 0c0-2 1-3.500 2-4.500 0 2 1 3 2 3 1-3-1-5 2-9.500z" /></Svg>;
+/** Відсутність: пальма */
+export const Palm = (p: P): ReactElement => <Svg {...p}><path d="M13 9a5 5 0 0 0-9-1M13 9a5 5 0 0 1 8 1M13 9c-3 0-6 2-6 5M13 9c1 4 0 9-2 12M5 21h13" /></Svg>;
+export const Money = (p: P): ReactElement => <Svg {...p}><rect x="2" y="6" width="20" height="12" rx="3" /><circle cx="12" cy="12" r="2.5" /></Svg>;
+export const Plug = (p: P): ReactElement => <Svg {...p}><path d="M9 2v6M15 2v6M6 8h12v3a6 6 0 0 1-12 0zM12 17v5" /></Svg>;
+export const Sun = (p: P): ReactElement => <Svg {...p}><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.500 1.500M17.500 17.500 19 19M5 19l1.500-1.500M17.500 6.500 19 5" /></Svg>;
+export const Database = (p: P): ReactElement => <Svg {...p}><ellipse cx="12" cy="5" rx="8" ry="3" /><path d="M4 5v14c0 1.700 3.600 3 8 3s8-1.300 8-3V5M4 12c0 1.700 3.600 3 8 3s8-1.300 8-3" /></Svg>;
 export const Filter = (p: P): ReactElement => <Svg {...p}><path d="M3 5h18l-7 8.5V20l-4-2v-4.5z" /></Svg>;
+/** Ручка для перетягування */
+export const Grip = (p: P): ReactElement => <Svg {...p}><path strokeWidth="3" d="M9 5h.01M9 12h.01M9 19h.01M15 5h.01M15 12h.01M15 19h.01" /></Svg>;

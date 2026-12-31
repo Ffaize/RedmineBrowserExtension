@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { badgeText, daysWord, formatHours, formatSigned, parseHours, plural, round2 } from '../lib/format';
+import { badgeText, daysWord, formatHours, parseHours, plural, round2 } from '../lib/format';
 
 describe('format', () => {
   it('години десяткові без зайвого .0 (SPEC: «5.5», не «5.50» / «8.0»)', () => {
@@ -15,13 +15,6 @@ describe('format', () => {
     expect(round2(1.005)).toBe(1.01);
     expect(round2(0.1 + 0.7)).toBe(0.8);
     expect(round2(-1.234)).toBe(-1.23);
-  });
-
-  it('різниця зі знаком', () => {
-    expect(formatSigned(2)).toBe('+2');
-    expect(formatSigned(-1.5)).toBe('−1.5');
-    expect(formatSigned(0)).toBe('0');
-    expect(formatSigned(0.001)).toBe('0');
   });
 
   it('бейдж: «5.5», без «.0», не довше 4 символів', () => {

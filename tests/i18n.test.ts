@@ -39,6 +39,10 @@ const DYNAMIC = [
   NO_ISSUE_LABEL,
   'день', 'дні', 'днів', 'днях',
   'задача', 'задачі', 'задач',
+  'запис', 'записи', 'записів',
+  'година', 'години', 'годин',
+  'В роботі', 'Чекає на інших', 'Далі',
+  'Скільки годин?', 'Коментар?', 'З якої до якої?',
 ];
 
 const placeholders = (s: string): string[] => [...s.matchAll(/\{\d+\}/g)].map((m) => m[0]).sort();
@@ -48,6 +52,13 @@ describe('i18n', () => {
     const used = new Set([...usedKeys(), ...DYNAMIC]);
     expect([...used].filter((k) => !(k in EN))).toEqual([]);
     expect(Object.keys(EN).filter((k) => !used.has(k))).toEqual([]);
+  });
+
+  it('«Скасувати»: у формі — Cancel, у тості — Undo; українською однаково', () => {
+    setLang('en');
+    expect([tr('Скасувати'), tr('Скасувати§дію')]).toEqual(['Cancel', 'Undo']);
+    setLang('uk');
+    expect([tr('Скасувати'), tr('Скасувати§дію')]).toEqual(['Скасувати', 'Скасувати']);
   });
 
   it('переклади зберігають підстановки', () => {

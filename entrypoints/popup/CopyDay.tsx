@@ -5,15 +5,15 @@ import { Check, Copy } from '../../components/icons';
 import { EmptyState } from '../../components/States';
 import { createEntries, deleteEntries, getIssuesByIds } from '../../lib/data';
 import { normAfterAbsences } from '../../lib/absences';
-import { formatDayShort, todayISO } from '../../lib/dates';
+import { formatDayShort, todayISO, type ISODate } from '../../lib/dates';
 import { formatHours, parseHours, round2 } from '../../lib/format';
 import { sendMessage } from '../../lib/messages';
 import { statsConfig } from '../../lib/notifications';
 import { errorMessage } from '../../lib/redmine';
 import { openDates } from '../../lib/rules';
-import { entriesByDay, hoursByDay, lastDayWithEntries } from '../../lib/stats';
+import { lastDayWithEntries, sumHours } from '../../lib/stats';
 import type { TimeEntry } from '../../types/redmine';
-import { Footer, ScreenHeader } from './parts';
+import { Footer, ScreenHeader, entriesOn } from './parts';
 import type { PopupCtx } from './types';
 import { tr } from '../../lib/i18n';
 import { trx } from '../../components/trx';
@@ -24,16 +24,17 @@ interface Row {
   hours: string;
 }
 
-export default function CopyDay({ ctx }: { ctx: PopupCtx }): ReactElement {
+/** `from` — день, з якого копіюємо; без нього — останній день із записами до сьогодні. */
+export default function CopyDay({ ctx, from }: { ctx: PopupCtx; from?: ISODate }): ReactElement {
   const s = ctx.settings;
   const toast = useToast();
   const now = new Date();
   const today = todayISO(now);
   const recent = useMemo(() => ctx.recent ?? [], [ctx.recent]);
-  const source = useMemo(() => lastDayWithEntries(recent, today), [recent, today]);
+  const source = useMemo(() => from ?? lastDayWithEntries(recent, today), [from, recent, today]);
   const open = openDates(now, s.rules, s.workdays).filter((d) => d !== source);
-  // Сьогодні завжди відкрите і не є джерелом (джерело — день до сьогодні)
-  const [target, setTarget] = useState(today);
+  // Сьогодні завжди відкрите; якщо копіюємо саме з нього — перший інший відкритий день
+  const [target, setTarget] = useState(open[0] ?? today);
   const norm = normAfterAbsences(target, statsConfig(s, ctx.absences));
   const [rows, setRows] = useState<Row[]>([]);
   const [titles, setTitles] = useState<Map<number, string>>(new Map());
@@ -42,15 +43,16 @@ export default function CopyDay({ ctx }: { ctx: PopupCtx }): ReactElement {
 
   useEffect(() => {
     if (!source) return;
-    const list = entriesByDay(recent).get(source) as TimeEntry[]; // день-джерело за визначенням має записи
+    const list = entriesOn(ctx, source);
     setRows(list.map((e) => ({ entry: e, on: true, hours: formatHours(e.hours) })));
     const ids = list.flatMap((e) => (e.issue ? [e.issue.id] : []));
     getIssuesByIds(s, ids).then((l) => setTitles(new Map(l.map((i) => [i.id, i.subject])))).catch(() => undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [source, recent, s]);
 
   const selected = rows.filter((r) => r.on && (parseHours(r.hours) ?? 0) > 0);
   const addHours = round2(selected.reduce((acc, r) => acc + (parseHours(r.hours) as number), 0)); // у selected години > 0
-  const result = round2((hoursByDay(recent).get(target) ?? 0) + addHours);
+  const result = round2(sumHours(entriesOn(ctx, target)) + addHours);
 
   const copy = async (): Promise<void> => {
     setSaving(true);
@@ -70,7 +72,8 @@ export default function CopyDay({ ctx }: { ctx: PopupCtx }): ReactElement {
       }
       await sendMessage({ type: 'entriesChanged' });
       await ctx.reload(false);
-      ctx.go.overview();
+      if (from) ctx.go.day(target);
+      else ctx.go.overview();
       toast({
         text: tr('Скопійовано {0} зап. · {1} год', selected.length, formatHours(addHours)),
         duration: s.form.undoSeconds * 1000,
@@ -89,7 +92,7 @@ export default function CopyDay({ ctx }: { ctx: PopupCtx }): ReactElement {
 
   return (
     <>
-      <ScreenHeader title={tr('Копіювати день')} sub={source ? tr('з {0}', formatDayShort(source)) : undefined} onBack={ctx.go.overview} />
+      <ScreenHeader title={tr('Копіювати день')} sub={source ? tr('з {0}', formatDayShort(source)) : undefined} onBack={from ? () => ctx.go.day(from) : ctx.go.overview} />
       <div className="scroll-thin flex grow flex-col gap-3 overflow-x-hidden overflow-y-auto px-4 pb-4">
         {!source ? (
           <EmptyState icon={<Copy size={20} />} title={tr('Немає записів за останні дні')} text={tr('Копіювати поки нічого — спершу залогуй хоча б один день.')} />
@@ -101,7 +104,7 @@ export default function CopyDay({ ctx }: { ctx: PopupCtx }): ReactElement {
                   <button
                     type="button" role="checkbox" aria-checked={r.on} aria-label={tr('Копіювати запис')}
                     onClick={() => setRows(rows.map((x, j) => (j === i ? { ...x, on: !x.on } : x)))}
-                    className={cx('flex h-5 w-5 shrink-0 items-center justify-center rounded-md cursor-pointer', r.on ? 'bg-accent text-white' : 'bg-chip')}
+                    className={cx('flex h-5 w-5 shrink-0 items-center justify-center rounded-md cursor-pointer', r.on ? 'bg-accent text-on-accent' : 'bg-chip')}
                   >
                     {r.on && <Check size={13} />}
                   </button>

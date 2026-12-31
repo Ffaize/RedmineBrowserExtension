@@ -90,7 +90,7 @@ describe('WeekCard — крайові випадки', () => {
     vi.useFakeTimers();
     const entries = [entry('2026-12-01', 2, { project: [3, 'Internal'] }), entry('2026-12-01', 1, { issue: 100 })];
     const w = monthWeeks(entries, '2026-12', '2026-12-02', cfg, {}, at('2026-12-02'))[0]!;
-    const { container } = render(<WeekCard week={w} today="2026-12-02" issueTitles={new Map()} />);
+    const { container } = render(<WeekCard week={w} today="2026-12-02" issues={new Map()} />);
     const segs = container.querySelectorAll<HTMLElement>('.anim-bar > span');
     fireEvent.mouseEnter(segs[0] as HTMLElement);
     act(() => { vi.advanceTimersByTime(TIP_SHOW_DELAY); });

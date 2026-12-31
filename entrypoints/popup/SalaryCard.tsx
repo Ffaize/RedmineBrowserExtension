@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactElement } from 'react';
-import { Eye, EyeOff } from '../../components/icons';
+import { Eye, EyeOff, Money } from '../../components/icons';
 import { IconButton, cx } from '../../components/ui';
 import { getPayHistory, getUsdRate } from '../../lib/data';
 import { formatDM, monthEnd, todayISO, type MonthKey } from '../../lib/dates';
@@ -11,8 +11,8 @@ import type { TimeEntry } from '../../types/redmine';
 import type { PopupCtx } from './types';
 
 /** Приблизна зарплата за обраний місяць. Суми сховані, доки не натиснуто «око»; до того й курс не запитується. */
-export function SalaryCard({ ctx, entries }: { ctx: PopupCtx; entries: TimeEntry[] }): ReactElement {
-  const { settings: s, month, okMarks, absences, salaryShown: shown } = ctx;
+export function SalaryCard({ ctx, month, entries }: { ctx: PopupCtx; month: MonthKey; entries: TimeEntry[] }): ReactElement {
+  const { settings: s, okMarks, absences, salaryShown: shown } = ctx;
   const today = todayISO();
   const rateDate = salaryRateDate(month, today);
   const [usd, setUsd] = useState<{ date: string; rate: number | null } | null>(null);
@@ -36,8 +36,9 @@ export function SalaryCard({ ctx, entries }: { ctx: PopupCtx; entries: TimeEntry
   const money = (n: number): string => (est?.over ? formatMoney(n, true) : `≈ ${formatMoney(n)}`);
 
   return (
-    <div className="rounded-2xl bg-card px-4 py-2.5 text-[13px]">
+    <div className="shrink-0 rounded-2xl bg-card py-1.5 pr-2 pl-3.5 text-[13px]">
       <div className="flex items-center gap-2">
+        <Money size={17} className="text-muted" />
         <span className="grow font-semibold">{tr('Зарплата')}</span>
         {!shown && <span className="text-muted" aria-hidden="true">••••••</span>}
         <IconButton label={shown ? tr('Сховати суми') : tr('Показати суми')} onClick={() => ctx.setSalaryShown(!shown)}>
@@ -49,7 +50,7 @@ export function SalaryCard({ ctx, entries }: { ctx: PopupCtx; entries: TimeEntry
         <div className="pb-1 text-bad">{tr('Не вдалося отримати курс НБУ. Спробуй пізніше.')}</div>
       )}
       {shown && est && rate !== null && (
-        <div className="flex flex-col gap-1 pb-1">
+        <div className="flex flex-col gap-1 pr-2 pb-2">
           {!est.over && <Line label={tr('Зароблено зараз · {0} год', formatHours(est.hours))} value={money(est.earned)} />}
           <Line strong label={est.over ? tr('На руки за місяць · {0} год', formatHours(est.hours)) : tr('Прогноз на кінець місяця · {0} год', formatHours(est.forecastHours))} value={money(est.forecast)} />
           {s.salary.base > 0 && (

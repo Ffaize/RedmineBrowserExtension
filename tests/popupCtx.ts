@@ -6,7 +6,7 @@ import { CONFIGURED } from './dom';
 
 export function makeCtx(over: Partial<PopupCtx> = {}): PopupCtx {
   return {
-    settings: CONFIGURED, okMarks: {}, absences: [], recent: [], monthEntries: [], month: '2026-12' as MonthKey, setMonth: vi.fn(),
+    settings: CONFIGURED, okMarks: {}, absences: [], recent: [], versions: [], monthEntries: [], month: '2026-12' as MonthKey, setMonth: vi.fn(),
     salaryShown: false, setSalaryShown: vi.fn(),
     sprint: null, meta: { lastActivityId: null, bestStreak: 0 }, refreshing: false, error: null,
     reload: vi.fn(async () => undefined),

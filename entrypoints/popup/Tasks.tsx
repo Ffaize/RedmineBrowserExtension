@@ -1,28 +1,27 @@
-import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
 import { browser } from 'wxt/browser';
 import type { IdName, Issue, IssueStatus } from '../../types/redmine';
 import { ACTION_ICON } from '../../components/actionIcons';
-import { Alert, Chat, Check, ChevronDown, Clock, Filter, Graph, LinkIcon, Search } from '../../components/icons';
+import { Alert, Chat, Check, Clock, Dots, External, Filter, Graph, LinkIcon, Pin, Search } from '../../components/icons';
 import { CenterState, EmptyState, SkeletonRows } from '../../components/States';
 import { usePinned, usePinnedIssues } from '../../components/hooks';
 import { IssueIdButton } from '../../components/IssueIdButton';
-import { PinButton } from '../../components/PinButton';
 import { StatusBadge } from '../../components/StatusBadge';
-import { TrackerBadge } from '../../components/TrackerBadge';
+import { TRACKER_STYLE, TrackerBadge } from '../../components/TrackerBadge';
 import { useToast } from '../../components/Toast';
 import { Button, IconButton, Spinner, cx } from '../../components/ui';
 import {
   OPEN_FRESH_MS, findMergeRequests, getAllowedStatuses, getFreshIssue, getIssueNet, getMe, getMrComments, getMyTasks, getStatuses, runAction, takeIssue, type Force,
 } from '../../lib/data';
-import { buildTrees, relatedOf, relationLabel, type RelatedIssue, type TaskNode, type TreeGroup } from '../../lib/issueGraph';
+import { childrenOf, parentsOf, relatedOf, relationLabel, trackerKind, type RelatedIssue } from '../../lib/issueGraph';
 import { isReviewStatus, newCount, type MrComments, type MrSeen } from '../../lib/mrComments';
 import { cacheClear, loadMrSeen, loadTaskFilter, markMrSeen, saveTaskFilter } from '../../lib/storage';
 import { todayISO } from '../../lib/dates';
 import { daysWord } from '../../lib/format';
 import { errorMessage } from '../../lib/redmine';
 import {
-  actionInputs, blockedReason, ChooseUserError, describeValue, fieldLabel, filterSize, inputDefault, isActionAvailable, keepsValue, matchesFilter,
-  mrAnswerKey, MrNotFoundError, needsForm, NO_FILTER, PartialError, pendingInputs, planSummary, splitByAssignee, staleDays, takeAction, whoAnswerKey, type ActionInput, type TaskAction, type TaskFilter,
+  actionInputs, blockedReason, ChooseUserError, describeValue, fieldLabel, filterSize, groupByStage, inputDefault, isActionAvailable, keepsValue, matchesFilter,
+  mrAnswerKey, MrNotFoundError, needsForm, NO_FILTER, PartialError, pendingInputs, planSummary, splitByAssignee, staleDays, takeAction, whoAnswerKey, type ActionInput, type TaskAction, type TaskFilter, type TaskStage,
 } from '../../lib/taskActions';
 import { PopupHeader } from './Header';
 import { TaskFilters } from './TaskFilters';
@@ -38,9 +37,8 @@ interface OpenForm {
   choose?: { change: number; users: IdName[] };
 }
 
-/** Глибше цього рівня відступ у дереві не росте — popup вузький. */
-const MAX_INDENT = 4;
-const INDENT = 14;
+/** Заголовки груп за тим, на кому зараз м’яч */
+const STAGE_LABELS: Record<TaskStage, string> = { work: 'В роботі', wait: 'Чекає на інших', next: 'Далі' };
 
 export default function Tasks({ ctx }: { ctx: PopupCtx }): ReactElement {
   const s = ctx.settings;
@@ -61,7 +59,6 @@ export default function Tasks({ ctx }: { ctx: PopupCtx }): ReactElement {
   const [netFailed, setNetFailed] = useState(false);
   const [filter, setFilter] = useState<TaskFilter>(NO_FILTER);
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [openKids, setOpenKids] = useState<Set<number>>(new Set());
 
   const load = useCallback(async (force: Force) => {
     setLoading(true);
@@ -128,16 +125,16 @@ export default function Tasks({ ctx }: { ctx: PopupCtx }): ReactElement {
     return () => { stale = true; };
   }, [s, netIds, issues]);
 
-  const { groups, teamGroups, pinnedList } = useMemo(() => {
+  const { groups, team, pinnedList } = useMemo(() => {
     const q = query.trim().replace(/^#/, '').toLowerCase();
     const match = (i: Issue): boolean => matchesFilter(i, filter)
       && (!q || String(i.id).includes(q) || i.subject.toLowerCase().includes(q) || i.project.name.toLowerCase().includes(q));
-    // Закріплені — окремим блоком угорі, з груп проєктів прибираються
+    // Закріплені — окремим блоком угорі, з решти груп прибираються
     const isPinned = new Set(pinnedAll.map((i) => i.id));
     const rest = (list: Issue[]): Issue[] => list.filter((i) => match(i) && !isPinned.has(i.id));
     return {
-      groups: buildTrees(rest(split.mine), net, statuses),
-      teamGroups: buildTrees(rest(split.team), net, statuses),
+      groups: groupByStage(rest(split.mine), statuses),
+      team: groupByStage(rest(split.team), statuses).flatMap((g) => g.issues),
       // net скидається після екшенів, а кеш закріплених — ні: беремо свіжіше
       pinnedList: pinnedAll.map((i) => net.get(i.id) ?? i).filter(match),
     };
@@ -207,73 +204,57 @@ export default function Tasks({ ctx }: { ctx: PopupCtx }): ReactElement {
     else await run(issue, action, {});
   };
 
-  const actions = s.tasks.actions.filter((a) => a.enabled);
+  const enabled = s.tasks.actions.filter((a) => a.enabled);
+  // Час логується окремою кнопкою-годинником біля кожної задачі
+  const actions = enabled.filter((a) => a.type !== 'log');
+  const logName = enabled.find((a) => a.type === 'log')?.name ?? tr('Залогувати час');
   const isClosed = (i: Issue): boolean => statuses.find((x) => x.id === i.status.id)?.is_closed === true;
   const canTake = (i: Issue): boolean => i.assigned_to?.id !== meId && !isClosed(i);
   const total = issues?.length ?? 0;
   const mineTotal = split.mine.length;
-  const teamTotal = teamGroups.reduce((n, g) => n + g.count, 0);
+  // Кілька проєктів — підписуємо, з якого задача
+  const listed = new Set([...(issues ?? []), ...pinnedAll].map((i) => i.id));
+  const manyProjects = new Set([...(issues ?? []), ...pinnedAll].map((i) => i.project.id)).size > 1;
 
-  const toggleKids = (id: number): void => setOpenKids((prev) => {
-    const next = new Set(prev);
-    if (!next.delete(id)) next.add(id);
-    return next;
-  });
-
-  /** Рядок задачі й усе її піддерево; project — проєкт групи (інший — підписуємо). */
-  const renderNode = (node: TaskNode, withActions: boolean, project: number, depth = 0): ReactElement[] => {
-    const { issue, children, extra } = node;
-    // Моя, але не з цього списку (закріплена чи відсіяна пошуком) — теж моя
-    const own = node.own || issue.assigned_to?.id === meId;
-    const open = openKids.has(issue.id);
-    return [
-      renderRow(issue, withActions && own, {
-        depth, own, otherProject: issue.project.id !== project,
-        kids: extra.length ? { count: extra.length, open, onToggle: () => toggleKids(issue.id) } : undefined,
-      }),
-      ...[...children, ...(open ? extra : [])].flatMap((c) => renderNode(c, withActions, project, depth + 1)),
-    ];
-  };
-
-  const renderGroups = (list: TreeGroup[], withActions: boolean): ReactElement[] => list.map((g, gi) => (
-    <section key={g.project.id} className="anim-rise flex flex-col gap-1.5" style={{ animationDelay: `${gi * 40}ms` }}>
-      <div className="flex items-center gap-1.5 px-1 text-[12px] font-medium text-muted">
-        <span className="truncate">{g.project.name}</span>
-        <span className="rounded-full bg-chip px-1.5 py-px text-[11px] font-semibold">{g.count}</span>
-      </div>
-      <div className="overflow-hidden rounded-2xl bg-card">
-        {g.roots.flatMap((n) => renderNode(n, withActions, g.project.id))}
-      </div>
+  const renderGroup = (title: string, list: Issue[]): ReactElement => (
+    <section key={title} aria-label={title} className="anim-rise flex shrink-0 flex-col gap-1.5">
+      <h2 className="px-1 text-[12px] font-semibold text-muted">{title} · {list.length}</h2>
+      <div className="overflow-hidden rounded-2xl bg-card">{list.map((issue) => renderRow(issue, true))}</div>
     </section>
-  ));
+  );
 
-  const renderRow = (issue: Issue, withActions: boolean, place: RowPlace = FLAT): ReactElement => (
-          <TaskRow
-            key={issue.id}
-            issue={issue}
-            place={place}
-            stale={issue.assigned_to?.id === meId && !isClosed(issue) ? staleDays(issue, todayISO()) : null}
-            related={place.own ? relatedOf({ ...net.get(issue.id), ...issue }, net) : []}
-            urlOf={(id) => `${s.url}/issues/${id}`}
-            actions={[...(canTake(issue) ? [take] : []), ...(withActions ? actions.filter((a) => isActionAvailable(a, issue.status.name)) : [])]
-              .map((a) => ({ action: a, blocked: blockedReason(a, issue, statuses, allowed[issue.id]) }))}
-            busy={busy}
-            mrs={withActions ? comments[issue.id] ?? [] : []}
-            seen={seen}
-            onOpenMr={openMr}
-            form={form?.issue.id === issue.id ? form : null}
-            tpl={tpl}
-            onFindMr={() => findMergeRequests(s, issue.id)}
-            onAction={(a, blocked) => {
-              if (blocked) toast({ text: `#${issue.id} · ${a.name}: ${blocked}`, tone: 'error', duration: 5000 });
-              else if (a.type === 'log') ctx.go.details(issue, undefined, 'tasks');
-              else void start(issue, a);
-            }}
-            onCancel={() => setForm(null)}
-            onApply={(a, answers) => void run(issue, a, answers)}
-            pinned={pinnedSet.has(issue.id)}
-            onPin={togglePin}
-          />
+  const renderRow = (issue: Issue, withActions: boolean): ReactElement => (
+    <TaskRow
+      key={issue.id}
+      issue={issue}
+      project={manyProjects ? issue.project.name : null}
+      parents={parentsOf(issue, net)}
+      kids={childrenOf(issue.id, net, listed)}
+      stale={issue.assigned_to?.id === meId && !isClosed(issue) ? staleDays(issue, todayISO()) : null}
+      related={relatedOf({ ...net.get(issue.id), ...issue }, net)}
+      urlOf={(id) => `${s.url}/issues/${id}`}
+      actions={[...(canTake(issue) ? [take] : []), ...(withActions ? actions.filter((a) => isActionAvailable(a, issue.status.name)) : [])]
+        .map((a) => ({ action: a, blocked: blockedReason(a, issue, statuses, allowed[issue.id]) }))}
+      onTake={(kid) => void start(kid, take)}
+      canTake={canTake}
+      logName={withActions ? logName : null}
+      onLog={() => ctx.go.details(issue, undefined, 'tasks')}
+      busy={busy}
+      mrs={withActions ? comments[issue.id] ?? [] : []}
+      seen={seen}
+      onOpenMr={openMr}
+      form={form?.issue.id === issue.id ? form : null}
+      tpl={tpl}
+      onFindMr={() => findMergeRequests(s, issue.id)}
+      onAction={(a, blocked) => {
+        if (blocked) toast({ text: `#${issue.id} · ${a.name}: ${blocked}`, tone: 'error', duration: 5000 });
+        else void start(issue, a);
+      }}
+      onCancel={() => setForm(null)}
+      onApply={(a, answers) => void run(issue, a, answers)}
+      pinned={pinnedSet.has(issue.id)}
+      onPin={togglePin}
+    />
   );
 
   return (
@@ -281,19 +262,17 @@ export default function Tasks({ ctx }: { ctx: PopupCtx }): ReactElement {
       <PopupHeader ctx={ctx} tab="tasks" tasksCount={issues ? mineTotal : undefined} busy={loading && issues !== null} onReload={() => load(true)} />
 
       {total > 0 && (
-        <div className="flex shrink-0 items-center justify-end gap-2 px-4 pb-2">
-          {total > 6 && <label className="flex h-9 min-w-0 grow items-center gap-2 rounded-xl bg-input px-3 focus-within:shadow-[0_0_0_3px_color-mix(in_srgb,var(--c-accent)_30%,transparent)]">
-            <Search size={14} className="text-muted" />
+        <div className="flex shrink-0 items-center gap-[7px] px-4 pb-2.5">
+          <label className="flex h-10 min-w-0 grow items-center gap-2 rounded-[13px] bg-card px-3 focus-within:shadow-[0_0_0_3px_color-mix(in_srgb,var(--c-accent)_30%,transparent)]">
+            <Search size={16} className="text-muted" />
             <input aria-label={tr('Пошук тасок')} placeholder={tr('Номер, назва або проєкт')} value={query} onChange={(e) => setQuery(e.target.value)}
-              className="min-w-0 grow border-0 bg-transparent text-[13px] outline-none placeholder:text-muted/70" />
-          </label>}
-          <IconButton label={tr('Фільтри')} aria-expanded={filtersOpen} onClick={() => setFiltersOpen(!filtersOpen)} className={cx('relative shrink-0', filterSize(filter) > 0 && 'text-accent')}>
-            <Filter size={16} />
-            {filterSize(filter) > 0 && <span className="absolute -top-0.5 -right-0.5 rounded-full bg-accent px-1 text-[10px] font-semibold leading-[14px] text-white">{filterSize(filter)}</span>}
+              className="min-w-0 grow border-0 bg-transparent text-[14px] outline-none placeholder:text-muted/70" />
+          </label>
+          <IconButton label={tr('Фільтри')} aria-expanded={filtersOpen} onClick={() => setFiltersOpen(!filtersOpen)} className={cx('relative h-10 w-10 shrink-0 bg-card', filterSize(filter) > 0 && 'text-accent')}>
+            <Filter size={17} />
+            {filterSize(filter) > 0 && <span className="absolute top-0.5 right-0.5 rounded-full bg-accent px-1 text-[10px] font-semibold leading-[14px] text-on-accent">{filterSize(filter)}</span>}
           </IconButton>
-          <Button size="sm" className="shrink-0" title={tr('Відкрити граф задач у вкладці')} onClick={() => void browser.tabs.create({ url: browser.runtime.getURL('/graph.html') })}>
-            <Graph size={14} />{tr('Граф')}
-          </Button>
+          <IconButton label={tr('Граф задач')} className="h-10 w-10 shrink-0 bg-card" onClick={() => void browser.tabs.create({ url: browser.runtime.getURL('/graph.html') })}><Graph size={17} /></IconButton>
         </div>
       )}
 
@@ -313,131 +292,142 @@ export default function Tasks({ ctx }: { ctx: PopupCtx }): ReactElement {
             title={tr('Відкритих тасок немає')} text={tr('На тобі зараз нічого не висить')}
           />
         )}
-        {netFailed && <div role="status" className="px-1 text-[12px] text-muted">{tr('Дерево й зв’язки не завантажились — показую простий список')}</div>}
-        {pinnedList.length > 0 && (
-          <section className="anim-rise flex flex-col gap-1.5">
-            <div className="flex items-center gap-1.5 px-1 text-[12px] font-medium text-muted">
-              <span>{tr('Закріплені')}</span>
-              <span className="rounded-full bg-chip px-1.5 py-px text-[11px] font-semibold">{pinnedList.length}</span>
-            </div>
-            <div className="overflow-hidden rounded-2xl bg-card">{pinnedList.map((issue) => renderRow(issue, true))}</div>
-          </section>
-        )}
+        {netFailed && <div role="status" className="px-1 text-[12px] text-muted">{tr('Батьківські задачі й зв’язки не завантажились — показую простий список')}</div>}
+        {pinnedList.length > 0 && renderGroup(tr('Закріплені'), pinnedList)}
 
         {mineTotal > 0 && groups.length + pinnedList.length === 0 && <EmptyState icon={<Search size={18} />} title={tr('Нічого не знайдено')} text={filterSize(filter) > 0 ? tr('Зміни або скинь фільтри.') : tr('Зміни запит або очисти пошук.')} />}
 
-        {renderGroups(groups, true)}
+        {groups.map((g) => renderGroup(tr(STAGE_LABELS[g.stage]), g.issues))}
 
-        {teamTotal > 0 && <TeamSection count={teamTotal}>{renderGroups(teamGroups, false)}</TeamSection>}
+        {team.length > 0 && <TeamSection count={team.length}><div className="overflow-hidden rounded-2xl bg-card">{team.map((issue) => renderRow(issue, false))}</div></TeamSection>}
       </div>
     </>
   );
 }
 
-/** Місце рядка в дереві. */
-interface RowPlace {
-  depth: number;
-  own: boolean;
-  otherProject: boolean;
-  /** Згорнуті дочірні */
-  kids?: { count: number; open: boolean; onToggle: () => void };
-}
-const FLAT: RowPlace = { depth: 0, own: true, otherProject: false };
-
-const CHIP = 'press inline-flex items-center gap-1 rounded-full bg-chip px-2 py-px text-[11px] font-semibold leading-[18px] text-muted hover:text-fg cursor-pointer';
+const CHIP = 'press inline-flex items-center gap-1 rounded-full px-2 py-px text-[12px] font-semibold leading-[18px] cursor-pointer';
+const CHIP_MUTED = 'bg-chip text-muted hover:text-fg';
+const MORE = 'press flex h-[30px] items-center gap-1.5 rounded-[10px] bg-chip px-2.5 text-[12px] font-semibold hover:bg-track cursor-pointer';
 
 function TaskRow({
-  issue, place, stale, related, urlOf, actions, busy, mrs, seen, onOpenMr, form, tpl, onFindMr, onAction, onCancel, onApply, pinned, onPin,
+  issue, project, parents, kids, stale, related, urlOf, actions, onTake, canTake, logName, onLog, busy, mrs, seen, onOpenMr, form, tpl, onFindMr, onAction, onCancel, onApply, pinned, onPin,
 }: {
-  issue: Issue; place: RowPlace; stale: number | null; related: RelatedIssue[]; urlOf: (id: number) => string; actions: { action: TaskAction; blocked: string | null }[]; busy: string | null; form: OpenForm | null;
+  issue: Issue;
+  /** Назва проєкту — лише коли в списку їх кілька */
+  project: string | null;
+  /** Батьки від кореня — хлібними крихтами над назвою */
+  parents: Issue[];
+  /** Чужі дочірні — згорнуті за чипом */
+  kids: Issue[];
+  stale: number | null; related: RelatedIssue[]; urlOf: (id: number) => string;
+  /** Доступні екшени: перший без перешкод — кнопкою, решта — за «⋯» */
+  actions: { action: TaskAction; blocked: string | null }[];
+  onTake: (kid: Issue) => void; canTake: (i: Issue) => boolean;
+  /** Підпис кнопки логування; null — задача не на мені, кнопки немає */
+  logName: string | null; onLog: () => void;
+  busy: string | null; form: OpenForm | null;
   mrs: MrComments[]; seen: MrSeen; onOpenMr: (url: string) => void;
   tpl: { sprint: number; version?: string } | null; onFindMr: () => Promise<string[]>;
   onAction: (a: TaskAction, blocked: string | null) => void; onCancel: () => void; onApply: (a: TaskAction, answers: Record<string, string>) => void;
   pinned: boolean; onPin: (id: number) => void;
 }): ReactElement {
-  const [relOpen, setRelOpen] = useState(false);
-  const { depth, own, kids } = place;
+  const [panel, setPanel] = useState<'more' | 'related' | 'kids' | null>(null);
+  const toggle = (p: 'more' | 'related' | 'kids'): void => setPanel(panel === p ? null : p);
   const openIssue = (id: number): void => void browser.tabs.create({ url: urlOf(id) });
-  return (
-    <div className={cx('group/pin border-t border-line first:border-t-0 transition-colors', form && 'bg-hover')} data-depth={depth}>
-      <div className="flex items-start gap-2.5 px-3.5 py-2.5">
-        {depth > 0 && (
-          <span aria-hidden="true" className="-mt-2.5 h-5 w-2.5 shrink-0 rounded-bl-md border-b border-l border-muted/40"
-            style={{ marginLeft: (Math.min(depth, MAX_INDENT) - 1) * INDENT }} />
+  const main = actions.find((a) => !a.blocked) ?? actions[0];
+  const rest = actions.filter((a) => a !== main);
+  const tracker = TRACKER_STYLE[trackerKind(issue.tracker.name)];
+  // Блокери стоять першими (relatedOf) — їх називаємо, решту лише рахуємо
+  const block = related.find((r) => r.type === 'blocked' || r.type === 'blocks');
+
+  const actionButton = ({ action: a, blocked }: { action: TaskAction; blocked: string | null }): ReactElement => {
+    const Icon = ACTION_ICON[a.icon];
+    const isOpen = form?.action.id === a.id;
+    return (
+      <button
+        key={a.id} type="button" title={blocked ? `${a.name} — ${blocked}` : a.name}
+        aria-expanded={needsForm(a, issue) && !blocked ? isOpen : undefined}
+        aria-disabled={blocked ? true : undefined}
+        disabled={busy !== null}
+        onClick={() => onAction(a, blocked)}
+        className={cx(
+          'press flex h-[30px] max-w-full items-center gap-1.5 rounded-[10px] px-2.5 text-[12px] font-semibold cursor-pointer disabled:cursor-not-allowed disabled:opacity-50',
+          blocked ? 'bg-chip text-muted opacity-60 cursor-help' : isOpen ? 'bg-accent text-on-accent' : 'bg-accent-bg text-accent hover:bg-accent hover:text-on-accent',
         )}
-        <div className={cx('min-w-0 grow', !own && 'opacity-60')}>
-          {/* Клік будь-де відкриває задачу; з клавіатури — кнопка-назва (її клік спливає сюди) */}
-          <div
-            title={own ? tr('Відкрити в Redmine') : tr('Не на тобі · відкрити в Redmine')}
-            onClick={() => openIssue(issue.id)}
-            className="cursor-pointer group"
-          >
-            <div className="flex flex-wrap items-center gap-1.5">
-              <TrackerBadge name={issue.tracker.name} />
-              <IssueIdButton id={issue.id} className="font-mono" />
-              <StatusBadge name={issue.status.name} />
-              {stale !== null && (
-                <span title={tr('Без змін у Redmine {0} {1}', stale, daysWord(stale))}
-                  className="inline-flex shrink-0 items-center gap-1 rounded-full bg-warn-bg px-1.5 py-px text-[11px] font-semibold leading-[18px] text-warn">
-                  <Clock size={11} />{tr('{0} дн.', stale)}
-                </span>
-              )}
-              {place.otherProject && <span className="max-w-[140px] truncate text-[11px] text-muted">{issue.project.name}</span>}
-            </div>
-            <button type="button" className="mt-0.5 block w-full text-left cursor-pointer">
-              <span className="line-clamp-2 text-[13px] leading-snug [overflow-wrap:anywhere] group-hover:text-accent">{issue.subject}</span>
+      >
+        {busy === `${issue.id}:${a.id}` ? <Spinner size={13} /> : <Icon size={14} className="shrink-0" />}<span className="truncate">{a.name}</span>
+      </button>
+    );
+  };
+
+  return (
+    <div className={cx('border-t border-line first:border-t-0 transition-colors', form && 'bg-hover')} data-testid={`task-${issue.id}`}>
+      <div className="py-2.5 pr-2.5 pl-3.5">
+        <div className="flex items-start gap-1.5">
+          <div className="min-w-0 grow">
+            {(project || parents.length > 0) && (
+              <div className="flex min-w-0 items-center gap-1 text-[12px] text-muted">
+                {project && <span className="shrink-0">{project}</span>}
+                {parents.map((p, i) => (
+                  <Fragment key={p.id}>
+                    {(project || i > 0) && <span aria-hidden="true">›</span>}
+                    <button type="button" title={`#${p.id} ${p.subject}`} onClick={() => openIssue(p.id)} className="min-w-0 truncate hover:text-accent hover:underline cursor-pointer">{p.subject}</button>
+                  </Fragment>
+                ))}
+              </div>
+            )}
+            <button type="button" title={tr('Відкрити в Redmine')} onClick={() => openIssue(issue.id)} className="block w-full text-left cursor-pointer hover:text-accent">
+              <span className="line-clamp-2 text-[14px] leading-[1.3] font-semibold [overflow-wrap:anywhere]">{issue.subject}</span>
             </button>
           </div>
-          {mrs.length > 0 && (
-            <div className="mt-1 flex flex-wrap gap-1">
-              {mrs.map((c) => <MrChip key={c.url} c={c} fresh={newCount(c, seen)} withIid={mrs.length > 1} onOpen={() => onOpenMr(c.url)} />)}
-            </div>
-          )}
-          {(kids || related.length > 0) && (
-            <div className="mt-1 flex flex-wrap gap-1">
-              {kids && (
-                <button type="button" aria-expanded={kids.open} onClick={kids.onToggle} className={CHIP}>
-                  <ChevronDown size={11} className={cx('transition-transform', !kids.open && '-rotate-90')} />{tr('Дочірні: {0}', kids.count)}
-                </button>
-              )}
-              {related.length > 0 && (
-                <button type="button" aria-expanded={relOpen} aria-label={tr('Пов’язані: {0}', related.length)} title={tr('Пов’язані: {0}', related.length)}
-                  onClick={() => setRelOpen(!relOpen)} className={cx(CHIP, related.some((r) => r.type === 'blocked') && 'bg-bad-bg text-bad')}>
-                  <LinkIcon size={11} />{related.length}
-                  <ChevronDown size={11} className={cx('transition-transform', relOpen && 'rotate-180')} />
-                </button>
-              )}
-            </div>
-          )}
+          {logName !== null && <IconButton label={logName} className="shrink-0 bg-chip text-fg" onClick={onLog}><Clock size={16} /></IconButton>}
+          <IconButton label={tr('Інші дії')} aria-expanded={panel === 'more'} className="w-7 shrink-0" onClick={() => toggle('more')}><Dots size={17} /></IconButton>
         </div>
-        <div className="pt-0.5"><PinButton id={issue.id} pinned={pinned} onToggle={onPin} /></div>
-        {actions.length > 0 && (
-          <div className="flex shrink-0 items-center gap-1 pt-0.5">
-            {actions.map(({ action: a, blocked }) => {
-              const Icon = ACTION_ICON[a.icon];
-              const isBusy = busy === `${issue.id}:${a.id}`;
-              return (
-                <button
-                  key={a.id} type="button" aria-label={a.name} title={blocked ? `${a.name} — ${blocked}` : a.name}
-                  aria-expanded={needsForm(a, issue) && !blocked ? form?.action.id === a.id : undefined}
-                  aria-disabled={blocked ? true : undefined}
-                  disabled={busy !== null}
-                  onClick={() => onAction(a, blocked)}
-                  className={cx(
-                    'press flex h-8 w-8 items-center justify-center rounded-full cursor-pointer disabled:cursor-not-allowed disabled:opacity-50',
-                    blocked ? 'bg-chip text-muted opacity-60 cursor-help'
-                      : form?.action.id === a.id ? 'bg-accent text-white' : 'bg-accent-bg text-accent hover:bg-accent hover:text-white',
-                  )}
-                >
-                  {isBusy ? <Spinner size={13} /> : <Icon size={14} />}
-                </button>
-              );
-            })}
+        <div className="mt-1.5 flex min-h-[30px] items-center gap-2">
+          <div className="flex min-w-0 grow flex-wrap items-center gap-1.5">
+            <span title={issue.tracker.name} className={cx('shrink-0', tracker.text)}><tracker.Icon size={14} /></span>
+            <IssueIdButton id={issue.id} />
+            <StatusBadge name={issue.status.name} />
+            {related.length > 0 && (
+              <button type="button" aria-expanded={panel === 'related'} aria-label={tr('Пов’язані: {0}', related.length)} title={tr('Пов’язані: {0}', related.length)}
+                onClick={() => toggle('related')} className={cx(CHIP, block ? 'bg-bad-bg text-bad' : CHIP_MUTED)}>
+                <LinkIcon size={12} />{block ? `${relationLabel(block.type)} ${block.id}` : related.length}
+              </button>
+            )}
+            {kids.length > 0 && (
+              <button type="button" aria-expanded={panel === 'kids'} onClick={() => toggle('kids')} className={cx(CHIP, CHIP_MUTED)}>{tr('Дочірні: {0}', kids.length)}</button>
+            )}
+            {mrs.map((c) => <MrChip key={c.url} c={c} fresh={newCount(c, seen)} withIid={mrs.length > 1} onOpen={() => onOpenMr(c.url)} />)}
+            {stale !== null && (
+              <span title={tr('Без змін у Redmine {0} {1}', stale, daysWord(stale))} className="shrink-0 rounded-full bg-warn-bg px-2 py-px text-[12px] leading-[18px] font-semibold text-warn">
+                {tr('{0} {1} тихо', stale, daysWord(stale))}
+              </span>
+            )}
           </div>
-        )}
+          {main && <div className="max-w-[45%] shrink-0">{actionButton(main)}</div>}
+        </div>
       </div>
-      {relOpen && related.length > 0 && (
-        <ul className="anim-expand mx-3.5 mb-2.5 flex flex-col gap-0.5 rounded-xl bg-input p-1.5">
+      {panel === 'more' && (
+        <div role="group" aria-label={tr('Інші дії')} className="anim-expand flex flex-wrap gap-1.5 px-3.5 pb-3">
+          {rest.map(actionButton)}
+          <button type="button" onClick={() => onPin(issue.id)} className={MORE}><Pin size={14} />{pinned ? tr('Відкріпити') : tr('Закріпити')}</button>
+          <button type="button" onClick={() => openIssue(issue.id)} className={MORE}><External size={14} />{tr('Відкрити в Redmine')}</button>
+        </div>
+      )}
+      {panel === 'kids' && kids.length > 0 && (
+        <ul className="anim-expand mx-3.5 mb-2.5 flex flex-col gap-0.5 rounded-xl bg-bg p-1.5">
+          {kids.map((k) => (
+            <li key={k.id} className="flex items-center gap-1.5 rounded-lg px-1.5 py-0.5 text-[12px]">
+              <button type="button" onClick={() => openIssue(k.id)} title={k.subject} className="flex min-w-0 grow items-center gap-1.5 text-left hover:text-accent cursor-pointer">
+                <StatusBadge name={k.status.name} /><span className="shrink-0 text-muted">#{k.id}</span><span className="truncate">{k.subject}</span>
+              </button>
+              {canTake(k) && <button type="button" disabled={busy !== null} onClick={() => onTake(k)} className="press h-6 shrink-0 rounded-lg px-1.5 font-semibold text-accent hover:bg-accent-bg cursor-pointer disabled:opacity-50">{tr('Взяти на себе')}</button>}
+            </li>
+          ))}
+        </ul>
+      )}
+      {panel === 'related' && related.length > 0 && (
+        <ul className="anim-expand mx-3.5 mb-2.5 flex flex-col gap-0.5 rounded-xl bg-bg p-1.5">
           {related.map((r) => (
             <li key={`${r.type}:${r.id}`}>
               <button type="button" onClick={() => openIssue(r.id)} title={r.issue?.subject ?? tr('Redmine не показує цю задачу')}
@@ -576,8 +566,8 @@ function MrChip({ c, fresh, withIid, onOpen }: { c: MrComments; fresh: number; w
     <button
       type="button" aria-label={label} title={tr('{0} — відкрити в GitLab', label)} onClick={onOpen}
       className={cx(
-        'press inline-flex items-center gap-1 rounded-full px-2 py-px text-[11px] font-semibold leading-[18px] cursor-pointer',
-        fresh > 0 ? 'bg-accent text-white' : 'bg-chip text-muted hover:text-accent',
+        'press inline-flex items-center gap-1 rounded-full px-2 py-px text-[12px] font-semibold leading-[18px] cursor-pointer',
+        fresh > 0 ? 'bg-accent text-on-accent' : 'bg-chip text-muted hover:text-accent',
       )}
     >
       <Chat size={11} />

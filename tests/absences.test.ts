@@ -150,7 +150,8 @@ describe('статистика', () => {
     const now = new Date(2026, 11, 31, 11);
     const full = cfg(abs({ from: '2026-12-07', to: '2026-12-13' }));
     const w = monthWeeks([], '2026-12', '2026-12-31', full, {}, now).find((x) => x.from === '2026-12-07');
-    expect(w?.norm).toBe(0);
+    // максимум тижня відпустка не зменшує
+    expect(w?.max).toBe(40);
     // у вихідний відпустка нічого не міняє
     expect(w?.days.map((d) => d.absences.length)).toEqual([0, 0, 1, 1, 1, 1, 1]);
     expect(w?.days.every((d) => d.missing === 0 && !d.workday)).toBe(true);

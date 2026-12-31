@@ -37,27 +37,44 @@ async function open(opts: {
   return { srv, f, user, ctx };
 }
 
-const row = (id: number): HTMLElement => screen.getByText(`#${id}`).closest('.border-t') as HTMLElement;
+const row = (id: number): HTMLElement => screen.getByTestId(`task-${id}`);
 
 describe('popup — таски', () => {
-  it('групи за проєктами, всередині за порядком статусів; лічильник у вкладці', async () => {
+  it('групи за тим, на кому м’яч; лічильник у вкладці; кілька проєктів — підписані', async () => {
     await open();
     await screen.findByText('#58666');
-    const groups = Array.from(document.querySelectorAll('section')).map((s) => s.querySelector('div span')?.textContent);
-    expect(groups).toEqual(['Dispatch', 'PortX']);
-    const ids = Array.from(document.querySelectorAll('section')[1]!.querySelectorAll('.font-mono')).map((e) => e.textContent);
-    expect(ids).toEqual(['#58666', '#58700', '#58701']);
+    const groups = screen.getAllByRole('region').map((s) => [s.querySelector('h2')?.textContent, ...within(s).getAllByText(/^#\d+$/).map((e) => e.textContent)]);
+    expect(groups).toEqual([['В роботі · 1', '#58700'], ['Чекає на інших · 1', '#58701'], ['Далі · 2', '#58702', '#58666']]);
+    expect(within(row(58702)).getByText('Dispatch')).toBeTruthy();
     expect(screen.getByRole('tab', { name: /Таски/ }).textContent).toContain('4');
   });
 
-  it('екшени лише для відповідних статусів, без підписів — іконки з підказкою', async () => {
+  it('екшени лише для відповідних статусів; головний — підписаною кнопкою', async () => {
     await open();
     await screen.findByText('#58666');
-    expect(within(row(58666)).getByRole('button', { name: 'Взяти в роботу' }).textContent).toBe('');
+    expect(within(row(58666)).getByRole('button', { name: 'Взяти в роботу' }).textContent).toBe('Взяти в роботу');
     expect(within(row(58666)).queryByRole('button', { name: 'На код-рев’ю' })).toBeNull();
     expect(within(row(58700)).getByRole('button', { name: 'На код-рев’ю' })).toBeTruthy();
     expect(within(row(58701)).getByRole('button', { name: 'Ready for testing' })).toBeTruthy();
     expect(within(row(58702)).getByRole('button', { name: 'Взяти в роботу' })).toBeTruthy();
+  });
+
+  it('перша доступна дія — кнопкою, решта за «⋯»; там же «Відкрити в Redmine»', async () => {
+    const base = TEAM_ACTIONS[0] as TaskAction;
+    const actions = ['Перша', 'Друга'].map((name, i): TaskAction => ({ ...base, id: name, name, fromStatuses: [], changes: i ? [] : base.changes }));
+    const { user } = await open({ settings: { ...S, tasks: { actions } }, allowed: { 58666: [6] } });
+    await screen.findByText('#58666');
+    // перехід «Першої» воркфлоу не пускає — головною стає «Друга»
+    await waitFor(() => expect(within(row(58666)).queryByRole('button', { name: 'Перша' })).toBeNull());
+    expect(within(row(58666)).getByRole('button', { name: 'Друга' })).toBeTruthy();
+    const more = within(row(58666)).getByRole('button', { name: 'Інші дії' });
+    await user.click(more);
+    const panel = within(screen.getByRole('group', { name: 'Інші дії' }));
+    expect(panel.getByRole('button', { name: 'Перша' }).getAttribute('aria-disabled')).toBe('true');
+    await user.click(panel.getByRole('button', { name: 'Відкрити в Redmine' }));
+    expect(fakeBrowser.tabs.create).toHaveBeenCalledWith({ url: 'https://r.test/issues/58666' });
+    await user.click(more);
+    expect(screen.queryByRole('group', { name: 'Інші дії' })).toBeNull();
   });
 
   it('▶ «Взяти в роботу» — одразу оновлює задачу і список', async () => {
@@ -271,7 +288,7 @@ describe('popup — таски', () => {
     expect(fakeBrowser.tabs.create).toHaveBeenCalledWith({ url: 'https://r.test/issues/58666' });
   });
 
-  it('пошук з’являється при >6 тасках; фільтр за номером/назвою; «нічого не знайдено»', async () => {
+  it('пошук за номером/назвою; «нічого не знайдено»', async () => {
     const many = Array.from({ length: 8 }, (_, i) => myIssue(100 + i, `Задача ${i}`, 2));
     const { user } = await open({ issues: many });
     await screen.findByText('#100');
@@ -287,7 +304,7 @@ describe('popup — таски', () => {
     expect(screen.getByText('Нічого не знайдено')).toBeTruthy();
   });
 
-  it('порожньо — «Відкритих тасок немає»; хедер як на «Час»: дзвіночок, у меню — перезавантаження і налаштування екшенів', async () => {
+  it('порожньо — «Відкритих тасок немає»; хедер як на «Сьогодні»: дзвіночок, у меню — перезавантаження і налаштування екшенів', async () => {
     const { user, f } = await open({ issues: [] });
     expect(await screen.findByText('Відкритих тасок немає')).toBeTruthy();
     const before = f.calls.length;
@@ -315,7 +332,7 @@ describe('popup — таски', () => {
     await withServer(S, tasksServer({ issues }).routes);
     const user = userEvent.setup();
     renderWithToast(<Tasks ctx={makeCtx({ settings: S })} />);
-    await user.click(within(await screen.findByText('#1').then((e) => e.closest('.border-t') as HTMLElement)).getByRole('button', { name: 'Ready for testing' }));
+    await user.click(within(await screen.findByText('#1').then(() => row(1))).getByRole('button', { name: 'Ready for testing' }));
     expect((screen.getByLabelText('Server version') as HTMLInputElement).value).toBe('');
     expect(screen.getByText('Blocked').className).toContain('text-urgent');
     expect(screen.getByText('Testing').className).toContain('text-good');
@@ -343,8 +360,10 @@ describe('popup — таски на команду', () => {
     expect(toggle.textContent).toContain('2');
     await user.click(toggle);
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
-    // екшенів немає — лише шпилька і «Взяти на себе»
-    expect(within(row(2)).queryAllByRole('button').filter((b) => b.getAttribute('aria-label')).map((b) => b.getAttribute('aria-label'))).toEqual(['Скопіювати номер #2', 'Закріпити #2', 'Взяти на себе']);
+    // екшенів і логування немає — лише «Взяти на себе»
+    expect(within(row(2)).queryByRole('button', { name: 'Залогувати час' })).toBeNull();
+    expect(within(row(2)).queryByRole('button', { name: 'Взяти в роботу' })).toBeNull();
+    expect(within(row(2)).getByRole('button', { name: 'Взяти на себе' })).toBeTruthy();
     expect(within(row(1)).getByRole('button', { name: 'Взяти в роботу' })).toBeTruthy();
     // стан запам’ятовується
     expect(await loadTeamOpen()).toBe(true);
@@ -370,22 +389,22 @@ describe('popup — таски на команду', () => {
   });
 });
 
-describe('popup — вкладки Час / Таски', () => {
-  it('лічильник моїх тасок видно й на вкладці «Час» (командні не рахуються)', async () => {
+describe('popup — вкладки Сьогодні / Таски', () => {
+  it('лічильник моїх тасок видно й на вкладці «Сьогодні» (командні не рахуються)', async () => {
     freezeNow(new Date(2026, 11, 2, 11, 0));
     const issues = [...ISSUES.map((i) => structuredClone(i)), myIssue(58800, 'Командна', 1, [1, 'PortX'], '2026-12-01T10:00:00Z', TEAM)];
     await withServer(S, { ...redmineServer().routes, ...tasksServer({ issues }).routes });
     renderWithToast(<App />);
     const tab = await screen.findByRole('tab', { name: /Таски/ });
-    expect(screen.getByRole('tab', { name: /Час/ }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('tab', { name: 'Сьогодні' }).getAttribute('aria-selected')).toBe('true');
     await waitFor(() => expect(tab.textContent).toBe('Таски4'));
   });
 
-  it('збій завантаження тасок на «Часі» — вкладка без лічильника', async () => {
+  it('збій завантаження тасок на «Сьогодні» — вкладка без лічильника', async () => {
     freezeNow(new Date(2026, 11, 2, 11, 0));
     await withServer(S, { ...redmineServer().routes, 'GET /users/current.json': () => new Response('', { status: 500 }) });
     renderWithToast(<App />);
-    await screen.findByText('Грудень 2026');
+    await screen.findByText('Цей тиждень');
     await new Promise((r) => setTimeout(r, 30));
     expect(screen.getByRole('tab', { name: /Таски/ }).textContent).toBe('Таски');
   });
@@ -402,8 +421,8 @@ describe('popup — вкладки Час / Таски', () => {
 
     renderWithToast(<App />);
     expect(await screen.findByText('#58666')).toBeTruthy();
-    await user.click(screen.getByRole('tab', { name: /Час/ }));
-    expect(screen.getByRole('tab', { name: /Час/ }).getAttribute('aria-selected')).toBe('true');
+    await user.click(screen.getByRole('tab', { name: 'Сьогодні' }));
+    expect(screen.getByRole('tab', { name: 'Сьогодні' }).getAttribute('aria-selected')).toBe('true');
     expect(await loadPopupTab()).toBe('time');
   });
 
@@ -426,20 +445,20 @@ describe('popup — вкладки Час / Таски', () => {
     await waitFor(() => expect(issuesCalls()).toBe(2));
     // повторний захід на вкладку без закриття popup — з кешу, навіть якщо вийшов TTL «свіжості»
     freezeNow(new Date(2026, 11, 2, 11, 4));
-    await user.click(screen.getByRole('tab', { name: /Час/ }));
+    await user.click(screen.getByRole('tab', { name: 'Сьогодні' }));
     await user.click(await screen.findByRole('tab', { name: /Таски/ }));
     await screen.findByText('#58666');
     await new Promise((r) => setTimeout(r, 20));
     expect(issuesCalls()).toBe(2);
   });
 
-  it('збережена вкладка «Час» — відкриваємось на огляді', async () => {
+  it('збережена вкладка «Сьогодні» — відкриваємось на огляді', async () => {
     freezeNow(new Date(2026, 11, 2, 11, 0));
     await savePopupTab('time');
     await withServer(S, { ...redmineServer().routes, ...tasksServer({ issues: ISSUES.map((i) => structuredClone(i)) }).routes });
     renderWithToast(<App />);
-    expect(await screen.findByRole('tab', { name: /Час/ })).toBeTruthy();
-    expect(screen.getByRole('tab', { name: /Час/ }).getAttribute('aria-selected')).toBe('true');
+    expect(await screen.findByRole('tab', { name: 'Сьогодні' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Сьогодні' }).getAttribute('aria-selected')).toBe('true');
   });
 });
 
