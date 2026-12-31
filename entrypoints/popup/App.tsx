@@ -5,7 +5,7 @@ import { ErrorState, NotConfigured } from '../../components/States';
 import { Spinner } from '../../components/ui';
 import { OPEN_FRESH_MS, getEntries, getIssuesByIds, getRecentEntries, getVersions, type Force } from '../../lib/data';
 import { takeIntent, type PopupIntent } from '../../lib/intent';
-import { addDays, minDate, monthEnd, monthKey, monthStart, previousWorkday, todayISO, type MonthKey } from '../../lib/dates';
+import { addDays, monthEnd, monthKey, monthStart, previousWorkday, todayISO, type MonthKey } from '../../lib/dates';
 import { isConfigured } from '../../lib/settings';
 import { ruleVersions, sprintContext, type SprintContext, type VersionDef } from '../../lib/sprints';
 import { loadMeta, loadPopupTab, savePopupTab, type Meta } from '../../lib/storage';
@@ -138,8 +138,6 @@ export default function App(): ReactElement {
     freshOnce,
     go: {
       overview: () => {
-        // З календаря можна прийти з майбутнього місяця, а в огляді такого немає
-        setMonth((m) => minDate(m, monthKey(todayISO())));
         setViaCalendar(false);
         setScreen({ name: 'overview' });
         void savePopupTab('time');

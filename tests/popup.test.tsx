@@ -96,9 +96,9 @@ describe('popup — огляд (головне)', () => {
     expect(screen.getAllByText((_, el) => el?.textContent === '8 / 16 год' && el.tagName === 'SPAN')).toHaveLength(1);
     // місяць: залоговано / норма до сьогодні · норма за весь грудень (23 робочі дні × 8 = 184)
     const month = screen.getByText((_, el) => el?.tagName === 'SPAN' && el.textContent === '8 / 16 · 184 год');
-    expect(month.getAttribute('title')).toBe('Залоговано / норма до сьогодні · норма за весь місяць');
+    expect(month.getAttribute('title')).toBe('Залоговано / норма до сьогодні й за дні, залоговані наперед · норма за весь місяць');
     // втрачено: 16 − 8
-    expect(screen.getByTitle('Втрачено цього місяця: повна норма до сьогодні мінус залоговане').textContent).toBe('−8');
+    expect(screen.getByTitle('Втрачено цього місяця: повна норма до сьогодні й за дні, залоговані наперед, мінус залоговане').textContent).toBe('−8');
   });
 
   it('алерт у дзвіночку: «Вчора: 6 з 8 год · можна до чт, 3 груд.»', async () => {
@@ -155,9 +155,35 @@ describe('popup — огляд (головне)', () => {
     expect(screen.getByText('01.12 – 06.12')).toBeTruthy();
   });
 
-  it('залоговане наперед не входить у «залоговано / норма до сьогодні»', async () => {
-    await openPopup([entry('2026-12-02', 2, { issue: 100 }), entry('2026-12-10', 8, { issue: 100 })]);
-    expect(screen.getByText((_, el) => el?.tagName === 'SPAN' && el.textContent === '2 / 16 · 184 год')).toBeTruthy();
+  it('залоговане наперед: день видно в тижнях, години й норма — в сумах; «Це норм» на майбутній день не пропонується', async () => {
+    const { user } = await openPopup([entry('2026-12-02', 2, { issue: 100 }), entry('2026-12-10', 6, { issue: 100 })]);
+    // місяць: 2 + 6 / (вт, ср + чт 10.12) × 8
+    expect(screen.getByText((_, el) => el?.tagName === 'SPAN' && el.textContent === '8 / 24 · 184 год')).toBeTruthy();
+    expect(screen.getByText('07.12 – 13.12')).toBeTruthy();
+    expect(screen.getByText((_, el) => el?.tagName === 'SPAN' && el.textContent === '6 / 8 год')).toBeTruthy();
+    // порожні майбутні дні не показуються
+    expect(screen.queryByText('ср 09.12')).toBeNull();
+    expect(screen.queryByRole('button', { name: '«Це норм» за чт 10.12' })).toBeNull();
+    await user.click(screen.getByText('чт 10.12'));
+    expect(await screen.findByText('6 / 8 год · записів: 1')).toBeTruthy();
+  });
+
+  it('наступний місяць: залоговане наперед видно, з екрана дня «Назад» лишає в тому ж місяці', async () => {
+    const { user } = await openPopup([entry('2026-12-02', 2, { issue: 100 }), entry('2027-01-11', 8, { issue: 100 })]);
+    await user.click(screen.getByRole('button', { name: 'Наступний місяць' }));
+    expect(await screen.findByText('11.01 – 17.01')).toBeTruthy();
+    await user.click(screen.getByText('пн 11.01'));
+    expect(await screen.findByText('8 / 8 год · записів: 1')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Назад' }));
+    expect(await screen.findByText('Січень 2027')).toBeTruthy();
+    expect(screen.getByText('11.01 – 17.01')).toBeTruthy();
+  });
+
+  it('наступний місяць без записів — лише «Цей місяць ще не почався»', async () => {
+    const { user } = await openPopup();
+    await user.click(screen.getByRole('button', { name: 'Наступний місяць' }));
+    expect(await screen.findByText('Цей місяць ще не почався')).toBeTruthy();
+    expect(screen.queryByText('За цей місяць записів немає')).toBeNull();
   });
 
   it('«Дозалогувати» з алерту відкриває логування на той день', async () => {
@@ -169,9 +195,8 @@ describe('popup — огляд (головне)', () => {
     expect(screen.getByText('на вт 01.12')).toBeTruthy();
   });
 
-  it('місяці: наступний недоступний, попередній — Листопад з новим запитом', async () => {
+  it('місяці: попередній — Листопад з новим запитом', async () => {
     const { user, f } = await openPopup();
-    expect((screen.getByRole('button', { name: 'Наступний місяць' }) as HTMLButtonElement).disabled).toBe(true);
     await user.click(screen.getByRole('button', { name: 'Попередній місяць' }));
     expect(await screen.findByText('Листопад 2026')).toBeTruthy();
     expect(f.calls.some((c) => c.url.searchParams.get('from') === '2026-11-01' && c.url.searchParams.get('to') === '2026-11-30')).toBe(true);

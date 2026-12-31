@@ -159,7 +159,7 @@ describe('Календар', () => {
     expect(await screen.findByText('На що логуємо?')).toBeTruthy();
   });
 
-  it('логування наперед: майбутній день іншого місяця → запис видно в календарі, його можна змінити; огляд — поточний місяць', async () => {
+  it('логування наперед: майбутній день іншого місяця → запис видно в календарі, його можна змінити; огляд — на тому ж місяці', async () => {
     const { user, f } = await open();
     await screen.findByText(/Залоговано 14.5/);
     await user.click(screen.getByRole('button', { name: 'Наступний місяць' }));
@@ -187,7 +187,7 @@ describe('Календар', () => {
     await waitFor(() => expect(day('пн, 11 січ').textContent).toBe('111'));
     expect(screen.getByText('/ 8 год')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Назад' }));
-    expect(await screen.findByText('Грудень 2026')).toBeTruthy();
+    expect(await screen.findByText('Січень 2027')).toBeTruthy();
   });
 
   it('години у відпустці й дві відсутності — головна та, що на цілий день', async () => {

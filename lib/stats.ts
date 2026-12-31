@@ -91,9 +91,15 @@ export interface WeekSummary {
   scale: number;
 }
 
+/** День іде в суми й норму: до сьогодні — завжди, майбутній — лише коли на нього вже залоговано */
+function isCounted(date: ISODate, today: ISODate, byDay: ReadonlyMap<ISODate, unknown>): boolean {
+  return date <= today || byDay.has(date);
+}
+
 /**
  * Тижні місяця для огляду: з понеділка, обрізані межами місяця, новіші зверху (і тижні, і дні),
- * без майбутніх днів, вихідні — завжди. Тижні повністю в майбутньому або лише з порожніми вихідними пропускаються.
+ * вихідні — завжди. Майбутні дні — лише з записами (залоговано наперед); тижні без жодного дня для показу
+ * або лише з порожніми вихідними пропускаються.
  */
 export function monthWeeks(
   entries: readonly TimeEntry[], key: MonthKey, today: ISODate, cfg: StatsConfig, ok: OkMarks, now: Date,
@@ -120,9 +126,9 @@ function buildWeeks(
   const byDay = entriesByDay(entries);
   const weeks: WeekSummary[] = [];
   for (const w of ranges) {
-    if (w.from > today) continue;
     // Новіші дні зверху; вихідні показуються завжди (без логів — спокійним рядком, не як нестача)
-    const days = eachDay(w.from, minDate(w.to, today))
+    const days = eachDay(w.from, w.to)
+      .filter((d) => isCounted(d, today, byDay))
       .map((d) => summarizeDay(d, byDay, cfg, ok, now))
       .reverse();
     // Тиждень лише з вихідними без логів — порожня картка не потрібна
@@ -216,9 +222,9 @@ export function bestStreak(
 
 export interface PeriodKpis {
   total: number;
-  /** Норма до сьогодні (включно) */
+  /** Норма до сьогодні (включно) і за дні, залоговані наперед */
   norm: number;
-  /** Повна норма до сьогодні (включно): норма робочих днів мінус відсутності, без урахування «Це норм» */
+  /** Повна норма до сьогодні (включно) і за дні, залоговані наперед: норма робочих днів мінус відсутності, без урахування «Це норм» */
   fullNorm: number;
   /** Повна норма за весь період (усі робочі дні мінус відсутності), без урахування «Це норм» */
   periodNorm: number;
@@ -231,7 +237,7 @@ export interface PeriodKpis {
 }
 
 /**
- * KPI за період. Норма рахується до сьогодні; «дні без логів» — робочі дні до вчора
+ * KPI за період. Норма рахується до сьогодні й за майбутні дні з записами; «дні без логів» — робочі дні до вчора
  * з 0 год без позначки «Це норм».
  */
 export function periodKpis(
@@ -246,21 +252,21 @@ export function periodKpis(
   let fullNorm = 0;
   let workdays = 0;
   let without = 0;
-  if (from <= end) {
-    for (const d of eachDay(from, end)) {
-      const h = byDay.get(d) ?? 0;
-      norm += dayNorm(d, h, cfg, ok);
-      // Максимум до сьогодні: позначки «Це норм» не зменшують, відсутності — так
-      fullNorm += normFor(d, cfg);
-      if (!isActiveDay(d, cfg)) continue;
-      workdays++;
-      if (d < today && h === 0 && !ok[d]) without++;
-    }
-  }
-  norm = round2(norm);
   // Максимум за період
   let periodNorm = 0;
-  for (const d of eachDay(from, to)) periodNorm += normFor(d, cfg);
+  for (const d of eachDay(from, to)) {
+    const full = normFor(d, cfg);
+    periodNorm += full;
+    if (!isCounted(d, today, byDay)) continue;
+    const h = byDay.get(d) ?? 0;
+    norm += dayNorm(d, h, cfg, ok);
+    // Позначки «Це норм» повну норму не зменшують, відсутності — так
+    fullNorm += full;
+    if (!isActiveDay(d, cfg)) continue;
+    workdays++;
+    if (d < today && h === 0 && !ok[d]) without++;
+  }
+  norm = round2(norm);
   const allByDay = hoursByDay(allEntries);
   return {
     total,

@@ -16,11 +16,9 @@ import { tr } from '../../lib/i18n';
 import { trx } from '../../components/trx';
 
 export default function Overview({ ctx }: { ctx: PopupCtx }): ReactElement {
-  const { settings: s, okMarks, absences, recent, month } = ctx;
+  const { settings: s, okMarks, absences, recent, month, monthEntries } = ctx;
   const now = new Date();
   const today = todayISO(now);
-  // Залоговане наперед видно в календарі; тут воно лише збило б «залоговано / норма до сьогодні»
-  const monthEntries = useMemo(() => ctx.monthEntries && ctx.monthEntries.filter((e) => e.spent_on <= today), [ctx.monthEntries, today]);
   const toggleOk = useOkToggle(ctx);
   const cfg = statsConfig(s, absences);
 
@@ -51,7 +49,6 @@ export default function Overview({ ctx }: { ctx: PopupCtx }): ReactElement {
       .catch(() => undefined);
   }, [monthEntries, s]);
 
-  const isCurrentMonth = month === monthKey(today);
   const workday = isActiveDay(today, cfg);
   const norm = normFor(today, cfg);
   const pct = norm > 0 ? Math.min(100, (todayHours / norm) * 100) : 0;
@@ -105,17 +102,17 @@ export default function Overview({ ctx }: { ctx: PopupCtx }): ReactElement {
         <div className="flex items-center gap-1">
           <IconButton label={tr('Попередній місяць')} onClick={() => ctx.setMonth(addMonths(month, -1))}><ChevronLeft /></IconButton>
           <span className="text-[14px] font-semibold">{monthTitle(month)}</span>
-          <IconButton label={tr('Наступний місяць')} disabled={isCurrentMonth} className="disabled:opacity-30" onClick={() => ctx.setMonth(addMonths(month, 1))}>
+          <IconButton label={tr('Наступний місяць')} onClick={() => ctx.setMonth(addMonths(month, 1))}>
             <ChevronRight />
           </IconButton>
           <IconButton label={tr('Календар')} onClick={() => ctx.go.calendar()}><Calendar size={16} /></IconButton>
           <span className="grow" />
           {kpi && (
-            <span className="text-[13px] text-muted" title={tr('Залоговано / норма до сьогодні · норма за весь місяць')}>
+            <span className="text-[13px] text-muted" title={tr('Залоговано / норма до сьогодні й за дні, залоговані наперед · норма за весь місяць')}>
               <b className="text-fg">{formatHours(kpi.total)}</b>{' '}{trx('/ {0} · {1} год', formatHours(kpi.fullNorm), formatHours(kpi.periodNorm))}</span>
           )}
           {kpi && kpi.total < kpi.fullNorm && (
-            <span className="text-[13px] font-semibold text-bad" title={tr('Втрачено цього місяця: повна норма до сьогодні мінус залоговане')}>
+            <span className="text-[13px] font-semibold text-bad" title={tr('Втрачено цього місяця: повна норма до сьогодні й за дні, залоговані наперед, мінус залоговане')}>
               {formatSigned(kpi.total - kpi.fullNorm)}</span>
           )}
         </div>
@@ -134,7 +131,7 @@ export default function Overview({ ctx }: { ctx: PopupCtx }): ReactElement {
             />
           ))
         )}
-        {weeks && monthEntries && monthEntries.length === 0 && !isCurrentMonth && (
+        {weeks && monthEntries && monthEntries.length === 0 && month < monthKey(today) && (
           <EmptyState icon={<Inbox size={20} />} title={tr('За цей місяць записів немає')} text={tr('Тут нічого не залоговано.')} className="py-3" />
         )}
       </div>

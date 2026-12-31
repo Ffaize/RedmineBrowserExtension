@@ -43,7 +43,7 @@ export function WeekCard({
   onEntryClick?: (entry: TimeEntry) => void;
   /** Кнопка «AsyncDaily» у дні з записами */
   onDayCopy?: (day: DaySummary) => void;
-  /** Поставити / зняти «Це норм»: галочка в дні з нестачею або з позначкою (і в закритому) */
+  /** Поставити / зняти «Це норм»: галочка в дні з нестачею або з позначкою (і в закритому); майбутній день ще не «нестача» */
   onDayOk?: (day: DaySummary) => void;
   style?: CSSProperties;
 }): ReactElement {
@@ -76,7 +76,7 @@ export function WeekCard({
             onHover={hover} onClick={onDayClick && !d.closed ? () => onDayClick(d) : undefined}
             onEntry={onEntryClick && !d.closed ? (e) => { window.clearTimeout(timer.current); setTip(null); onEntryClick(e); } : undefined}
             onCopy={onDayCopy ? () => onDayCopy(d) : undefined}
-            onOk={onDayOk && (d.ok || d.missing > 0) ? () => onDayOk(d) : undefined}
+            onOk={onDayOk && (d.ok || (d.missing > 0 && d.date <= today)) ? () => onDayOk(d) : undefined}
           />
         ))}
       </div>
